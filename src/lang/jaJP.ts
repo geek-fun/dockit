@@ -487,6 +487,7 @@ export const jaJP = {
       copyValue: '値をコピー',
       filterForColumn: 'この列で絞り込む',
       filterValueCopied: 'コピーしました',
+      copyFailed: 'コピーに失敗しました',
       contextMenuFilter: 'フィルター',
       contextMenuExclude: '除外',
     },
@@ -1278,6 +1279,8 @@ export const jaJP = {
     es: {
       query: 'クエリ',
       browse: 'ブラウズ',
+      selectIndexFirst: '先にインデックスを選択してください',
+      insertIdRequired: '_id が空です — 自動生成するにはフィールドを削除してください',
       sampleClusterHealth: 'クラスターのヘルス',
       sampleClusterStats: 'クラスター統計',
       sampleCatIndices: 'インデックス一覧',

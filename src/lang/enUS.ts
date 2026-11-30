@@ -483,6 +483,7 @@ export const enUS = {
       copyValue: 'Copy value',
       filterForColumn: 'Filter for this column',
       filterValueCopied: 'Copied',
+      copyFailed: 'Failed to copy',
       contextMenuFilter: 'Filter',
       contextMenuExclude: 'Exclude',
     },
@@ -1269,6 +1270,8 @@ export const enUS = {
     es: {
       query: 'Query',
       browse: 'Browse',
+      selectIndexFirst: 'Select an index first',
+      insertIdRequired: 'The _id is empty — delete the field to auto-generate one',
       sampleClusterHealth: 'Cluster Health',
       sampleClusterStats: 'Cluster Stats',
       sampleCatIndices: 'List Indices',

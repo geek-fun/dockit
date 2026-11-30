@@ -465,6 +465,7 @@ export const zhTW = {
       copyValue: '複製值',
       filterForColumn: '篩選此欄',
       filterValueCopied: '已複製',
+      copyFailed: '複製失敗',
       contextMenuFilter: '篩選',
       contextMenuExclude: '排除',
     },
@@ -1232,6 +1233,8 @@ export const zhTW = {
     es: {
       query: '查詢',
       browse: '瀏覽',
+      selectIndexFirst: '請先選擇索引',
+      insertIdRequired: '_id 不能為空，刪除該欄位可自動產生',
       sampleClusterHealth: '叢集健康狀態',
       sampleClusterStats: '叢集統計',
       sampleCatIndices: '列出索引',

@@ -492,6 +492,7 @@ export const esES = {
       copyValue: 'Copiar valor',
       filterForColumn: 'Filtrar por esta columna',
       filterValueCopied: 'Copiado',
+      copyFailed: 'Error al copiar',
       contextMenuFilter: 'Filtrar',
       contextMenuExclude: 'Excluir',
     },
@@ -1291,6 +1292,8 @@ export const esES = {
     es: {
       query: 'Consulta',
       browse: 'Explorar',
+      selectIndexFirst: 'Selecciona un índice primero',
+      insertIdRequired: 'El _id está vacío — elimina el campo para generarlo automáticamente',
       sampleClusterHealth: 'Salud del clúster',
       sampleClusterStats: 'Estadísticas del clúster',
       sampleCatIndices: 'Listar índices',
