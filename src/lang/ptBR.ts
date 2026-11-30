@@ -489,6 +489,7 @@ export const ptBR = {
       copyValue: 'Copiar valor',
       filterForColumn: 'Filtrar por esta coluna',
       filterValueCopied: 'Copiado',
+      copyFailed: 'Falha ao copiar',
       contextMenuFilter: 'Filtrar',
       contextMenuExclude: 'Excluir',
     },
@@ -1283,6 +1284,8 @@ export const ptBR = {
     es: {
       query: 'Consulta',
       browse: 'Navegar',
+      selectIndexFirst: 'Selecione um índice primeiro',
+      insertIdRequired: 'O _id está vazio — exclua o campo para gerar um automaticamente',
       sampleClusterHealth: 'Saúde do Cluster',
       sampleClusterStats: 'Estatísticas do Cluster',
       sampleCatIndices: 'Listar Índices',

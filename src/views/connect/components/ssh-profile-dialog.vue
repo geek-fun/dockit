@@ -154,7 +154,9 @@
         <Button variant="outline" :disabled="testing" @click="onTest">
           {{ testing ? $t('connection.ssh.testing') : $t('connection.ssh.testConnection') }}
         </Button>
-        <Button @click="onSave">{{ editingId ? $t('save') : $t('create') }}</Button>
+        <Button @click="onSave">
+          {{ editingId ? $t('dialogOps.save') : $t('dialogOps.create') }}
+        </Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>

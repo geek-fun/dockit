@@ -459,6 +459,7 @@ export const zhCN = {
       copyValue: '复制值',
       filterForColumn: '筛选此列',
       filterValueCopied: '已复制',
+      copyFailed: '复制失败',
       contextMenuFilter: '筛选',
       contextMenuExclude: '排除',
     },
@@ -1224,6 +1225,8 @@ export const zhCN = {
     es: {
       query: '查询',
       browse: '浏览',
+      selectIndexFirst: '请先选择索引',
+      insertIdRequired: '_id 不能为空，删除该字段可自动生成',
       sampleClusterHealth: '集群健康',
       sampleClusterStats: '集群统计',
       sampleCatIndices: '索引列表',

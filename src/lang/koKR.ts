@@ -482,6 +482,7 @@ export const koKR = {
       copyValue: '값 복사',
       filterForColumn: '이 열로 필터',
       filterValueCopied: '복사됨',
+      copyFailed: '복사에 실패했습니다',
       contextMenuFilter: '필터',
       contextMenuExclude: '제외',
     },
@@ -1267,6 +1268,8 @@ export const koKR = {
     es: {
       query: '쿼리',
       browse: '탐색',
+      selectIndexFirst: '먼저 인덱스를 선택하세요',
+      insertIdRequired: '_id가 비어 있습니다 — 필드를 삭제하면 자동 생성됩니다',
       sampleClusterHealth: '클러스터 헬스',
       sampleClusterStats: '클러스터 통계',
       sampleCatIndices: '인덱스 목록',
