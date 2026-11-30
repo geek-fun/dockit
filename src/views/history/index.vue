@@ -198,7 +198,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useHistoryStore, useConnectionStore, useTabStore, DatabaseType } from '../../store';
@@ -221,7 +221,7 @@ const dialog = useDialogService();
 const router = useRouter();
 
 const historyStore = useHistoryStore();
-const { entries, selectedEntryId, selectedEntry } = storeToRefs(historyStore);
+const { entries, selectedEntryId, selectedEntry, searchQuery } = storeToRefs(historyStore);
 const { selectEntry, removeEntry, clearHistory, fetchHistory, toggleStar } = historyStore;
 
 const connectionStore = useConnectionStore();
@@ -229,8 +229,6 @@ const { connections } = storeToRefs(connectionStore);
 
 const tabStore = useTabStore();
 const { establishPanel, panels, setPendingInsertQuery } = tabStore;
-
-const searchQuery = ref('');
 
 const getDbIcon = (dbType?: string) =>
   dbType === DatabaseType.DYNAMODB

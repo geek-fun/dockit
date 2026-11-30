@@ -10,11 +10,11 @@
         <div class="filter-input-wrapper">
           <span class="i-carbon-search filter-icon" />
           <Input
-            v-model="filterText"
+            v-model="listFilter"
             :placeholder="$t('connection.filterPlaceholder')"
             class="filter-input"
           />
-          <button v-if="filterText" class="filter-clear-btn" @click="filterText = ''">
+          <button v-if="listFilter" class="filter-clear-btn" @click="listFilter = ''">
             <span class="i-carbon-close h-3.5 w-3.5" />
           </button>
         </div>
@@ -22,7 +22,7 @@
           <DropdownMenuTrigger as-child>
             <Button variant="outline" size="sm" class="sort-trigger">
               <span :class="sortDirIcon" class="h-4 w-4" />
-              {{ $t(`connection.sortBy.${activeSortKey}`) }}
+              {{ $t(`connection.sortBy.${listSortKey}`) }}
               <span class="i-carbon-chevron-down h-3 w-3 opacity-60" />
             </Button>
           </DropdownMenuTrigger>
@@ -36,7 +36,7 @@
             >
               <span class="sort-item-label">{{ option.label }}</span>
               <span
-                v-if="activeSortKey === option.key"
+                v-if="listSortKey === option.key"
                 :class="sortDirIcon"
                 class="h-3.5 w-3.5 ml-auto text-primary"
               />
@@ -45,7 +45,7 @@
             <div class="sort-section-label">{{ $t('connection.sortBy.direction') }}</div>
             <DropdownMenuItem class="sort-menu-item" @click="toggleSortDir">
               <span class="sort-item-label">
-                {{ $t(`connection.sortBy.${sortDir === 'asc' ? 'ascending' : 'descending'}`) }}
+                {{ $t(`connection.sortBy.${listSortDir === 'asc' ? 'ascending' : 'descending'}`) }}
               </span>
               <span :class="sortDirIcon" class="h-3.5 w-3.5 ml-auto text-primary" />
             </DropdownMenuItem>
@@ -319,6 +319,7 @@ import { CustomError, MIN_LOADING_TIME } from '../../../common';
 import { useLang } from '../../../lang';
 import {
   Connection,
+  ConnectionSortKey,
   DatabaseType,
   DynamoDBConnection,
   MongoDBConnection,
@@ -339,8 +340,6 @@ import ConnectingModal from './connecting-modal.vue';
 import SshProfileDialog from './ssh-profile-dialog.vue';
 import { Key, Pencil, Trash2 } from '@lucide/vue';
 
-type SortKey = 'name' | 'type' | 'dateCreated';
-
 const emits = defineEmits(['tab-panel']);
 
 const dialog = useDialogService();
@@ -349,7 +348,7 @@ const lang = useLang();
 
 const connectionStore = useConnectionStore();
 const { fetchConnections, removeConnection, freshConnection } = connectionStore;
-const { connections } = storeToRefs(connectionStore);
+const { connections, listFilter, listSortKey, listSortDir } = storeToRefs(connectionStore);
 fetchConnections();
 
 const sshStore = useSshProfileStore();
@@ -423,15 +422,11 @@ onMounted(async () => {
   await sshStore.fetchProfiles();
 });
 
-const filterText = ref('');
-const activeSortKey = ref<SortKey>('name');
-const sortDir = ref<'asc' | 'desc'>('asc');
-
 const sortDirIcon = computed(() =>
-  sortDir.value === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down',
+  listSortDir.value === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down',
 );
 
-const sortFns: Record<SortKey, (a: Connection, b: Connection) => number> = {
+const sortFns: Record<ConnectionSortKey, (a: Connection, b: Connection) => number> = {
   name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
   type: (a, b) =>
     a.type.localeCompare(b.type) ||
@@ -440,40 +435,40 @@ const sortFns: Record<SortKey, (a: Connection, b: Connection) => number> = {
 };
 
 const sortOptions = computed(() => [
-  { key: 'name' as SortKey, label: lang.t('connection.sortBy.name') },
-  { key: 'type' as SortKey, label: lang.t('connection.sortBy.type') },
-  { key: 'dateCreated' as SortKey, label: lang.t('connection.sortBy.dateCreated') },
+  { key: 'name' as ConnectionSortKey, label: lang.t('connection.sortBy.name') },
+  { key: 'type' as ConnectionSortKey, label: lang.t('connection.sortBy.type') },
+  { key: 'dateCreated' as ConnectionSortKey, label: lang.t('connection.sortBy.dateCreated') },
 ]);
 
-const handleSortSelect = (key: SortKey) => {
-  if (activeSortKey.value === key) {
-    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
+const handleSortSelect = (key: ConnectionSortKey) => {
+  if (listSortKey.value === key) {
+    listSortDir.value = listSortDir.value === 'asc' ? 'desc' : 'asc';
   } else {
-    activeSortKey.value = key;
-    sortDir.value = 'asc';
+    listSortKey.value = key;
+    listSortDir.value = 'asc';
   }
 };
 
 const toggleSortDir = () => {
-  sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
+  listSortDir.value = listSortDir.value === 'asc' ? 'desc' : 'asc';
 };
 
 const hasSsh = (c: Connection): boolean =>
   'sshTunnel' in c && c.sshTunnel != null && c.sshTunnel.enabled === true;
 
 const filteredConnections = computed(() => {
-  const keyword = filterText.value.toLowerCase().trim();
-  const dir = sortDir.value === 'asc' ? 1 : -1;
+  const keyword = listFilter.value.toLowerCase().trim();
+  const dir = listSortDir.value === 'asc' ? 1 : -1;
 
   const filtered = keyword
     ? connections.value.filter(c => c.name.toLowerCase().includes(keyword))
     : connections.value;
 
-  return [...filtered].sort((a, b) => sortFns[activeSortKey.value](a, b) * dir);
+  return [...filtered].sort((a, b) => sortFns[listSortKey.value](a, b) * dir);
 });
 
 const filteredProfiles = computed(() => {
-  const keyword = filterText.value.toLowerCase().trim();
+  const keyword = listFilter.value.toLowerCase().trim();
   if (!keyword) return sshStore.profiles;
   return sshStore.profiles.filter(p => p.name.toLowerCase().includes(keyword));
 });

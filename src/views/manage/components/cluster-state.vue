@@ -980,6 +980,8 @@ const {
   templateApiMode,
   connection,
   includeSystemIndices,
+  indexFilter,
+  templateFilter,
 } = storeToRefs(clusterManageStore);
 
 const shardReplicas = computed(() => {
@@ -1111,8 +1113,7 @@ const copyIndexSchema = async (indexName: string) => {
   }
 };
 
-const indexFilter = ref('');
-const templateFilter = ref('');
+// indexFilter / templateFilter come from the store so the Manage page's filters survive
 
 // --- Sorting ---
 

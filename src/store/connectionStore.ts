@@ -605,14 +605,27 @@ export const buildTransportLayers = (
 
 const persistConnectionChange = createTaskQueue();
 
+export type ConnectionSortKey = 'name' | 'type' | 'dateCreated';
+type ConnectionSortDir = 'asc' | 'desc';
+
 export const useConnectionStore = defineStore('connectionStore', {
+  // listFilter / listSortKey / listSortDir back the saved-connections list. connect-list is
+  // re-created on every nav switch and on every switch back to the home tab (radix TabsContent
+  // unmounts inactive panes), so its filter and sort must live here to survive — not in the
+  // component.
   state: (): {
     connections: Connection[];
     migrationNotice: { consolidatedCount: number; originalCount: number } | null;
+    listFilter: string;
+    listSortKey: ConnectionSortKey;
+    listSortDir: ConnectionSortDir;
   } => {
     return {
       connections: [],
       migrationNotice: null,
+      listFilter: '',
+      listSortKey: 'name',
+      listSortDir: 'asc',
     };
   },
   getters: {
