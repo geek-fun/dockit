@@ -6,13 +6,16 @@
   >
     <TabsList class="tabs-list">
       <div v-for="(panel, index) in panels" :key="panel.id" class="tab-trigger-wrapper">
-        <TabsTrigger :value="panel.name" class="tab-trigger">
+        <TabsTrigger
+          :value="panel.name"
+          :class="['tab-trigger', { 'tab-trigger-closable': index > 0 }]"
+        >
           <component
             :is="getDbIcon(panel.connection.type)"
             v-if="panel.connection"
-            class="h-3.5 w-3.5 mr-1 object-contain"
+            class="tab-trigger-icon"
           />
-          {{ panel.name }}
+          <span class="tab-trigger-label" :title="panel.name">{{ panel.name }}</span>
         </TabsTrigger>
         <button
           v-if="index > 0"
@@ -281,6 +284,30 @@ onUnmounted(() => {
   border-radius: 0;
   padding: 6px 16px 6px 10px;
   font-size: var(--font-size-body);
+  max-width: 280px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Reserve room for the absolutely positioned close button (right: 4px, 20px wide). */
+.tab-trigger-closable {
+  padding-right: 28px;
+}
+
+.tab-trigger-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  object-fit: contain;
+}
+
+/* Shrinks instead of sliding under the close button; keeps short titles centred. */
+.tab-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tab-trigger[data-state='active'] {
