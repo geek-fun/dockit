@@ -19,7 +19,7 @@ describe('connect-list filter persistence contract', () => {
   });
 
   it('wires the filter input, its clear button and both sort controls to the store bindings', () => {
-    const input = sfc.match(/<Input[\s\S]*?\/>/)?.[0] ?? '';
+    const input = sfc.match(/<SearchInput[\s\S]*?\/>/)?.[0] ?? '';
     const clearButton = sfc.match(/<button v-if="[^"]*" class="filter-clear-btn"[^>]*>/)?.[0] ?? '';
 
     expect(input).toContain('v-model="listFilter"');

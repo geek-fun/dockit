@@ -8,11 +8,11 @@
       </div>
       <div class="toolbar-right">
         <div class="filter-input-wrapper">
-          <span class="i-carbon-search filter-icon" />
-          <Input
+          <SearchInput
             v-model="listFilter"
             :placeholder="$t('connection.filterPlaceholder')"
-            class="filter-input"
+            class="w-full"
+            input-class="pr-8"
           />
           <button v-if="listFilter" class="filter-clear-btn" @click="listFilter = ''">
             <span class="i-carbon-close h-3.5 w-3.5" />
@@ -306,7 +306,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useDialogService, useMessageService } from '@/composables';
 import { storeToRefs } from 'pinia';
@@ -901,22 +901,6 @@ const handleFabAction = (action: FloatingMenuAction) => {
   position: relative;
   flex: 1;
   max-width: 320px;
-}
-
-.filter-icon {
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
-  color: hsl(var(--muted-foreground));
-  pointer-events: none;
-}
-
-.filter-input {
-  padding-left: 28px;
-  padding-right: 28px;
 }
 
 .filter-clear-btn {

@@ -113,10 +113,9 @@
 
                       <!-- Search -->
                       <div class="add-source-search-wrap">
-                        <span class="i-carbon-search add-source-search-icon h-3.5 w-3.5" />
-                        <input
+                        <SearchInput
                           v-model="addSourceQuery"
-                          class="add-source-search"
+                          class="w-full"
                           :placeholder="$t('dataStudio.addSource.searchPlaceholder')"
                           :aria-label="$t('dataStudio.addSource.searchPlaceholder')"
                           autocomplete="off"
@@ -300,6 +299,7 @@ import { useDataStudioChatAgent } from '@/composables';
 import { useMessageService } from '@/composables';
 import { useLang } from '@/lang';
 import ChatPanel from '@/components/chat-panel.vue';
+import { SearchInput } from '@/components/ui/search-input';
 import ModifySourceModal from './components/modify-source-modal.vue';
 import SessionHistoryPanel from './components/session-history-panel.vue';
 import dynamoDB from '@/assets/svg/dynamoDB.svg?url';
@@ -839,36 +839,7 @@ onBeforeUnmount(() => {
 }
 
 .add-source-search-wrap {
-  position: relative;
   padding: 0 12px 8px;
-}
-
-.add-source-search-icon {
-  position: absolute;
-  left: 20px;
-  top: 50%;
-  transform: translateY(-60%);
-  color: hsl(var(--muted-foreground));
-  pointer-events: none;
-}
-
-.add-source-search {
-  width: 100%;
-  padding: 6px 10px 6px 30px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--background));
-  font-size: var(--font-size-body);
-  color: hsl(var(--foreground));
-  outline: none;
-}
-
-.add-source-search:focus {
-  border-color: hsl(var(--foreground) / 0.4);
-}
-
-.add-source-search::placeholder {
-  color: hsl(var(--muted-foreground));
 }
 
 .add-source-list {

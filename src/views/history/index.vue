@@ -13,14 +13,12 @@
         </Button>
       </div>
       <div v-if="entries.length > 0" class="history-search-bar">
-        <span
-          class="i-carbon-search h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2"
-        />
-        <Input
+        <SearchInput
           v-model="searchQuery"
           :placeholder="$t('history.searchPlaceholder')"
           :aria-label="$t('history.searchPlaceholder')"
-          class="pl-7 h-7 text-xs"
+          class="w-full"
+          input-class="h-7 text-xs"
         />
       </div>
       <ScrollArea v-if="entries.length > 0" class="history-scroll-area">
@@ -207,7 +205,7 @@ import { useMessageService, useDialogService } from '@/composables';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
 import dynamoDBIcon from '../../assets/svg/dynamoDB.svg';
 import elasticsearchIcon from '../../assets/svg/elasticsearch.svg';
 import opensearchIcon from '../../assets/svg/db-opensearch.svg';

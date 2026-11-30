@@ -8,6 +8,7 @@
 // Atomic Components
 export * from './button';
 export * from './input';
+export * from './search-input';
 export * from './card';
 export * from './alert';
 export * from './badge';

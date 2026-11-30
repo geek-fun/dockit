@@ -265,10 +265,11 @@
                 <span>{{ $t('manage.indices') }}</span>
               </div>
               <div class="section-actions">
-                <Input
+                <SearchInput
                   v-model="indexFilter"
                   :placeholder="$t('manage.actions.filterIndices')"
-                  class="h-7 text-xs filter-input"
+                  input-class="h-7 text-xs"
+                  class="filter-input"
                 />
                 <Button size="sm" @click="toggleModal('index')">
                   <span class="i-carbon-add h-3.5 w-3.5 mr-1" />
@@ -575,10 +576,11 @@
                 <span>{{ $t('manage.tabs.templates') }}</span>
               </div>
               <div class="section-actions">
-                <Input
+                <SearchInput
                   v-model="templateFilter"
                   :placeholder="$t('manage.actions.filterTemplates')"
-                  class="h-7 text-xs filter-input"
+                  input-class="h-7 text-xs"
+                  class="filter-input"
                 />
                 <Button size="sm" @click="toggleModal('template')">
                   <span class="i-carbon-add h-3.5 w-3.5 mr-1" />
@@ -934,7 +936,7 @@ import SwitchAliasDialog from './switch-alias-dialog.vue';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
 import { Spinner } from '@/components/ui/spinner';
 
 import { Empty } from '@/components/ui/empty';
