@@ -1,0 +1,276 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { useDataStudioStore, type AgentSession } from '@/store/dataStudioStore';
+
+const mockCreate = jest.fn();
+const mockLoadSessions = jest.fn();
+const mockLoadMessages = jest.fn();
+const mockRename = jest.fn();
+const mockSetPinned = jest.fn();
+const mockSetArchived = jest.fn();
+const mockPurge = jest.fn();
+const mockDelete = jest.fn();
+const mockClear = jest.fn();
+const mockCancel = jest.fn();
+
+jest.mock('@/datasources/agentApi', () => ({
+  createAgentSession: (...args: unknown[]) => mockCreate(...args),
+  loadAgentSessions: (...args: unknown[]) => mockLoadSessions(...args),
+  loadSessionMessages: (...args: unknown[]) => mockLoadMessages(...args),
+  renameAgentSession: (...args: unknown[]) => mockRename(...args),
+  setSessionPinned: (...args: unknown[]) => mockSetPinned(...args),
+  setSessionArchived: (...args: unknown[]) => mockSetArchived(...args),
+  purgeExpiredArchivedSessions: (...args: unknown[]) => mockPurge(...args),
+  deleteAgentSession: (...args: unknown[]) => mockDelete(...args),
+  clearAgentSessionMessages: (...args: unknown[]) => mockClear(...args),
+  cancelAgentLoop: (...args: unknown[]) => mockCancel(...args),
+  updateSessionStatus: jest.fn().mockResolvedValue(undefined),
+  updateSessionMeta: jest.fn().mockResolvedValue(undefined),
+}));
+
+const makeSession = (overrides: Partial<AgentSession> = {}): AgentSession => ({
+  id: 's1',
+  title: '',
+  title_customized: false,
+  pinned_at: null,
+  archived_at: null,
+  sources: [],
+  permissionsMode: 'Ask',
+  messages: [],
+  status: 'idle',
+  created_at: 1000,
+  updated_at: 2000,
+  model_id: null,
+  ...overrides,
+});
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  jest.clearAllMocks();
+  mockLoadMessages.mockResolvedValue([]);
+  mockRename.mockResolvedValue(undefined);
+  mockDelete.mockResolvedValue(undefined);
+  mockClear.mockResolvedValue(undefined);
+  mockCancel.mockResolvedValue(undefined);
+});
+
+describe('dataStudioStore conversation lifecycle', () => {
+  it('defaults sidebarOpen to true and supports toggling', () => {
+    const store = useDataStudioStore();
+    expect(store.sidebarOpen).toBe(true);
+    store.toggleSidebar();
+    expect(store.sidebarOpen).toBe(false);
+    store.setSidebarOpen(true);
+    expect(store.sidebarOpen).toBe(true);
+  });
+
+  it('creates new empty sessions with empty title and title_customized = false even when sources are attached', async () => {
+    mockCreate.mockResolvedValueOnce({
+      id: 'new-1',
+      title: '',
+      status: 'idle',
+      sources: '[]',
+      permissions_mode: 'Ask',
+      model_id: null,
+      created_at: 5000,
+      updated_at: 5000,
+      pinned_at: null,
+      archived_at: null,
+      title_customized: false,
+    });
+
+    const store = useDataStudioStore();
+    const id = await store.createSession([
+      {
+        sourceId: 'src-1',
+        alias: 'prod_es',
+        kind: 'database',
+        databaseType: 'ELASTICSEARCH',
+        permissions: { read: true, create: false, update: false, delete: false },
+        permissionsMode: 'inherit',
+      },
+    ]);
+
+    expect(id).toBe('new-1');
+    expect(mockCreate).toHaveBeenCalledWith('', expect.any(String), 'Ask', null, false);
+    expect(store.sessions[0]).toMatchObject({
+      id: 'new-1',
+      title: '',
+      title_customized: false,
+      pinned_at: null,
+      archived_at: null,
+    });
+  });
+
+  it('syncs updated_at in memory when addMessage appends real messages', () => {
+    const store = useDataStudioStore();
+    store.sessions = [makeSession({ id: 's1', updated_at: 2000 })];
+
+    store.addMessage('s1', {
+      id: 'm1',
+      role: 'user',
+      content: 'Cluster health?',
+      status: 'done',
+      timestamp: 9500,
+    });
+    expect(store.sessions[0].updated_at).toBe(9500);
+
+    // Compaction in-progress placeholder must not bump updated_at
+    store.addMessage('s1', {
+      id: 'compacting-s1',
+      role: 'system',
+      content: '',
+      status: 'streaming',
+      timestamp: 15000,
+      compactionInProgress: true,
+    });
+    expect(store.sessions[0].updated_at).toBe(9500);
+  });
+
+  it('renames sessions without modifying updated_at and protects custom titles from auto-title', async () => {
+    const store = useDataStudioStore();
+    store.sessions = [makeSession({ id: 's1', title: '', updated_at: 2000 })];
+
+    // Reject empty custom title
+    expect(await store.renameSession('s1', '   ', true)).toBe(false);
+    expect(mockRename).not.toHaveBeenCalled();
+
+    // Auto-title works when not customized
+    expect(await store.renameSession('s1', 'Slow query debug', false)).toBe(true);
+    expect(mockRename).toHaveBeenCalledWith('s1', 'Slow query debug', false);
+    expect(store.sessions[0].title).toBe('Slow query debug');
+    expect(store.sessions[0].title_customized).toBe(false);
+    expect(store.sessions[0].updated_at).toBe(2000);
+
+    // Manual custom rename marks title_customized = true and preserves updated_at
+    expect(await store.renameSession('s1', '  My   Pinned\nAudit  ', true)).toBe(true);
+    expect(mockRename).toHaveBeenLastCalledWith('s1', 'My Pinned Audit', true);
+    expect(store.sessions[0].title).toBe('My Pinned Audit');
+    expect(store.sessions[0].title_customized).toBe(true);
+    expect(store.sessions[0].updated_at).toBe(2000);
+
+    // Subsequent auto-title is ignored
+    mockRename.mockClear();
+    expect(await store.renameSession('s1', 'Overwritten', false)).toBe(false);
+    expect(mockRename).not.toHaveBeenCalled();
+    expect(store.sessions[0].title).toBe('My Pinned Audit');
+  });
+
+  it('pins, unpins, archives (clearing pinned_at and switching active), and unarchives without changing updated_at', async () => {
+    const store = useDataStudioStore();
+    store.sessions = [
+      makeSession({ id: 's1', updated_at: 3000, status: 'running' }),
+      makeSession({ id: 's2', updated_at: 2500 }),
+      makeSession({ id: 's3', updated_at: 4000, archived_at: 5000 }),
+    ];
+    store.activeSessionId = 's1';
+
+    // Pin s1
+    mockSetPinned.mockResolvedValueOnce(10_000);
+    expect(await store.togglePinSession('s1')).toBe(true);
+    expect(store.sessions[0].pinned_at).toBe(10_000);
+    expect(store.sessions[0].updated_at).toBe(3000);
+
+    // Cannot pin archived s3
+    expect(await store.togglePinSession('s3')).toBe(false);
+
+    // Archive active pinned running s1 -> cancels loop, clears pinned_at, switches active to s2 (skips archived s3)
+    mockSetArchived.mockResolvedValueOnce(12_000);
+    await store.archiveSession('s1');
+    expect(mockCancel).toHaveBeenCalledWith('s1');
+    expect(store.sessions[0].archived_at).toBe(12_000);
+    expect(store.sessions[0].pinned_at).toBeNull();
+    expect(store.sessions[0].updated_at).toBe(3000);
+    expect(store.activeSessionId).toBe('s2');
+
+    // Unarchive s1 preserves updated_at
+    mockSetArchived.mockResolvedValueOnce(null);
+    await store.unarchiveSession('s1');
+    expect(store.sessions[0].archived_at).toBeNull();
+    expect(store.sessions[0].updated_at).toBe(3000);
+  });
+
+  it('clears auto-derived titles on clearSession while preserving custom titles', async () => {
+    const store = useDataStudioStore();
+    store.sessions = [
+      makeSession({ id: 'auto', title: 'Auto derived', title_customized: false }),
+      makeSession({ id: 'custom', title: 'User named', title_customized: true }),
+    ];
+
+    await store.clearSession('auto');
+    await store.clearSession('custom');
+
+    expect(store.sessions[0].title).toBe('');
+    expect(store.sessions[1].title).toBe('User named');
+  });
+
+  it('never auto-selects an archived session on loadSessions', async () => {
+    mockLoadSessions.mockResolvedValueOnce([
+      {
+        id: 'arch-newest',
+        title: 'Old archived',
+        status: 'idle',
+        sources: '[]',
+        permissions_mode: 'Ask',
+        model_id: null,
+        created_at: 100,
+        updated_at: 9999,
+        pinned_at: null,
+        archived_at: 8000,
+        title_customized: true,
+      },
+      {
+        id: 'active-1',
+        title: 'Active chat',
+        status: 'idle',
+        sources: '[]',
+        permissions_mode: 'Ask',
+        model_id: null,
+        created_at: 100,
+        updated_at: 5000,
+        pinned_at: null,
+        archived_at: null,
+        title_customized: false,
+      },
+    ]);
+
+    const store = useDataStudioStore();
+    store.activeSessionId = 'arch-newest';
+    await store.loadSessions();
+
+    expect(store.activeSessionId).toBe('active-1');
+  });
+
+  it('cancels loop before removing session and selects next unarchived session', async () => {
+    const store = useDataStudioStore();
+    store.sessions = [
+      makeSession({ id: 's1', updated_at: 5000 }),
+      makeSession({ id: 'arch', updated_at: 6000, archived_at: 7000 }),
+      makeSession({ id: 's2', updated_at: 4000 }),
+    ];
+    store.activeSessionId = 's1';
+
+    await store.removeSession('s1');
+
+    expect(mockCancel).toHaveBeenCalledWith('s1');
+    expect(mockDelete).toHaveBeenCalledWith('s1');
+    expect(store.activeSessionId).toBe('s2');
+  });
+
+  it('purges expired archived sessions and skips backend call when retentionDays is 0', async () => {
+    const store = useDataStudioStore();
+    store.sessions = [
+      makeSession({ id: 'exp', archived_at: 100 }),
+      makeSession({ id: 'keep', archived_at: null }),
+    ];
+    store.activeSessionId = 'exp';
+
+    expect(await store.purgeExpiredArchivedSessions(0)).toEqual([]);
+    expect(mockPurge).not.toHaveBeenCalled();
+
+    mockPurge.mockResolvedValueOnce(['exp']);
+    const purged = await store.purgeExpiredArchivedSessions(30);
+    expect(purged).toEqual(['exp']);
+    expect(store.sessions.map(s => s.id)).toEqual(['keep']);
+    expect(store.activeSessionId).toBe('keep');
+  });
+});

@@ -34,8 +34,9 @@ use agent::session_store::{
     clear_agent_session_messages, clear_session_confirmation_rules, create_agent_session,
     delete_agent_session, delete_attached_source, delete_confirmation_rule, export_agent_session,
     import_agent_session, load_agent_sessions, load_attached_sources, load_confirmation_rules,
-    load_session_messages, migrate_session_metadata, save_attached_source, save_confirmation_rule,
-    update_session_meta, update_session_status,
+    load_session_messages, migrate_session_metadata, purge_expired_archived_sessions,
+    rename_agent_session, save_attached_source, save_confirmation_rule, set_session_archived,
+    set_session_pinned, update_session_meta, update_session_status,
 };
 use agent_adapters::{
     cancel_agent_loop, compact_agent_session, confirm_tool_call, get_agent_context_usage,
@@ -182,6 +183,10 @@ pub fn run() {
             create_agent_session,
             update_session_status,
             update_session_meta,
+            rename_agent_session,
+            set_session_pinned,
+            set_session_archived,
+            purge_expired_archived_sessions,
             delete_agent_session,
             clear_agent_session_messages,
             load_session_messages,

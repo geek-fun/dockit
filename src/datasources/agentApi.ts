@@ -46,6 +46,9 @@ export type AgentSession = {
   model_id: string | null;
   created_at: number;
   updated_at: number;
+  pinned_at: number | null;
+  archived_at: number | null;
+  title_customized: boolean;
 };
 
 export type AgentMessage = {
@@ -217,15 +220,25 @@ const createAgentSession = (
   sources?: string,
   permissionsMode?: string,
   modelId?: string | null,
+  titleCustomized?: boolean,
 ) => {
   const args: Record<string, unknown> = { title };
   if (sources !== undefined) args.sources = sources;
   if (permissionsMode !== undefined) args.permissionsMode = permissionsMode;
   if (modelId !== undefined) args.modelId = modelId;
+  if (titleCustomized !== undefined) args.titleCustomized = titleCustomized;
   return invoke<AgentSession>('create_agent_session', args);
 };
 const updateSessionStatus = (sessionId: string, status: string) =>
   invoke<void>('update_session_status', { sessionId, status });
+const renameAgentSession = (sessionId: string, title: string, customized: boolean) =>
+  invoke<void>('rename_agent_session', { sessionId, title, customized });
+const setSessionPinned = (sessionId: string, pinned: boolean) =>
+  invoke<number | null>('set_session_pinned', { sessionId, pinned });
+const setSessionArchived = (sessionId: string, archived: boolean) =>
+  invoke<number | null>('set_session_archived', { sessionId, archived });
+const purgeExpiredArchivedSessions = (retentionDays: number) =>
+  invoke<string[]>('purge_expired_archived_sessions', { retentionDays });
 const deleteAgentSession = (sessionId: string) =>
   invoke<void>('delete_agent_session', { sessionId });
 const clearAgentSessionMessages = (sessionId: string) =>
@@ -417,6 +430,10 @@ export {
   loadAgentSessions,
   createAgentSession,
   updateSessionStatus,
+  renameAgentSession,
+  setSessionPinned,
+  setSessionArchived,
+  purgeExpiredArchivedSessions,
   deleteAgentSession,
   clearAgentSessionMessages,
   loadSessionMessages,
