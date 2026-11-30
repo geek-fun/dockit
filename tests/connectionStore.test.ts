@@ -1,4 +1,4 @@
-import { setActivePinia, createPinia } from 'pinia';
+import { setActivePinia, createPinia, storeToRefs } from 'pinia';
 import {
   applyTableFilter,
   findTable,
@@ -10,6 +10,7 @@ import {
   isSearchConnection,
   isOpenSearchConnection,
   DatabaseType,
+  useConnectionStore,
 } from '../src/store/connectionStore';
 import type {
   DynamoTableFilter,
@@ -2259,5 +2260,43 @@ describe('connectionStore - fetchDatabases', () => {
       expect(err.status).toBe(400);
       expect(err.details).toBe('Connection refused');
     }
+  });
+});
+
+describe('connection list view state', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('starts unfiltered, sorted by name ascending', () => {
+    const store = useConnectionStore();
+
+    expect(store.listFilter).toBe('');
+    expect(store.listSortKey).toBe('name');
+    expect(store.listSortDir).toBe('asc');
+  });
+
+  it('outlives the connect-list component that renders it', () => {
+    // connect-list is unmounted on every nav switch and on every switch back to the home tab,
+    // then set up again — modeled as two successive storeToRefs() bindings.
+    const firstMount = storeToRefs(useConnectionStore());
+    firstMount.listFilter.value = 'prod';
+    firstMount.listSortKey.value = 'type';
+    firstMount.listSortDir.value = 'desc';
+
+    const remount = storeToRefs(useConnectionStore());
+
+    expect(remount.listFilter.value).toBe('prod');
+    expect(remount.listSortKey.value).toBe('type');
+    expect(remount.listSortDir.value).toBe('desc');
+  });
+
+  it('is kept when the connections are re-fetched', async () => {
+    const store = useConnectionStore();
+    store.listFilter = 'prod';
+
+    await store.fetchConnections();
+
+    expect(store.listFilter).toBe('prod');
   });
 });

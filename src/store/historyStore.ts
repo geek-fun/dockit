@@ -49,12 +49,16 @@ const toHistoryEntry = (be: QueryHistoryEntry): HistoryEntry => ({
 });
 
 export const useHistoryStore = defineStore('historyStore', {
+  // searchQuery is the History list filter. The page is destroyed on every nav switch
+  // (keepAlive: false), so the filter must live here to survive.
   state: (): {
     entries: HistoryEntry[];
     selectedEntryId: string | null;
+    searchQuery: string;
   } => ({
     entries: [],
     selectedEntryId: null,
+    searchQuery: '',
   }),
   getters: {
     selectedEntry: state => state.entries.find(e => e.id === state.selectedEntryId),

@@ -1,4 +1,4 @@
-import { setActivePinia, createPinia } from 'pinia';
+import { setActivePinia, createPinia, storeToRefs } from 'pinia';
 import { useHistoryStore } from '../src/store/historyStore';
 import { DatabaseType } from '../src/store/connectionStore';
 
@@ -710,6 +710,18 @@ describe('historyStore', () => {
 
       expect(store.starredEntries).toHaveLength(1);
       expect(store.starredEntries[0].mongoOperation).toBe('find');
+    });
+  });
+
+  describe('list filter', () => {
+    it('starts empty and outlives the history page component', () => {
+      const firstMount = storeToRefs(useHistoryStore());
+      expect(firstMount.searchQuery.value).toBe('');
+
+      firstMount.searchQuery.value = 'orders';
+
+      // The page is re-created on every nav switch, then binds again.
+      expect(storeToRefs(useHistoryStore()).searchQuery.value).toBe('orders');
     });
   });
 });

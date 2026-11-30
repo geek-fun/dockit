@@ -815,7 +815,7 @@ const message = useMessageService();
 const lang = useLang();
 
 const clusterManageStore = useClusterManageStore();
-const { connection } = storeToRefs(clusterManageStore);
+const { connection, mongoCollectionFilter: searchFilter } = storeToRefs(clusterManageStore);
 
 const connectionStore = useConnectionStore();
 
@@ -832,7 +832,6 @@ const selectedDatabase = ref<string>('');
 const collections = ref<MongoCollectionInfo[]>([]);
 const dbStats = ref<MongoDatabaseStats | null>(null);
 
-const searchFilter = ref('');
 const sortKey = ref<string>('name');
 const sortOrder = ref<'asc' | 'desc'>('asc');
 

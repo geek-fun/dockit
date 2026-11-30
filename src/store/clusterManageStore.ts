@@ -50,6 +50,10 @@ export type RawClusterStats = {
 };
 
 export const useClusterManageStore = defineStore('clusterManageStore', {
+  // indexFilter / templateFilter / mongoCollectionFilter are the Manage page list filters.
+  // The page is destroyed on every nav switch (keepAlive: false), so the filters must live
+  // here to survive. They are intentionally not in persist.pick — filters should not survive
+  // an app restart.
   state: (): {
     connection: Connection | undefined;
     cluster: RawClusterStats | undefined;
@@ -61,6 +65,9 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
     templateApiMode: TemplateApiMode;
     includeSystemIndices: boolean;
     refreshLoading: boolean;
+    indexFilter: string;
+    templateFilter: string;
+    mongoCollectionFilter: string;
   } => ({
     connection: undefined,
     cluster: undefined,
@@ -72,6 +79,9 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
     templateApiMode: TemplateApiMode.COMPOSABLE,
     includeSystemIndices: false,
     refreshLoading: false,
+    indexFilter: '',
+    templateFilter: '',
+    mongoCollectionFilter: '',
   }),
   persist: {
     pick: ['includeSystemIndices'],
