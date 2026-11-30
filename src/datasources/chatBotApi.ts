@@ -19,6 +19,7 @@ export enum ProviderEnum {
   UBERLLM = 'UBERLLM',
   ONOMEO = 'ONOMEO',
   LLMTR = 'LLMTR',
+  MORSE = 'MORSE',
   OLLAMA = 'OLLAMA',
   LM_STUDIO = 'LM_STUDIO',
 }
