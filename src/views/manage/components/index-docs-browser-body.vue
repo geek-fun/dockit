@@ -14,9 +14,10 @@
             </SelectItem>
           </SelectContent>
         </Select>
-        <Input
+        <SearchInput
           v-model="searchText"
-          class="h-8 text-xs flex-1 min-w-0"
+          class="flex-1 min-w-0"
+          input-class="h-8 text-xs"
           :placeholder="$t('manage.docs.searchPlaceholder')"
         />
       </template>
@@ -248,7 +249,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
 import { Empty } from '@/components/ui/empty';
 import {
   Select,

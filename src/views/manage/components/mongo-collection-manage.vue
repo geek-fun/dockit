@@ -42,15 +42,11 @@
               <div class="section-title">
                 <span class="i-carbon-data-collection h-4 w-4" />
                 <span>{{ $t('manage.mongo.collections') }}</span>
-                <Input
+                <SearchInput
                   v-model="searchFilter"
                   :placeholder="$t('manage.mongo.searchCollections')"
                   class="search-input-inline ml-4"
-                >
-                  <template #prefix>
-                    <span class="i-carbon-search h-4 w-4" />
-                  </template>
-                </Input>
+                />
               </div>
               <div class="toolbar-actions">
                 <Button size="sm" @click="showCreateCollectionDialog = true">
@@ -779,6 +775,7 @@ import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Empty } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
 import { Form, FormItem } from '@/components/ui/form';
 import {
   Table,

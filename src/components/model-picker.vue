@@ -15,11 +15,8 @@
           </div>
         </div>
 
-        <div class="model-picker-search relative mx-2 mb-2">
-          <span
-            class="i-carbon-search pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-50"
-          />
-          <Input
+        <div class="model-picker-search mx-2 mb-2">
+          <SearchInput
             ref="searchInputRef"
             v-model="searchQuery"
             role="combobox"
@@ -27,7 +24,8 @@
             :aria-activedescendant="activeDescendantId"
             :aria-label="searchAriaLabel"
             :placeholder="t('setting.ai.models.filterModel')"
-            class="h-8 pl-7 text-xs"
+            class="w-full"
+            input-class="h-8 text-xs"
             @keydown="handleKeydown"
           />
         </div>
@@ -102,7 +100,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/ui/search-input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 const { t } = useI18n();
@@ -148,13 +146,13 @@ const emit = defineEmits<{
 const open = ref(false);
 const searchQuery = ref('');
 const activeIndex = ref(-1);
-const searchInputRef = ref<{ $el?: HTMLInputElement } | null>(null);
+const searchInputRef = ref<InstanceType<typeof SearchInput> | null>(null);
 
 watch(open, async value => {
   if (value) {
     emit('open');
     await nextTick();
-    searchInputRef.value?.$el?.focus();
+    searchInputRef.value?.focus();
   } else {
     searchQuery.value = '';
     activeIndex.value = -1;
