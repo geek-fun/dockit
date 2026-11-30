@@ -98,6 +98,7 @@ export type ChatRuntimeConfig = {
   wallClockBudgetMin: number;
   tokenBudget: number;
   systemPrompt: string;
+  archiveRetentionDays: number;
 };
 
 export type LlmSettings = {
@@ -679,6 +680,8 @@ const mergeLlmSettings = (stored: Partial<LlmSettings> | undefined): LlmSettings
         stored?.chat?.wallClockBudgetMin ?? CHAT_RUNTIME_DEFAULTS.wallClockBudgetMin,
       tokenBudget: stored?.chat?.tokenBudget ?? CHAT_RUNTIME_DEFAULTS.tokenBudget,
       systemPrompt: stored?.chat?.systemPrompt ?? CHAT_RUNTIME_DEFAULTS.systemPrompt,
+      archiveRetentionDays:
+        stored?.chat?.archiveRetentionDays ?? CHAT_RUNTIME_DEFAULTS.archiveRetentionDays,
     },
   };
 };
@@ -722,6 +725,7 @@ export const useAppStore = defineStore('app', {
     connectPanel: boolean;
     uiThemeType: Exclude<ThemeType, ThemeType.AUTO>;
     llmSettings: LlmSettings;
+    llmSettingsLoaded: boolean;
     editorConfig: EditorConfig;
     esPanelDirection: 'horizontal' | 'vertical';
     historyConfig: HistoryConfig;
@@ -731,6 +735,7 @@ export const useAppStore = defineStore('app', {
     connectPanel: true,
     uiThemeType: ThemeType.LIGHT,
     llmSettings: defaultLlmSettings(),
+    llmSettingsLoaded: false,
     editorConfig: {
       fontSize: 14,
       fontWeight: 'normal',
@@ -773,6 +778,9 @@ export const useAppStore = defineStore('app', {
           state.llmSettings.chat?.wallClockBudgetMin ?? CHAT_RUNTIME_DEFAULTS.wallClockBudgetMin,
         tokenBudget: state.llmSettings.chat?.tokenBudget ?? CHAT_RUNTIME_DEFAULTS.tokenBudget,
         systemPrompt: state.llmSettings.chat?.systemPrompt ?? CHAT_RUNTIME_DEFAULTS.systemPrompt,
+        archiveRetentionDays:
+          state.llmSettings.chat?.archiveRetentionDays ??
+          CHAT_RUNTIME_DEFAULTS.archiveRetentionDays,
       };
     },
   },
@@ -856,6 +864,7 @@ export const useAppStore = defineStore('app', {
         }
         storeApi.delete('chatStore').catch(() => {});
         storeApi.delete('chatSettings').catch(() => {});
+        this.llmSettingsLoaded = true;
         return this.llmSettings;
       }
 
@@ -866,6 +875,13 @@ export const useAppStore = defineStore('app', {
       await storeApi.set('llmSettingsVersion', LLM_SETTINGS_SCHEMA_VERSION);
       storeApi.delete('chatStore').catch(() => {});
       storeApi.delete('chatSettings').catch(() => {});
+      this.llmSettingsLoaded = true;
+      return this.llmSettings;
+    },
+    async ensureLlmSettingsLoaded() {
+      if (!this.llmSettingsLoaded) {
+        await this.fetchLlmSettings();
+      }
       return this.llmSettings;
     },
     async persistLlmSettings() {
@@ -876,7 +892,7 @@ export const useAppStore = defineStore('app', {
       chat: Partial<ChatRuntimeConfig>,
     ): Promise<{ success: boolean; error?: string }> {
       if (!this.llmSettings.chat) {
-        this.llmSettings.chat = { ...chat } as ChatRuntimeConfig;
+        this.llmSettings.chat = { ...CHAT_RUNTIME_DEFAULTS };
       }
       // Save previous state for rollback
       const previous = { ...this.llmSettings.chat };

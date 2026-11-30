@@ -16,6 +16,8 @@ import {
   assembleSystemPrompt,
   buildAgentModeInstructions,
   buildAgentPermissionInstructions,
+  deriveSessionTitle,
+  shouldAutoDeriveTitle,
   type AiPermissions,
 } from '@/common';
 import {
@@ -433,8 +435,25 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
     localError.value = undefined;
 
     const sessionId = await config.sessionStore.getOrCreateSession();
+    const rawSession = dataStudioStore.sessions?.find(s => s.id === sessionId);
+    if (rawSession?.archived_at != null) return;
+
     dataStudioStore.clearSessionError(sessionId);
     config.sessionStore.clearSessionStop?.(sessionId);
+
+    if (
+      rawSession &&
+      typeof dataStudioStore.renameSession === 'function' &&
+      shouldAutoDeriveTitle(rawSession)
+    ) {
+      const priorUserMessage = rawSession.messages.find(
+        m => m.role === 'user' && deriveSessionTitle(m.content).length > 0,
+      );
+      const derivedTitle = deriveSessionTitle(priorUserMessage?.content ?? options.content);
+      if (derivedTitle) {
+        void dataStudioStore.renameSession(sessionId, derivedTitle, false).catch(() => undefined);
+      }
+    }
 
     config.sessionStore.addMessage(sessionId, {
       id: ulid(),

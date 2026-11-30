@@ -1,296 +1,402 @@
 <template>
   <PaidGate feature="ai" class="h-full w-full">
     <div class="data-studio-container">
-      <!-- History Panel (left sidebar) -->
-      <div v-if="historyPanelOpen" class="data-studio-history">
-        <SessionHistoryPanel
-          @select="switchSession"
-          @delete="deleteSession"
-          @new-session="startNewSession"
-          @close="historyPanelOpen = false"
-        />
-      </div>
+      <!-- 40px Full-width Top Header -->
+      <header class="data-studio-top-header">
+        <div class="top-header-left">
+          <TooltipProvider :delay-duration="300">
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  class="sidebar-toggle-btn"
+                  :aria-expanded="sidebarOpen"
+                  aria-controls="data-studio-sidebar"
+                  :aria-label="
+                    sidebarOpen
+                      ? $t('dataStudio.history.collapseSidebar')
+                      : $t('dataStudio.history.expandSidebar')
+                  "
+                  @click="dataStudioStore.toggleSidebar()"
+                >
+                  <span
+                    aria-hidden="true"
+                    class="h-4 w-4 sidebar-toggle-icon"
+                    :class="sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
+                  />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {{
+                  sidebarOpen
+                    ? $t('dataStudio.history.collapseSidebar')
+                    : $t('dataStudio.history.expandSidebar')
+                }}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
 
-      <!-- Main Conversation Area -->
-      <div class="data-studio-main">
-        <!-- Header -->
-        <div class="data-studio-header">
-          <div class="flex items-center gap-2">
-            <button
-              class="icon-button"
-              :class="{ 'icon-button--active': historyPanelOpen }"
-              :title="$t('dataStudio.history.title')"
-              @click="historyPanelOpen = !historyPanelOpen"
-            >
-              <span class="i-carbon-time h-5 w-5" />
-            </button>
-            <span
-              class="text-xs font-bold tracking-wider px-3 py-1 border border-border rounded-full"
-            >
-              {{ $t('dataStudio.title') }}
-            </span>
-          </div>
-          <div class="flex items-center gap-2">
-            <button
-              v-if="isLoading"
-              class="icon-button text-destructive"
-              :title="$t('dataStudio.agent.stop')"
-              @click="cancelSession"
-            >
-              <span class="i-carbon-stop-filled h-5 w-5" />
-            </button>
-            <button
-              class="icon-button"
-              :title="$t('dataStudio.history.newSession')"
-              @click="startNewSession"
-            >
-              <span class="i-carbon-add h-5 w-5" />
-            </button>
-            <button
-              v-if="hasMessages"
-              class="icon-button"
-              :title="$t('dataStudio.agent.clearChat')"
-              @click="clearChat"
-            >
-              <span class="i-carbon-trash-can h-5 w-5" />
-            </button>
-          </div>
+          <Transition name="title-swap" mode="out-in">
+            <div :key="activeSession?.id ?? '__new__'" class="top-header-title-wrap">
+              <Transition name="pin-pop">
+                <span
+                  v-if="activeSession?.pinned_at"
+                  aria-hidden="true"
+                  class="i-lucide-pin h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                />
+              </Transition>
+              <h1 class="top-header-title" :title="activeSessionTitle">
+                {{ activeSessionTitle }}
+              </h1>
+            </div>
+          </Transition>
         </div>
 
-        <!-- Conversation Area using unified ChatPanel -->
-        <div class="data-studio-conversation">
-          <ChatPanel
-            :messages="messages"
-            :is-loading="isLoading"
-            :error="error"
-            :empty-hint="emptyHint"
-            :input-placeholder="$t('dataStudio.inputPlaceholder')"
-            :session-id="activeSession?.id ?? null"
-            :context-settings="lastSettings ?? undefined"
-            :progress="activeSession ? dataStudioStore.getSessionProgress(activeSession.id) : null"
-            :stop-reason="activeSession?.stopReason ?? null"
-            :stop-message="activeSession?.stopMessage ?? null"
-            feature="dataStudio"
-            compact
-            @send="sendMessage"
-            @stop-loop="cancelSession"
-            @confirm-tool-call="handleConfirmation"
-            @model-change="onModelChange"
-            @model-picker-open="syncAllProviderModels"
+        <Transition name="fade-scale">
+          <div v-if="isLoading" class="top-header-actions">
+            <TooltipProvider :delay-duration="300">
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="text-destructive hover:text-destructive active:scale-95 transition-transform"
+                    :aria-label="$t('dataStudio.agent.stop')"
+                    @click="cancelSession"
+                  >
+                    <span aria-hidden="true" class="i-carbon-stop-filled h-4 w-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {{ $t('dataStudio.agent.stop') }}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
+        </Transition>
+      </header>
+
+      <!-- Workspace Body: Collapsible Conversation Sidebar + Chat Canvas -->
+      <div class="data-studio-body">
+        <aside
+          id="data-studio-sidebar"
+          class="data-studio-sidebar"
+          :class="{ 'data-studio-sidebar--collapsed': !sidebarOpen }"
+          :aria-hidden="!sidebarOpen"
+          :inert="!sidebarOpen || undefined"
+          :aria-label="$t('dataStudio.history.sidebarLabel')"
+        >
+          <div class="data-studio-sidebar-inner">
+            <SessionHistoryPanel
+              mode="sidebar"
+              :active-session-id="dataStudioStore.activeSessionId"
+              @select="switchSession"
+              @delete="requestDeleteSession"
+              @new-session="startNewSession"
+              @open-settings="openAiSettings"
+            />
+          </div>
+        </aside>
+
+        <!-- Main Conversation Area -->
+        <div class="data-studio-main">
+          <!-- Archived conversation banner -->
+          <Transition
+            name="banner-collapse"
+            @before-enter="collapseTransitionHooks.onBeforeEnter"
+            @enter="collapseTransitionHooks.onEnter"
+            @after-enter="collapseTransitionHooks.onAfterEnter"
+            @enter-cancelled="collapseTransitionHooks.onEnterCancelled"
+            @before-leave="collapseTransitionHooks.onBeforeLeave"
+            @leave="collapseTransitionHooks.onLeave"
+            @after-leave="collapseTransitionHooks.onAfterLeave"
+            @leave-cancelled="collapseTransitionHooks.onLeaveCancelled"
           >
-            <template #toolbar-left>
-              <div class="toolbox-row-prepend">
-                <!-- Connected source chips -->
-                <button
-                  v-for="(source, idx) in activeSessionSources"
-                  :key="source.sourceId"
-                  class="source-chip"
-                  :title="$t('dataStudio.modifySource.title')"
-                  @click="openModifyModal(idx)"
-                >
-                  <span class="i-carbon-data-base h-3.5 w-3.5 shrink-0" />
-                  <span class="source-chip-name">{{ source.alias }}</span>
-                  <span class="source-chip-edit i-carbon-settings h-3 w-3" />
-                </button>
-
-                <!-- Add source dropdown -->
-                <div ref="addSourcePickerRef" class="add-source-picker">
-                  <button
-                    class="icon-button-sm"
-                    :aria-expanded="addSourceOpen"
-                    :title="$t('dataStudio.addSource.title')"
-                    @click.stop="addSourceOpen = !addSourceOpen"
-                  >
-                    <span class="i-carbon-add-alt h-4 w-4" />
-                  </button>
-
-                  <Transition name="menu-rise">
-                    <div v-if="addSourceOpen" class="add-source-menu" @click.stop>
-                      <!-- Header -->
-                      <div class="add-source-menu-title">
-                        {{ $t('dataStudio.addSource.selectConnection') }}
-                      </div>
-
-                      <!-- Search -->
-                      <div class="add-source-search-wrap">
-                        <SearchInput
-                          v-model="addSourceQuery"
-                          class="w-full"
-                          :placeholder="$t('dataStudio.addSource.searchPlaceholder')"
-                          :aria-label="$t('dataStudio.addSource.searchPlaceholder')"
-                          autocomplete="off"
-                          @keydown.esc.stop="resetAddSourceState()"
-                        />
-                      </div>
-
-                      <!-- Connection list -->
-                      <div class="add-source-list">
-                        <button
-                          v-for="conn in filteredAddConnections"
-                          :key="String(conn.id)"
-                          class="add-source-item"
-                          :class="{
-                            'add-source-item--selected': addSourceSelectedId === String(conn.id),
-                          }"
-                          @click="selectAddConnection(conn)"
-                        >
-                          <div class="add-source-item-icon">
-                            <img
-                              :src="getConnectionIcon(conn.type)"
-                              class="h-4 w-4 object-contain"
-                              :alt="conn.type"
-                            />
-                          </div>
-                          <div class="add-source-item-info">
-                            <span class="add-source-item-name">{{ conn.name }}</span>
-                            <span class="add-source-item-meta">{{ getConnectionMeta(conn) }}</span>
-                          </div>
-                          <span
-                            v-if="addSourceSelectedId === String(conn.id)"
-                            class="i-carbon-checkmark h-3.5 w-3.5 text-foreground ml-auto shrink-0"
-                          />
-                        </button>
-                        <div v-if="filteredAddConnections.length === 0" class="add-source-empty">
-                          {{ $t('dataStudio.addSource.noConnections') }}
-                        </div>
-                      </div>
-
-                      <!-- Permissions panel (shown after a connection is selected) -->
-                      <div v-if="addSourceSelectedId" class="add-source-permissions">
-                        <div class="add-source-permissions-header">
-                          <span class="i-carbon-security h-3.5 w-3.5" />
-                          <span class="text-xs font-semibold">
-                            {{ $t('dataStudio.modifySource.accessPermissions') }}
-                          </span>
-                        </div>
-                        <div class="add-source-mode-row">
-                          <button
-                            :class="['mode-btn', addSourceMode === 'Ask' && 'mode-btn--active']"
-                            @click="addSourceMode = 'Ask'"
-                          >
-                            <span class="i-carbon-locked h-3.5 w-3.5" />
-                            <span>{{ $t('aiPermissions.conversationReadOnly') }}</span>
-                          </button>
-                          <button
-                            :class="['mode-btn', addSourceMode === 'Inherit' && 'mode-btn--active']"
-                            @click="addSourceMode = 'Inherit'"
-                          >
-                            <span class="i-carbon-link h-3.5 w-3.5" />
-                            <span>{{ $t('dataStudio.modifySource.inheritTitle') }}</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <!-- Footer -->
-                      <div class="add-source-footer">
-                        <span class="add-source-count">
-                          {{
-                            $t('dataStudio.addSource.connectionsFound', {
-                              count: filteredAddConnections.length,
-                            })
-                          }}
-                        </span>
-                        <button
-                          class="add-source-connect-btn"
-                          :disabled="!addSourceSelectedId || addingSource"
-                          @click="confirmAddSource"
-                        >
-                          <span class="i-carbon-data-connected h-3.5 w-3.5" />
-                          {{ $t('dataStudio.addSource.connectSource') }}
-                        </button>
-                      </div>
-                    </div>
-                  </Transition>
+            <div v-if="isActiveArchived" class="archived-banner-wrap">
+              <div class="archived-banner" role="status">
+                <div class="archived-banner-info">
+                  <span
+                    aria-hidden="true"
+                    class="i-lucide-archive h-4 w-4 shrink-0 text-warning-text"
+                  />
+                  <span class="archived-banner-text">{{ archivedBannerMessage }}</span>
                 </div>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  class="gap-1.5 shrink-0 active:scale-95 transition-transform"
+                  @click="unarchiveActive"
+                >
+                  <span aria-hidden="true" class="i-lucide-archive-arrow-up h-3.5 w-3.5" />
+                  <span>{{ $t('dataStudio.history.unarchive') }}</span>
+                </Button>
+              </div>
+            </div>
+          </Transition>
 
-                <!-- Permission mode picker -->
-                <div class="permission-picker">
+          <!-- Conversation Area using unified ChatPanel -->
+          <div class="data-studio-conversation">
+            <ChatPanel
+              :messages="messages"
+              :is-loading="isLoading"
+              :error="error"
+              :empty-hint="emptyHint"
+              :input-placeholder="$t('dataStudio.inputPlaceholder')"
+              :disabled="isActiveArchived"
+              :disabled-placeholder="$t('dataStudio.history.archivedInputPlaceholder')"
+              :session-id="activeSession?.id ?? null"
+              :context-settings="lastSettings ?? undefined"
+              :progress="
+                activeSession ? dataStudioStore.getSessionProgress(activeSession.id) : null
+              "
+              :stop-reason="activeSession?.stopReason ?? null"
+              :stop-message="activeSession?.stopMessage ?? null"
+              feature="dataStudio"
+              compact
+              @send="sendMessage"
+              @stop-loop="cancelSession"
+              @confirm-tool-call="handleConfirmation"
+              @model-change="onModelChange"
+              @model-picker-open="syncAllProviderModels"
+            >
+              <template #toolbar-left>
+                <div class="toolbox-row-prepend">
+                  <!-- Connected source chips -->
                   <button
-                    class="permission-trigger"
-                    :disabled="activeSessionSources.length === 0"
-                    :aria-expanded="permissionMenuOpen"
-                    :title="$t('dataStudio.modifySource.accessPermissions')"
-                    @click.stop="
-                      activeSessionSources.length > 0 && (permissionMenuOpen = !permissionMenuOpen)
-                    "
+                    v-for="(source, idx) in activeSessionSources"
+                    :key="source.sourceId"
+                    class="source-chip"
+                    :disabled="isActiveArchived"
+                    :title="$t('dataStudio.modifySource.title')"
+                    @click="openModifyModal(idx)"
                   >
-                    <span
-                      class="h-4 w-4 permission-trigger-icon"
-                      :class="
-                        sessionPermissionsMode === 'Auto' ? 'i-carbon-unlocked' : 'i-carbon-locked'
-                      "
-                    />
-                    <span class="permission-trigger-label">
-                      {{
-                        sessionPermissionsMode === 'Auto'
-                          ? $t('dataStudio.modifySource.modeFull')
-                          : $t('dataStudio.modifySource.modeDefault')
-                      }}
-                    </span>
-                    <span class="i-carbon-chevron-down h-3 w-3 permission-trigger-chevron" />
+                    <span class="i-carbon-data-base h-3.5 w-3.5 shrink-0" />
+                    <span class="source-chip-name">{{ source.alias }}</span>
+                    <span class="source-chip-edit i-carbon-settings h-3 w-3" />
                   </button>
-                  <div v-if="permissionMenuOpen" class="permission-menu">
-                    <div class="permission-menu-title">
-                      {{ $t('dataStudio.modifySource.approvalMode') }}
+
+                  <!-- Add source dropdown -->
+                  <div ref="addSourcePickerRef" class="add-source-picker">
+                    <button
+                      class="icon-button-sm"
+                      :disabled="isActiveArchived"
+                      :aria-expanded="addSourceOpen"
+                      :title="$t('dataStudio.addSource.title')"
+                      @click.stop="!isActiveArchived && (addSourceOpen = !addSourceOpen)"
+                    >
+                      <span class="i-carbon-add-alt h-4 w-4" />
+                    </button>
+
+                    <Transition name="menu-rise">
+                      <div v-if="addSourceOpen" class="add-source-menu" @click.stop>
+                        <!-- Header -->
+                        <div class="add-source-menu-title">
+                          {{ $t('dataStudio.addSource.selectConnection') }}
+                        </div>
+
+                        <!-- Search -->
+                        <div class="add-source-search-wrap">
+                          <SearchInput
+                            v-model="addSourceQuery"
+                            class="w-full"
+                            :placeholder="$t('dataStudio.addSource.searchPlaceholder')"
+                            :aria-label="$t('dataStudio.addSource.searchPlaceholder')"
+                            autocomplete="off"
+                            @keydown.esc.stop="resetAddSourceState()"
+                          />
+                        </div>
+
+                        <!-- Connection list -->
+                        <div class="add-source-list">
+                          <button
+                            v-for="conn in filteredAddConnections"
+                            :key="String(conn.id)"
+                            class="add-source-item"
+                            :class="{
+                              'add-source-item--selected': addSourceSelectedId === String(conn.id),
+                            }"
+                            @click="selectAddConnection(conn)"
+                          >
+                            <div class="add-source-item-icon">
+                              <img
+                                :src="getConnectionIcon(conn.type)"
+                                class="h-4 w-4 object-contain"
+                                :alt="conn.type"
+                              />
+                            </div>
+                            <div class="add-source-item-info">
+                              <span class="add-source-item-name">{{ conn.name }}</span>
+                              <span class="add-source-item-meta">
+                                {{ getConnectionMeta(conn) }}
+                              </span>
+                            </div>
+                            <span
+                              v-if="addSourceSelectedId === String(conn.id)"
+                              class="i-carbon-checkmark h-3.5 w-3.5 text-foreground ml-auto shrink-0"
+                            />
+                          </button>
+                          <div v-if="filteredAddConnections.length === 0" class="add-source-empty">
+                            {{ $t('dataStudio.addSource.noConnections') }}
+                          </div>
+                        </div>
+
+                        <!-- Permissions panel (shown after a connection is selected) -->
+                        <div v-if="addSourceSelectedId" class="add-source-permissions">
+                          <div class="add-source-permissions-header">
+                            <span class="i-carbon-security h-3.5 w-3.5" />
+                            <span class="text-xs font-semibold">
+                              {{ $t('dataStudio.modifySource.accessPermissions') }}
+                            </span>
+                          </div>
+                          <div class="add-source-mode-row">
+                            <button
+                              :class="['mode-btn', addSourceMode === 'Ask' && 'mode-btn--active']"
+                              @click="addSourceMode = 'Ask'"
+                            >
+                              <span class="i-carbon-locked h-3.5 w-3.5" />
+                              <span>{{ $t('aiPermissions.conversationReadOnly') }}</span>
+                            </button>
+                            <button
+                              :class="[
+                                'mode-btn',
+                                addSourceMode === 'Inherit' && 'mode-btn--active',
+                              ]"
+                              @click="addSourceMode = 'Inherit'"
+                            >
+                              <span class="i-carbon-link h-3.5 w-3.5" />
+                              <span>{{ $t('dataStudio.modifySource.inheritTitle') }}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <!-- Footer -->
+                        <div class="add-source-footer">
+                          <span class="add-source-count">
+                            {{
+                              $t('dataStudio.addSource.connectionsFound', {
+                                count: filteredAddConnections.length,
+                              })
+                            }}
+                          </span>
+                          <button
+                            class="add-source-connect-btn"
+                            :disabled="!addSourceSelectedId || addingSource"
+                            @click="confirmAddSource"
+                          >
+                            <span class="i-carbon-data-connected h-3.5 w-3.5" />
+                            {{ $t('dataStudio.addSource.connectSource') }}
+                          </button>
+                        </div>
+                      </div>
+                    </Transition>
+                  </div>
+
+                  <!-- Permission mode picker -->
+                  <div class="permission-picker">
+                    <button
+                      class="permission-trigger"
+                      :disabled="activeSessionSources.length === 0 || isActiveArchived"
+                      :aria-expanded="permissionMenuOpen"
+                      :title="$t('dataStudio.modifySource.accessPermissions')"
+                      @click.stop="
+                        activeSessionSources.length > 0 &&
+                        !isActiveArchived &&
+                        (permissionMenuOpen = !permissionMenuOpen)
+                      "
+                    >
+                      <span
+                        class="h-4 w-4 permission-trigger-icon"
+                        :class="
+                          sessionPermissionsMode === 'Auto'
+                            ? 'i-carbon-unlocked'
+                            : 'i-carbon-locked'
+                        "
+                      />
+                      <span class="permission-trigger-label">
+                        {{
+                          sessionPermissionsMode === 'Auto'
+                            ? $t('dataStudio.modifySource.modeFull')
+                            : $t('dataStudio.modifySource.modeDefault')
+                        }}
+                      </span>
+                      <span class="i-carbon-chevron-down h-3 w-3 permission-trigger-chevron" />
+                    </button>
+                    <div v-if="permissionMenuOpen" class="permission-menu">
+                      <div class="permission-menu-title">
+                        {{ $t('dataStudio.modifySource.approvalMode') }}
+                      </div>
+                      <button
+                        class="permission-menu-item"
+                        :class="{
+                          'permission-menu-item--active': sessionPermissionsMode === 'Ask',
+                        }"
+                        :title="$t('dataStudio.modifySource.askHelp')"
+                        @click="setAutoMode(false)"
+                      >
+                        <span class="i-carbon-locked h-4 w-4 permission-menu-icon" />
+                        <span class="permission-menu-label">
+                          {{ $t('dataStudio.modifySource.modeDefault') }}
+                        </span>
+                        <span
+                          v-if="sessionPermissionsMode === 'Ask'"
+                          class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
+                        />
+                      </button>
+                      <button
+                        class="permission-menu-item"
+                        :class="{
+                          'permission-menu-item--active': sessionPermissionsMode === 'Auto',
+                        }"
+                        :title="$t('dataStudio.modifySource.autoHelp')"
+                        @click="setAutoMode(true)"
+                      >
+                        <span class="i-carbon-unlocked h-4 w-4 permission-menu-icon" />
+                        <span class="permission-menu-label">
+                          {{ $t('dataStudio.modifySource.modeFull') }}
+                        </span>
+                        <span
+                          v-if="sessionPermissionsMode === 'Auto'"
+                          class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
+                        />
+                      </button>
                     </div>
-                    <button
-                      class="permission-menu-item"
-                      :class="{
-                        'permission-menu-item--active': sessionPermissionsMode === 'Ask',
-                      }"
-                      :title="$t('dataStudio.modifySource.askHelp')"
-                      @click="setAutoMode(false)"
-                    >
-                      <span class="i-carbon-locked h-4 w-4 permission-menu-icon" />
-                      <span class="permission-menu-label">
-                        {{ $t('dataStudio.modifySource.modeDefault') }}
-                      </span>
-                      <span
-                        v-if="sessionPermissionsMode === 'Ask'"
-                        class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
-                      />
-                    </button>
-                    <button
-                      class="permission-menu-item"
-                      :class="{
-                        'permission-menu-item--active': sessionPermissionsMode === 'Auto',
-                      }"
-                      :title="$t('dataStudio.modifySource.autoHelp')"
-                      @click="setAutoMode(true)"
-                    >
-                      <span class="i-carbon-unlocked h-4 w-4 permission-menu-icon" />
-                      <span class="permission-menu-label">
-                        {{ $t('dataStudio.modifySource.modeFull') }}
-                      </span>
-                      <span
-                        v-if="sessionPermissionsMode === 'Auto'"
-                        class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
-                      />
-                    </button>
                   </div>
                 </div>
-              </div>
-            </template>
-            <template #empty>
-              <div class="empty-state-icon">
-                <span class="i-carbon-ibm-watsonx-assistant h-12 w-12 opacity-20" />
-              </div>
-              <p class="text-sm text-muted-foreground mt-4">{{ emptyHint }}</p>
-            </template>
-          </ChatPanel>
+              </template>
+              <template #empty>
+                <div class="empty-state-icon">
+                  <span class="i-carbon-ibm-watsonx-assistant h-12 w-12 opacity-20" />
+                </div>
+                <p class="text-sm text-muted-foreground mt-4">{{ emptyHint }}</p>
+              </template>
+            </ChatPanel>
+          </div>
         </div>
       </div>
 
       <!-- Modals -->
       <ModifySourceModal v-model:open="showModifyModal" :source-idx="selectedSourceIdx" />
+      <DeleteSessionDialog
+        :open="Boolean(pendingDeleteSession)"
+        :session-title="pendingDeleteTitle"
+        @update:open="open => !open && (pendingDeleteSessionId = null)"
+        @confirm="confirmDeleteSession"
+      />
     </div>
   </PaidGate>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
+import { useRouter } from 'vue-router';
 import { onClickOutside } from '@vueuse/core';
+import {
+  collapseTransitionHooks,
+  getArchiveRemainingDays,
+  resolveSessionDisplayTitle,
+} from '@/common';
 import { useAppStore } from '@/store';
 import { PaidGate } from '@/components/upgrade';
 import { useConnectionStore, DatabaseType, type Connection } from '@/store/connectionStore';
@@ -299,7 +405,10 @@ import { useDataStudioChatAgent } from '@/composables';
 import { useMessageService } from '@/composables';
 import { useLang } from '@/lang';
 import ChatPanel from '@/components/chat-panel.vue';
+import { Button } from '@/components/ui/button';
 import { SearchInput } from '@/components/ui/search-input';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import DeleteSessionDialog from './components/delete-session-dialog.vue';
 import ModifySourceModal from './components/modify-source-modal.vue';
 import SessionHistoryPanel from './components/session-history-panel.vue';
 import dynamoDB from '@/assets/svg/dynamoDB.svg?url';
@@ -316,12 +425,13 @@ const AGENT_SUPPORTED_TYPES = new Set([
   DatabaseType.MONGODB,
 ]);
 
+const router = useRouter();
 const appStore = useAppStore();
-const { llmSettings } = storeToRefs(appStore);
+const { llmSettings, chatConfig } = storeToRefs(appStore);
 const connectionStore = useConnectionStore();
 const { connections } = storeToRefs(connectionStore);
 const dataStudioStore = useDataStudioStore();
-const { attachedSources, activeSession } = storeToRefs(dataStudioStore);
+const { attachedSources, activeSession, sidebarOpen, sessions } = storeToRefs(dataStudioStore);
 const message = useMessageService();
 const lang = useLang();
 
@@ -332,7 +442,6 @@ const {
   sendMessage,
   handleConfirmation: rawHandleConfirmation,
   cancelSession,
-  clearChat,
   activeSessionSources,
   lastSettings,
   initContextSettings,
@@ -350,9 +459,43 @@ const handleConfirmation = (
 
 const showModifyModal = ref(false);
 const selectedSourceIdx = ref<number>(-1);
-const historyPanelOpen = ref(false);
 const permissionMenuOpen = ref(false);
 const modelVerified = ref<boolean | null>(null);
+const pendingDeleteSessionId = ref<string | null>(null);
+
+const activeSessionTitle = computed(() =>
+  activeSession.value
+    ? resolveSessionDisplayTitle(activeSession.value, lang.t('dataStudio.history.newChat'))
+    : lang.t('dataStudio.history.newChat'),
+);
+
+const isActiveArchived = computed(() => activeSession.value?.archived_at != null);
+
+const archivedBannerMessage = computed(() => {
+  const archivedAt = activeSession.value?.archived_at;
+  if (!archivedAt) return '';
+  const remainingDays = getArchiveRemainingDays(
+    archivedAt,
+    chatConfig.value.archiveRetentionDays,
+    Date.now(),
+  );
+  if (remainingDays === null) return lang.t('dataStudio.history.archivedBanner');
+  if (remainingDays === 0) return lang.t('dataStudio.history.archivedBannerToday');
+  if (remainingDays === 1) return lang.t('dataStudio.history.archivedBannerOneDay');
+  return lang.t('dataStudio.history.archivedBannerWithDays', { days: remainingDays });
+});
+
+const pendingDeleteSession = computed(() =>
+  pendingDeleteSessionId.value
+    ? (sessions.value.find(s => s.id === pendingDeleteSessionId.value) ?? null)
+    : null,
+);
+
+const pendingDeleteTitle = computed(() =>
+  pendingDeleteSession.value
+    ? resolveSessionDisplayTitle(pendingDeleteSession.value, lang.t('dataStudio.history.newChat'))
+    : '',
+);
 
 const addSourceOpen = ref(false);
 const addingSource = ref(false);
@@ -441,7 +584,6 @@ const confirmAddSource = async () => {
   }
 };
 
-const hasMessages = computed(() => messages.value.length > 0);
 const emptyHint = computed(() =>
   activeSessionSources.value.length > 0
     ? lang.t('dataStudio.agent.emptyState')
@@ -487,7 +629,6 @@ const onModelChange = async (modelId: string) => {
 
 const switchSession = async (sessionId: string) => {
   dataStudioStore.setActiveSession(sessionId);
-  await dataStudioStore.loadConfirmationRulesFromDb(sessionId);
   const session = dataStudioStore.sessions.find(s => s.id === sessionId);
   const savedModelId = session?.model_id ?? null;
   if (savedModelId) {
@@ -499,25 +640,62 @@ const switchSession = async (sessionId: string) => {
     const ok = await appStore.verifyModelAvailability(savedModelId);
     modelVerified.value = ok;
   }
-  historyPanelOpen.value = false;
 };
 
-const deleteSession = async (sessionId: string) => {
-  await dataStudioStore.removeSession(sessionId);
+watch(
+  () => dataStudioStore.activeSessionId,
+  sessionId => {
+    if (sessionId) {
+      void dataStudioStore.loadConfirmationRulesFromDb(sessionId).catch(() => {});
+    }
+  },
+);
+
+const requestDeleteSession = (sessionId: string) => {
+  pendingDeleteSessionId.value = sessionId;
+};
+
+const confirmDeleteSession = async () => {
+  const sessionId = pendingDeleteSessionId.value;
+  if (!sessionId) return;
+  pendingDeleteSessionId.value = null;
+  try {
+    await dataStudioStore.removeSession(sessionId);
+  } catch (err) {
+    message.error(String(err));
+  }
+};
+
+const unarchiveActive = async () => {
+  const sessionId = activeSession.value?.id;
+  if (!sessionId) return;
+  try {
+    await dataStudioStore.unarchiveSession(sessionId);
+  } catch (err) {
+    message.error(String(err));
+  }
 };
 
 const startNewSession = () => {
   dataStudioStore.setActiveSession('');
-  historyPanelOpen.value = false;
+};
+
+const openAiSettings = () => {
+  void router.push({ path: '/setting', query: { tab: 'AI' } });
 };
 
 const openModifyModal = (index: number) => {
+  if (isActiveArchived.value) return;
   selectedSourceIdx.value = index;
   showModifyModal.value = true;
 };
 
 onMounted(async () => {
   await dataStudioStore.migrateFromLocalStorage();
+  await appStore.ensureLlmSettingsLoaded().catch(() => {});
+  await dataStudioStore
+    .purgeExpiredArchivedSessions(appStore.chatConfig.archiveRetentionDays)
+    .catch(() => {});
   await Promise.all([dataStudioStore.loadSessions(), connectionStore.fetchConnections()]);
   await dataStudioStore.loadAttachedSourcesFromDb();
   if (dataStudioStore.activeSessionId) {
@@ -538,7 +716,115 @@ onBeforeUnmount(() => {
   height: 100%;
   width: 100%;
   display: flex;
+  flex-direction: column;
   background: hsl(var(--background));
+  overflow: hidden;
+}
+
+.data-studio-top-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid hsl(var(--border));
+  background: hsl(var(--background));
+  flex-shrink: 0;
+}
+
+.top-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.top-header-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: 4px;
+}
+
+.top-header-title {
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  color: hsl(var(--foreground));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+
+.sidebar-toggle-btn {
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sidebar-toggle-btn:active {
+  transform: scale(0.93);
+}
+
+.top-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.data-studio-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.data-studio-sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid hsl(var(--border));
+  overflow: hidden;
+  transition:
+    width 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+}
+
+.data-studio-sidebar--collapsed {
+  width: 0;
+  border-right-color: transparent;
+  transition:
+    width 170ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms ease;
+}
+
+.data-studio-sidebar-inner {
+  width: 260px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(0);
+  opacity: 1;
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms ease;
+}
+
+.data-studio-sidebar--collapsed .data-studio-sidebar-inner {
+  transform: translateX(-16px);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 170ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 120ms ease;
 }
 
 .data-studio-main {
@@ -546,19 +832,129 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
-.data-studio-header {
+.archived-banner-wrap {
+  flex-shrink: 0;
+}
+
+.banner-collapse-enter-active {
+  transition:
+    height 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 170ms ease;
+}
+
+.banner-collapse-leave-active {
+  transition:
+    height 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 120ms ease;
+}
+
+.archived-banner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
-  border-bottom: 1px solid hsl(var(--border));
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid hsl(var(--warning) / 0.35);
+  background: hsl(var(--warning) / 0.12);
+}
+
+/* Header title swap, pin pop, and stop button transitions */
+.title-swap-enter-active {
+  transition:
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.title-swap-leave-active {
+  transition:
+    opacity 110ms ease,
+    transform 110ms ease;
+}
+
+.title-swap-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.title-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
+.pin-pop-enter-active {
+  transition:
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.pin-pop-leave-active {
+  transition:
+    opacity 110ms ease,
+    transform 110ms ease;
+}
+
+.pin-pop-enter-from,
+.pin-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.75);
+}
+
+.fade-scale-enter-active {
+  transition:
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.fade-scale-leave-active {
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+
+.fade-scale-enter-from,
+.fade-scale-leave-to {
+  opacity: 0;
+  transform: scale(0.9);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .data-studio-sidebar,
+  .data-studio-sidebar-inner,
+  .banner-collapse-enter-active,
+  .banner-collapse-leave-active,
+  .sidebar-toggle-btn,
+  .title-swap-enter-active,
+  .title-swap-leave-active,
+  .pin-pop-enter-active,
+  .pin-pop-leave-active,
+  .fade-scale-enter-active,
+  .fade-scale-leave-active {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.archived-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.archived-banner-text {
+  font-size: var(--font-size-dense);
+  font-weight: 500;
+  color: hsl(var(--warning-text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .data-studio-conversation {
   flex: 1;
-  padding: 20px 0 20px 20px;
+  padding: 16px 0 16px 20px;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -569,40 +965,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-/* Config Panel */
-.data-studio-history {
-  width: 280px;
-  border-right: 1px solid hsl(var(--border));
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-}
-
-.icon-button--active {
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
-}
-
-/* Buttons */
-.icon-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: hsl(var(--muted-foreground));
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.icon-button:hover {
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
 }
 
 .icon-button-sm {
@@ -619,9 +981,14 @@ onBeforeUnmount(() => {
   transition: all 0.2s;
 }
 
-.icon-button-sm:hover {
+.icon-button-sm:hover:not(:disabled) {
   background: hsl(var(--muted));
   color: hsl(var(--foreground));
+}
+
+.icon-button-sm:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* Permission mode picker */
@@ -787,10 +1154,15 @@ onBeforeUnmount(() => {
   transition: all 0.15s;
 }
 
-.source-chip:hover {
+.source-chip:hover:not(:disabled) {
   border-color: hsl(var(--foreground) / 0.3);
   background: hsl(var(--muted));
   color: hsl(var(--foreground));
+}
+
+.source-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .source-chip-name {

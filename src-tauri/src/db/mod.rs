@@ -37,6 +37,7 @@ pub fn ensure_query_history(db: &AgentDb) -> Result<(), String> {
     .map_err(|e| format!("Failed to ensure query_history table: {}", e))?;
 
     ensure_agent_schema_v1(&conn)?;
+    ensure_agent_schema_v2(&conn)?;
 
     Ok(())
 }
@@ -97,6 +98,55 @@ fn ensure_agent_schema_v1(conn: &rusqlite::Connection) -> Result<(), String> {
 
     conn.execute_batch("PRAGMA user_version = 1;")
         .map_err(|e| format!("Failed to set user_version: {e}"))?;
+
+    Ok(())
+}
+
+/// Agent schema v2: session pin, archive, and title_customized columns + partial indexes.
+/// Safe and idempotent to run after `storage::db::migrate` — skipped when `user_version >= 2`.
+pub(crate) fn ensure_agent_schema_v2(conn: &rusqlite::Connection) -> Result<(), String> {
+    let current_version: i32 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|e| format!("Failed to read user_version: {e}"))?;
+
+    if current_version >= 2 {
+        return Ok(());
+    }
+
+    let has_sessions_table: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_sessions')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| format!("Failed to inspect sqlite_master: {e}"))?;
+
+    if !has_sessions_table {
+        return Ok(());
+    }
+
+    let alter_statements = [
+        "ALTER TABLE agent_sessions ADD COLUMN pinned_at INTEGER",
+        "ALTER TABLE agent_sessions ADD COLUMN archived_at INTEGER",
+        "ALTER TABLE agent_sessions ADD COLUMN title_customized INTEGER NOT NULL DEFAULT 0",
+    ];
+
+    for stmt in &alter_statements {
+        if let Err(e) = conn.execute(stmt, []) {
+            log::warn!("[db/migrate] v2 column may already exist: {e}");
+        }
+    }
+
+    conn.execute_batch(
+        r#"
+        CREATE INDEX IF NOT EXISTS idx_agent_sessions_pinned
+            ON agent_sessions(pinned_at) WHERE pinned_at IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_agent_sessions_archived
+            ON agent_sessions(archived_at) WHERE archived_at IS NOT NULL;
+        PRAGMA user_version = 2;
+        "#,
+    )
+    .map_err(|e| format!("Failed to complete version-2 migration: {e}"))?;
 
     Ok(())
 }
@@ -192,9 +242,9 @@ mod tests {
     }
 
     #[test]
-    fn ensure_query_history_applies_agent_schema_v1_when_needed() {
+    fn ensure_query_history_applies_agent_schema_v1_and_v2_when_needed() {
         let db = open_temp_db();
-        // Create base agent_sessions without v1 columns so our safety-net path can run.
+        // Create base agent_sessions without v1/v2 columns so both migrations run.
         {
             let conn = db.0.lock().unwrap();
             conn.execute_batch(
@@ -218,7 +268,7 @@ mod tests {
         let version: i32 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 1);
+        assert_eq!(version, 2);
 
         let rules: i64 = conn
             .query_row(
@@ -228,5 +278,50 @@ mod tests {
             )
             .unwrap();
         assert_eq!(rules, 1);
+    }
+
+    #[test]
+    fn ensure_agent_schema_v2_migrates_from_v1_idempotently() {
+        let db = open_temp_db();
+        storage_db::migrate(&db).unwrap();
+
+        {
+            let conn = db.0.lock().unwrap();
+            conn.execute(
+                "INSERT INTO agent_sessions (id, title, status, created_at, updated_at) VALUES ('s1', 'Legacy', 'idle', 100, 200)",
+                [],
+            )
+            .unwrap();
+        }
+
+        ensure_query_history(&db).unwrap();
+        // Re-running must be a no-op
+        ensure_query_history(&db).unwrap();
+
+        let conn = db.0.lock().unwrap();
+        let version: i32 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+
+        let (pinned, archived, customized): (Option<i64>, Option<i64>, i64) = conn
+            .query_row(
+                "SELECT pinned_at, archived_at, title_customized FROM agent_sessions WHERE id = 's1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(pinned, None);
+        assert_eq!(archived, None);
+        assert_eq!(customized, 0);
+
+        let idx_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_agent_sessions_pinned', 'idx_agent_sessions_archived')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(idx_count, 2);
     }
 }

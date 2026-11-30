@@ -95,12 +95,13 @@
 
       <slot name="input-prepend" />
 
-      <div class="chat-input-wrapper">
+      <div class="chat-input-wrapper" :class="{ 'chat-input-wrapper--disabled': disabled }">
         <textarea
           v-model="inputText"
           class="chat-textarea"
           rows="3"
-          :placeholder="inputPlaceholder"
+          :disabled="disabled"
+          :placeholder="disabled && disabledPlaceholder ? disabledPlaceholder : inputPlaceholder"
           autocomplete="off"
           autocorrect="off"
           autocapitalize="off"
@@ -204,6 +205,8 @@ const props = withDefaults(
     progress?: { phase: string; iter?: number; maxIter?: number } | null;
     stopReason?: 'iteration_cap' | 'wall_clock_budget' | 'token_budget' | 'llm_error' | null;
     stopMessage?: string | null;
+    disabled?: boolean;
+    disabledPlaceholder?: string;
   }>(),
   {
     error: undefined,
@@ -217,6 +220,8 @@ const props = withDefaults(
     progress: null,
     stopReason: null,
     stopMessage: null,
+    disabled: false,
+    disabledPlaceholder: undefined,
   },
 );
 
@@ -408,7 +413,9 @@ watch(
   () => forceScrollToBottom(),
 );
 
-const canSend = computed(() => inputText.value.trim().length > 0 && !props.isLoading);
+const canSend = computed(
+  () => !props.disabled && inputText.value.trim().length > 0 && !props.isLoading,
+);
 
 const iterationIndexMap = computed<Record<string, number>>(() => {
   let count = 0;
@@ -448,6 +455,7 @@ const onEnterKeydown = (e: KeyboardEvent) => {
 };
 
 const handleSend = async () => {
+  if (props.disabled) return;
   if (modelVerified.value === false) {
     message.warning(t('dataStudio.modelUnavailableSend'));
     return;
@@ -461,7 +469,7 @@ const handleSend = async () => {
 };
 
 const handleContinue = () => {
-  if (props.isLoading) return;
+  if (props.disabled || props.isLoading) return;
   forceScrollToBottom();
   emit('send', 'continue');
 };
@@ -708,6 +716,19 @@ onBeforeUnmount(() => {
   border: 1px solid hsl(var(--border));
   border-radius: 12px;
   background: hsl(var(--background));
+  transition:
+    opacity 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.chat-input-wrapper--disabled {
+  opacity: 0.65;
+  background: hsl(var(--muted) / 0.35);
+}
+
+.chat-textarea:disabled {
+  cursor: not-allowed;
 }
 
 .chat-textarea {

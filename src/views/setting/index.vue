@@ -1,6 +1,6 @@
 <template>
   <div class="setting-container">
-    <Tabs default-value="Basic" orientation="vertical" class="h-full flex">
+    <Tabs v-model="activeTab" orientation="vertical" class="h-full flex">
       <TabsList
         class="flex flex-col h-full w-[200px] justify-start rounded-none border-r border-border bg-background p-2 gap-1"
       >
@@ -66,6 +66,8 @@
 </template>
 
 <script setup lang="ts">
+import { ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import BasicSetting from './components/basic.vue';
 import EditorSetting from './components/editor.vue';
 import Aigc from './components/aigc.vue';
@@ -74,11 +76,49 @@ import McpBridge from './components/mcp-bridge.vue';
 import BridgeStatus from './components/bridge-status.vue';
 import { PaidGate } from '@/components/upgrade';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+
+const VALID_TABS = new Set(['Basic', 'Editor', 'AI', 'MCP', 'About']);
+
+const route = useRoute();
+const resolveTab = (raw: unknown): string =>
+  typeof raw === 'string' && VALID_TABS.has(raw) ? raw : 'Basic';
+
+const activeTab = ref<string>(resolveTab(route.query.tab));
+
+watch(
+  () => route.query.tab,
+  tab => {
+    if (typeof tab === 'string' && VALID_TABS.has(tab)) {
+      activeTab.value = tab;
+    }
+  },
+);
 </script>
 
 <style scoped>
 .setting-container {
   height: 100%;
   width: 100%;
+}
+
+.setting-container :deep([role='tabpanel'][data-state='active']) {
+  animation: setting-tab-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes setting-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setting-container :deep([role='tabpanel'][data-state='active']) {
+    animation-duration: 0.01ms !important;
+  }
 }
 </style>

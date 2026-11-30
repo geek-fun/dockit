@@ -189,6 +189,36 @@
       </div>
 
       <div
+        class="flex flex-col gap-3 rounded-3xl border border-border/70 bg-card/70 px-5 py-4 shadow-sm md:flex-row md:items-center md:justify-between"
+      >
+        <div class="min-w-0 space-y-1">
+          <p class="text-base font-semibold">
+            {{ $t('setting.ai.chat.archiveRetentionLabel') }}
+          </p>
+          <p class="text-sm text-muted-foreground">
+            {{ $t('setting.ai.chat.archiveRetentionDescription') }}
+          </p>
+        </div>
+        <Select
+          :model-value="String(archiveRetentionDays)"
+          @update:model-value="value => setArchiveRetentionDays(Number(value))"
+        >
+          <SelectTrigger class="w-48">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem
+              v-for="option in archiveRetentionOptions"
+              :key="option.value"
+              :value="String(option.value)"
+            >
+              {{ option.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div
         class="flex flex-col gap-3 rounded-3xl border border-border/70 bg-card/70 px-5 py-4 shadow-sm"
       >
         <div class="flex items-start justify-between gap-4">
@@ -474,6 +504,7 @@
 import { computed, reactive, ref } from 'vue';
 import { cloneDeep } from 'lodash';
 import { storeToRefs } from 'pinia';
+import { ARCHIVE_RETENTION_DEFAULT_DAYS, ARCHIVE_RETENTION_PRESETS } from '@/common';
 import { useLang } from '@/lang';
 import { useDialogService, useMessageService } from '@/composables';
 import {
@@ -522,6 +553,18 @@ const autoCompactEnabled = computed(() => chatConfig.value.autoCompact);
 const maxIterations = computed(() => chatConfig.value.maxIterations);
 const wallClockBudgetMin = computed(() => chatConfig.value.wallClockBudgetMin);
 const tokenBudget = computed(() => chatConfig.value.tokenBudget);
+const archiveRetentionDays = computed(() => chatConfig.value.archiveRetentionDays);
+const archiveRetentionOptions = computed(() =>
+  ARCHIVE_RETENTION_PRESETS.map(days => ({
+    value: days,
+    label:
+      days === 0
+        ? lang.t('setting.ai.chat.archiveRetentionNever')
+        : days === ARCHIVE_RETENTION_DEFAULT_DAYS
+          ? lang.t('setting.ai.chat.archiveRetentionDefault', { days })
+          : lang.t('setting.ai.chat.archiveRetentionDays', { days }),
+  })),
+);
 const systemPrompt = computed<string>({
   get: () => chatConfig.value.systemPrompt,
   set: (value: string) => {
@@ -589,6 +632,16 @@ const setWallClockBudgetMin = async (value: number) => {
 const setTokenBudget = async (value: number) => {
   const result = await appStore.saveChatSettings({
     tokenBudget: Math.max(1_000, Math.floor(value)),
+  });
+  if (!result.success) {
+    message.error(`Failed to persist: ${result.error}`, { closable: true, keepAliveOnHover: true });
+  }
+};
+
+const setArchiveRetentionDays = async (days: number) => {
+  if (!Number.isFinite(days) || days < 0) return;
+  const result = await appStore.saveChatSettings({
+    archiveRetentionDays: Math.floor(days),
   });
   if (!result.success) {
     message.error(`Failed to persist: ${result.error}`, { closable: true, keepAliveOnHover: true });
