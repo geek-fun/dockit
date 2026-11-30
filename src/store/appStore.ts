@@ -1019,16 +1019,20 @@ export const useAppStore = defineStore('app', {
       };
       await this.persistLlmSettings();
     },
-    getResolvedFeatureModel(feature: 'sidebarAssistant' | 'dataStudio') {
+    getResolvedFeatureModel(
+      feature: 'sidebarAssistant' | 'dataStudio',
+      preferredModelId?: string | null,
+    ) {
       const route = this.llmSettings.models[feature];
       const selectedModel = route.selectedModelId
         ? this.availableModels.find(model => model.id === route.selectedModelId)
         : undefined;
 
       const modelId =
-        route.useRecommendedModel || !selectedModel
+        preferredModelId ??
+        (route.useRecommendedModel || !selectedModel
           ? resolveRecommendedModelId(this.llmSettings.providers, route)
-          : selectedModel.id;
+          : selectedModel.id);
 
       if (!modelId) {
         return undefined;
@@ -1049,9 +1053,12 @@ export const useAppStore = defineStore('app', {
 
       return { provider, model: resolvedModel };
     },
-    async getFeatureModelConfig(feature: 'sidebarAssistant' | 'dataStudio') {
+    async getFeatureModelConfig(
+      feature: 'sidebarAssistant' | 'dataStudio',
+      preferredModelId?: string | null,
+    ) {
       await this.fetchLlmSettings();
-      const resolved = this.getResolvedFeatureModel(feature);
+      const resolved = this.getResolvedFeatureModel(feature, preferredModelId);
 
       if (!resolved) {
         throw new CustomError(ErrorCodes.MISSING_GPT_CONFIG, lang.global.t('setting.ai.missing'));

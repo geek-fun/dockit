@@ -24,20 +24,18 @@ const unlistenSubscription = listen('mcp-bridge://subscription', () =>
   openUpgradeDialog('mcp_bridge'),
 );
 
-const runArchivePurge = () => {
+const runArchivePurge = async (): Promise<void> => {
   const appStore = useAppStore();
-  if (!appStore.llmSettingsLoaded) return;
-  void useDataStudioStore()
-    .purgeExpiredArchivedSessions(appStore.chatConfig.archiveRetentionDays)
-    .catch(() => {});
+  const dataStudioStore = useDataStudioStore();
+  await appStore.ensureLlmSettingsLoaded();
+  await dataStudioStore.purgeExpiredArchivedSessions(appStore.chatConfig.archiveRetentionDays);
 };
 
-onMounted(async () => {
+onMounted(() => {
   void initAgentRuntime();
-  // Single load point for LLM settings — all components read from Pinia state
-  await useAppStore().fetchLlmSettings();
-  runArchivePurge();
-  archivePurgeTimer = setInterval(runArchivePurge, ARCHIVE_PURGE_INTERVAL_MS);
+  const purge = () => void runArchivePurge().catch(() => {});
+  purge();
+  archivePurgeTimer = setInterval(purge, ARCHIVE_PURGE_INTERVAL_MS);
 });
 
 onBeforeUnmount(() => {

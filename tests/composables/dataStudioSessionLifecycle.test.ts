@@ -10,7 +10,6 @@ const mockSetArchived = jest.fn();
 const mockPurge = jest.fn();
 const mockDelete = jest.fn();
 const mockClear = jest.fn();
-const mockCancel = jest.fn();
 
 jest.mock('@/datasources/agentApi', () => ({
   createAgentSession: (...args: unknown[]) => mockCreate(...args),
@@ -22,7 +21,6 @@ jest.mock('@/datasources/agentApi', () => ({
   purgeExpiredArchivedSessions: (...args: unknown[]) => mockPurge(...args),
   deleteAgentSession: (...args: unknown[]) => mockDelete(...args),
   clearAgentSessionMessages: (...args: unknown[]) => mockClear(...args),
-  cancelAgentLoop: (...args: unknown[]) => mockCancel(...args),
   updateSessionStatus: jest.fn().mockResolvedValue(undefined),
   updateSessionMeta: jest.fn().mockResolvedValue(undefined),
 }));
@@ -50,7 +48,6 @@ beforeEach(() => {
   mockRename.mockResolvedValue(undefined);
   mockDelete.mockResolvedValue(undefined);
   mockClear.mockResolvedValue(undefined);
-  mockCancel.mockResolvedValue(undefined);
 });
 
 describe('dataStudioStore conversation lifecycle', () => {
@@ -173,13 +170,17 @@ describe('dataStudioStore conversation lifecycle', () => {
     // Cannot pin archived s3
     expect(await store.togglePinSession('s3')).toBe(false);
 
-    // Archive active pinned running s1 -> cancels loop, clears pinned_at, switches active to s2 (skips archived s3)
+    // The native archive command owns cancellation. The store clears transient state.
+    store.setSessionProgress('s1', { phase: 'preparing' });
+    store.insertPreparingPlaceholder('s1');
     mockSetArchived.mockResolvedValueOnce(12_000);
     await store.archiveSession('s1');
-    expect(mockCancel).toHaveBeenCalledWith('s1');
+    expect(mockSetArchived).toHaveBeenCalledWith('s1', true);
     expect(store.sessions[0].archived_at).toBe(12_000);
     expect(store.sessions[0].pinned_at).toBeNull();
     expect(store.sessions[0].updated_at).toBe(3000);
+    expect(store.sessions[0].messages).toEqual([]);
+    expect(store.getSessionProgress('s1')).toBeUndefined();
     expect(store.activeSessionId).toBe('s2');
 
     // Unarchive s1 preserves updated_at
@@ -240,7 +241,7 @@ describe('dataStudioStore conversation lifecycle', () => {
     expect(store.activeSessionId).toBe('active-1');
   });
 
-  it('cancels loop before removing session and selects next unarchived session', async () => {
+  it('selects the next unarchived session after confirmed native deletion', async () => {
     const store = useDataStudioStore();
     store.sessions = [
       makeSession({ id: 's1', updated_at: 5000 }),
@@ -251,9 +252,37 @@ describe('dataStudioStore conversation lifecycle', () => {
 
     await store.removeSession('s1');
 
-    expect(mockCancel).toHaveBeenCalledWith('s1');
     expect(mockDelete).toHaveBeenCalledWith('s1');
     expect(store.activeSessionId).toBe('s2');
+  });
+
+  it('keeps the conversation and selection when native deletion fails', async () => {
+    const store = useDataStudioStore();
+    store.sessions = [makeSession()];
+    store.activeSessionId = 's1';
+    mockDelete.mockRejectedValueOnce(new Error('Database is read-only'));
+
+    await expect(store.removeSession('s1')).rejects.toThrow('Database is read-only');
+    expect(store.sessions.map(s => s.id)).toEqual(['s1']);
+    expect(store.activeSessionId).toBe('s1');
+  });
+
+  it('keeps a manual title when the automatic rename resolves later', async () => {
+    const store = useDataStudioStore();
+    store.sessions = [makeSession()];
+    let finishAutoRename!: () => void;
+    mockRename.mockReturnValueOnce(
+      new Promise<void>(resolve => {
+        finishAutoRename = resolve;
+      }),
+    );
+
+    const automaticRename = store.renameSession('s1', 'Auto title', false);
+    await store.renameSession('s1', 'My title');
+    finishAutoRename();
+
+    await expect(automaticRename).resolves.toBe(false);
+    expect(store.sessions[0]).toMatchObject({ title: 'My title', title_customized: true });
   });
 
   it('purges expired archived sessions and skips backend call when retentionDays is 0', async () => {
@@ -272,5 +301,43 @@ describe('dataStudioStore conversation lifecycle', () => {
     expect(purged).toEqual(['exp']);
     expect(store.sessions.map(s => s.id)).toEqual(['keep']);
     expect(store.activeSessionId).toBe('keep');
+  });
+
+  it('reloads the conversation list if its snapshot contains an archive purged during hydration', async () => {
+    const store = useDataStudioStore();
+    mockLoadSessions
+      .mockResolvedValueOnce([
+        {
+          id: 'expired',
+          title: 'Archived',
+          status: 'idle',
+          sources: '[]',
+          permissions_mode: 'Ask',
+          model_id: null,
+          created_at: 100,
+          updated_at: 200,
+          archived_at: 300,
+          pinned_at: null,
+          title_customized: false,
+        },
+      ])
+      .mockResolvedValueOnce([]);
+    let finishHydration!: (_messages: unknown[]) => void;
+    mockLoadMessages.mockReturnValueOnce(
+      new Promise(resolve => {
+        finishHydration = resolve;
+      }),
+    );
+
+    const loading = store.loadSessions();
+    await Promise.resolve();
+    expect(mockLoadMessages).toHaveBeenCalledWith('expired');
+    mockPurge.mockResolvedValueOnce(['expired']);
+    await store.purgeExpiredArchivedSessions(30);
+    finishHydration([]);
+    await loading;
+
+    expect(mockLoadSessions).toHaveBeenCalledTimes(2);
+    expect(store.sessions).toEqual([]);
   });
 });

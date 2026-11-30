@@ -3,6 +3,35 @@ use serde_json::{json, Value};
 use tauri::State;
 
 use data_studio_agent::storage::db::AgentDb;
+use data_studio_agent::traits::CancelMap;
+
+#[derive(Default)]
+pub(crate) struct SessionRunGate(pub tokio::sync::Mutex<()>);
+
+fn ensure_session_open_inner(conn: &rusqlite::Connection, session_id: &str) -> Result<(), String> {
+    let is_open: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_sessions WHERE id = ?1 AND archived_at IS NULL)",
+            [session_id],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !is_open {
+        return Err("session_unavailable".into());
+    }
+    Ok(())
+}
+
+pub(crate) async fn ensure_session_open(db: &AgentDb, session_id: &str) -> Result<(), String> {
+    let db = db.clone();
+    let session_id = session_id.to_string();
+    tokio::task::spawn_blocking(move || {
+        let conn = db.0.lock().map_err(|e| e.to_string())?;
+        ensure_session_open_inner(&conn, &session_id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AgentSession {
@@ -264,7 +293,9 @@ fn set_session_archived_inner(
 ) -> Result<Option<i64>, String> {
     if archived {
         conn.execute(
-            "UPDATE agent_sessions SET archived_at = ?1, pinned_at = NULL WHERE id = ?2",
+            "UPDATE agent_sessions SET archived_at = ?1, pinned_at = NULL,
+                status = CASE WHEN status IN ('running', 'waiting_confirmation') THEN 'idle' ELSE status END
+                WHERE id = ?2",
             rusqlite::params![now, session_id],
         )
         .map_err(|e| format!("Failed to archive session: {}", e))?;
@@ -398,18 +429,30 @@ pub async fn set_session_pinned(
 }
 
 #[tauri::command]
-pub async fn set_session_archived(
+pub(crate) async fn set_session_archived(
     session_id: String,
     archived: bool,
     db: State<'_, AgentDb>,
+    run_gate: State<'_, SessionRunGate>,
+    cancel_map: State<'_, CancelMap>,
 ) -> Result<Option<i64>, String> {
+    let _admission = run_gate.0.lock().await;
     let conn_arc = db.0.clone();
-    tokio::task::spawn_blocking(move || -> Result<Option<i64>, String> {
+    let id = session_id.clone();
+    let archived_at = tokio::task::spawn_blocking(move || -> Result<Option<i64>, String> {
         let conn = conn_arc.lock().map_err(|e| e.to_string())?;
-        set_session_archived_inner(&conn, &session_id, archived, now_ms())
+        set_session_archived_inner(&conn, &id, archived, now_ms())
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    if archived {
+        if let Err(error) =
+            data_studio_agent::loop_runner::cancel_agent_loop(&session_id, &cancel_map)
+        {
+            log::error!("Failed to cancel archived conversation: {error}");
+        }
+    }
+    Ok(archived_at)
 }
 
 #[tauri::command]
@@ -427,10 +470,14 @@ pub async fn purge_expired_archived_sessions(
 }
 
 #[tauri::command]
-pub async fn delete_agent_session(
+pub(crate) async fn delete_agent_session(
     session_id: String,
     db: State<'_, AgentDb>,
+    run_gate: State<'_, SessionRunGate>,
+    cancel_map: State<'_, CancelMap>,
 ) -> Result<(), String> {
+    let _admission = run_gate.0.lock().await;
+    data_studio_agent::loop_runner::cancel_agent_loop(&session_id, &cancel_map)?;
     let conn_arc = db.0.clone();
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let conn = conn_arc.lock().map_err(|e| e.to_string())?;
@@ -1148,6 +1195,34 @@ mod history_tests {
         data_studio_agent::storage::db::migrate(&db).unwrap();
         crate::db::ensure_query_history(&db).unwrap();
         Arc::try_unwrap(db.0).unwrap().into_inner().unwrap()
+    }
+
+    #[test]
+    fn session_run_requires_an_existing_unarchived_conversation() {
+        let conn = setup_v2_conn();
+        conn.execute(
+            "INSERT INTO agent_sessions (id, title, status, created_at, updated_at)
+             VALUES ('s1', '', 'running', 1000, 2000)",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(ensure_session_open_inner(&conn, "s1"), Ok(()));
+        set_session_archived_inner(&conn, "s1", true, 3000).unwrap();
+        assert_eq!(
+            ensure_session_open_inner(&conn, "s1"),
+            Err("session_unavailable".into())
+        );
+        assert_eq!(load_agent_sessions_inner(&conn).unwrap()[0].status, "idle");
+
+        set_session_archived_inner(&conn, "s1", false, 4000).unwrap();
+        assert_eq!(ensure_session_open_inner(&conn, "s1"), Ok(()));
+        conn.execute("DELETE FROM agent_sessions WHERE id = 's1'", [])
+            .unwrap();
+        assert_eq!(
+            ensure_session_open_inner(&conn, "s1"),
+            Err("session_unavailable".into())
+        );
     }
 
     #[test]

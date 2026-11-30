@@ -34,6 +34,7 @@
           <template
             v-if="
               msg.role === 'assistant' &&
+              !disabled &&
               msg.toolCalls?.some((tc: AgentToolCall) => tc.requiresConfirmation)
             "
           >
@@ -77,7 +78,7 @@
           <button
             class="loop-stopped-banner__action loop-stopped-banner__action--secondary"
             type="button"
-            :disabled="isLoading"
+            :disabled="disabled || isLoading"
             @click="handleStop"
           >
             {{ t('chat.loopStopped.stopButton') }}
@@ -85,7 +86,7 @@
           <button
             class="loop-stopped-banner__action loop-stopped-banner__action--primary"
             type="button"
-            :disabled="isLoading"
+            :disabled="disabled || isLoading"
             @click="handleContinue"
           >
             {{ t('chat.loopStopped.continueButton') }}
@@ -121,9 +122,10 @@
               ref="contextIndicatorRef"
               :session-id="sessionId"
               :settings="contextSettings ?? null"
+              :read-only="disabled"
             />
             <ModelPicker
-              v-if="showModelPicker"
+              v-if="showModelPicker && !disabled"
               :groups="modelGroups"
               :model-value="selectedModelId"
               :recent-model-ids="recentModelIds"
@@ -136,7 +138,7 @@
           <button
             class="send-button"
             :class="{ 'send-button--blocked': modelVerified === false }"
-            :disabled="!canSend && modelVerified !== false"
+            :disabled="disabled || (!canSend && modelVerified !== false)"
             @click="handleSend"
           >
             <Spinner v-if="isLoading" size="sm" />
@@ -148,7 +150,7 @@
       <slot name="input-append" />
     </div>
     <ToolPermissionReview
-      v-if="reviewingTool && sessionId"
+      v-if="!disabled && reviewingTool && sessionId"
       :key="reviewingTool.id"
       :open="true"
       :denial="reviewDenial"
@@ -201,6 +203,7 @@ const props = withDefaults(
     feature?: 'sidebarAssistant' | 'dataStudio';
     compact?: boolean;
     sessionId?: string | null;
+    sessionModelId?: string | null;
     contextSettings?: unknown;
     progress?: { phase: string; iter?: number; maxIter?: number } | null;
     stopReason?: 'iteration_cap' | 'wall_clock_budget' | 'token_budget' | 'llm_error' | null;
@@ -216,6 +219,7 @@ const props = withDefaults(
     feature: 'dataStudio',
     compact: false,
     sessionId: null,
+    sessionModelId: null,
     contextSettings: undefined,
     progress: null,
     stopReason: null,
@@ -260,7 +264,8 @@ const reviewDenial = computed(
     },
 );
 const recoveryBusy = computed(
-  () => props.isLoading || (props.progress?.phase === 'preparing' && !props.error),
+  () =>
+    props.disabled || props.isLoading || (props.progress?.phase === 'preparing' && !props.error),
 );
 const retryToolCall = (tool: AgentToolCall) => {
   if (recoveryBusy.value) return;
@@ -443,8 +448,15 @@ const featureRoute = computed(() =>
     : llmSettings.value.models.dataStudio,
 );
 
-const selectedModelId = computed(() => featureRoute.value.selectedModelId ?? undefined);
+const selectedModelId = computed(
+  () => props.sessionModelId ?? featureRoute.value.selectedModelId ?? undefined,
+);
 const recentModelIds = computed(() => (selectedModelId.value ? [selectedModelId.value] : []));
+
+watch([() => props.sessionId, selectedModelId], () => {
+  modelVerified.value = null;
+  reviewingTool.value = null;
+});
 
 const onEnterKeydown = (e: KeyboardEvent) => {
   // Ignore Enter used to confirm an IME candidate (e.g. Chinese/Japanese
@@ -475,7 +487,7 @@ const handleContinue = () => {
 };
 
 const handleStop = () => {
-  if (props.isLoading) return;
+  if (props.disabled || props.isLoading) return;
   emit('stopLoop');
 };
 
@@ -486,10 +498,12 @@ const handleConfirmation = (
     action: 'allow_once' | 'allow_always' | 'deny' | 'deny_always' | 'cancel';
   },
 ) => {
+  if (props.disabled) return;
   emit('confirmToolCall', msgId, event);
 };
 
 const onModelChange = async (modelId: string) => {
+  const sessionId = props.sessionId;
   modelVerified.value = null;
   emit('modelChange', modelId);
 
@@ -499,6 +513,7 @@ const onModelChange = async (modelId: string) => {
   });
 
   const ok = await appStore.verifyModelAvailability(modelId);
+  if (props.sessionId !== sessionId || selectedModelId.value !== modelId) return;
   modelVerified.value = ok;
   if (!ok) message.warning(t('dataStudio.modelUnavailable'));
 };

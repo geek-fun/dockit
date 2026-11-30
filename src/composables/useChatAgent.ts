@@ -304,11 +304,31 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
   );
   const lastSettings = ref<Record<string, unknown> | null>(null);
   const sessions = config.sessionStore.sessions;
+  let contextSettingsRequest = 0;
 
-  const initContextSettings = async (): Promise<void> => {
-    if (lastSettings.value) return;
+  const getSessionModelId = (sessionId: string | undefined): string | null | undefined =>
+    config.feature === 'dataStudio'
+      ? dataStudioStore.sessions?.find(session => session.id === sessionId)?.model_id
+      : undefined;
+
+  const isSessionOpen = (sessionId: string | undefined): boolean =>
+    dataStudioStore.sessions?.find(session => session.id === sessionId)?.archived_at == null;
+
+  const initContextSettings = async (refresh = false): Promise<void> => {
+    if (lastSettings.value && !refresh) return;
+    if (refresh) lastSettings.value = null;
+    const request = ++contextSettingsRequest;
+    const sessionId = config.sessionStore.activeSessionId.value;
     try {
-      const { provider, model } = await appStore.getFeatureModelConfig(config.feature);
+      const { provider, model } = await appStore.getFeatureModelConfig(
+        config.feature,
+        getSessionModelId(sessionId),
+      );
+      if (
+        request !== contextSettingsRequest ||
+        sessionId !== config.sessionStore.activeSessionId.value
+      )
+        return;
       lastSettings.value = {
         provider: provider.apiCompatibility,
         apiCompatibility: provider.apiCompatibility,
@@ -321,18 +341,19 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
         contextWindowOverride: provider.contextWindowOverride,
       };
     } catch {
-      lastSettings.value = null;
+      if (request === contextSettingsRequest) lastSettings.value = null;
     }
   };
 
   const runAgentLoop = async (
     sessionId: string,
     userMessage: string,
-    context?: ChatContextConfig,
-  ) => {
+    context: ChatContextConfig,
+    canDispatch: () => boolean,
+  ): Promise<boolean> => {
     const session = getSessionById(sessions.value, sessionId);
+    if (!session || !canDispatch()) return false;
     const runtime = getSessionRuntime(sessionId);
-    if (!session) return;
 
     const promptSources = toPromptSources(session, context);
     const resolvedSources = promptSources.filter(s =>
@@ -345,8 +366,14 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
     localError.value = undefined;
     dataStudioStore.clearSessionError(sessionId);
 
+    let dispatched = false;
     try {
-      const { provider, model } = await appStore.getFeatureModelConfig(config.feature);
+      const sessionModelId = getSessionModelId(sessionId);
+      const { provider, model } = await appStore.getFeatureModelConfig(
+        config.feature,
+        sessionModelId,
+      );
+      if (!canDispatch()) return false;
       const connections = context?.connections ?? {};
       const aiContext = await agentApi.getAiContext(sessionId, connections, config.feature);
       const canReadContext =
@@ -419,44 +446,42 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
         );
       }
 
+      if (!canDispatch()) return false;
+      if (
+        sessionId === config.sessionStore.activeSessionId.value &&
+        sessionModelId === getSessionModelId(sessionId)
+      ) {
+        contextSettingsRequest += 1;
+        lastSettings.value = settings;
+      }
+      dispatched = true;
       await invokeAgentLoop(sessionId, userMessage, settings);
-      lastSettings.value = settings;
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
+      if (errMsg === 'session_unavailable' || (!dispatched && !canDispatch())) return false;
       if (errMsg !== 'cancelled') {
         localError.value = errMsg;
         dataStudioStore.setSessionError(sessionId, errMsg);
         config.sessionStore.setSessionStatus(sessionId, 'error');
       }
     }
+    return true;
   };
 
   const sendMessage = async (options: SendMessageOptions) => {
+    if (!isSessionOpen(config.sessionStore.activeSessionId.value)) return;
     localError.value = undefined;
 
     const sessionId = await config.sessionStore.getOrCreateSession();
     const rawSession = dataStudioStore.sessions?.find(s => s.id === sessionId);
-    if (rawSession?.archived_at != null) return;
+    if (!isSessionOpen(sessionId)) return;
 
     dataStudioStore.clearSessionError(sessionId);
     config.sessionStore.clearSessionStop?.(sessionId);
 
-    if (
-      rawSession &&
-      typeof dataStudioStore.renameSession === 'function' &&
-      shouldAutoDeriveTitle(rawSession)
-    ) {
-      const priorUserMessage = rawSession.messages.find(
-        m => m.role === 'user' && deriveSessionTitle(m.content).length > 0,
-      );
-      const derivedTitle = deriveSessionTitle(priorUserMessage?.content ?? options.content);
-      if (derivedTitle) {
-        void dataStudioStore.renameSession(sessionId, derivedTitle, false).catch(() => undefined);
-      }
-    }
-
+    const messageId = ulid();
     config.sessionStore.addMessage(sessionId, {
-      id: ulid(),
+      id: messageId,
       role: 'user',
       content: options.content,
       status: 'done',
@@ -465,6 +490,15 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
 
     dataStudioStore.insertPreparingPlaceholder(sessionId);
     dataStudioStore.setSessionProgress(sessionId, { phase: 'preparing' });
+    const preparation = dataStudioStore.getSessionProgress(sessionId);
+    const isPreparing = () => dataStudioStore.getSessionProgress(sessionId) === preparation;
+    const canDispatch = () => isPreparing() && isSessionOpen(sessionId);
+    const discardPendingSend = () => {
+      if (rawSession) {
+        dataStudioStore.discardUnsentMessage(sessionId, messageId, rawSession.updated_at);
+      }
+      if (isPreparing()) config.sessionStore.setSessionStatus(sessionId, 'idle');
+    };
 
     const context = options.context ?? config.contextProvider?.() ?? {};
 
@@ -478,6 +512,10 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
       runtime.tools = toolsResponse.tools;
       runtime.metadata = normalizeToolMetadata(toolsResponse.metadata);
     } catch (err) {
+      if (!canDispatch()) {
+        discardPendingSend();
+        return;
+      }
       const errMsg = err instanceof Error ? err.message : String(err);
       localError.value = errMsg;
       dataStudioStore.setSessionError(sessionId, errMsg);
@@ -485,7 +523,20 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
       return;
     }
 
-    await runAgentLoop(sessionId, options.content, context);
+    if (!(await runAgentLoop(sessionId, options.content, context, canDispatch))) {
+      discardPendingSend();
+      return;
+    }
+
+    if (rawSession && shouldAutoDeriveTitle(rawSession)) {
+      const priorUserMessage = rawSession.messages.find(
+        m => m.role === 'user' && deriveSessionTitle(m.content).length > 0,
+      );
+      const derivedTitle = deriveSessionTitle(priorUserMessage?.content ?? options.content);
+      if (derivedTitle) {
+        void dataStudioStore.renameSession(sessionId, derivedTitle, false).catch(() => undefined);
+      }
+    }
   };
 
   const handleConfirmation = async (
@@ -494,7 +545,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
     action: 'allow_once' | 'allow_always' | 'deny' | 'deny_always' | 'cancel',
   ) => {
     const session = activeSession.value;
-    if (!session) return;
+    if (!session || !isSessionOpen(session.id)) return;
 
     const assistantMsg = session.messages.find(message => message.id === assistantMsgId);
     const toolCall = assistantMsg?.toolCalls?.find(entry => entry.id === toolCallId);

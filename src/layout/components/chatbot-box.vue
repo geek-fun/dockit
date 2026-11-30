@@ -246,10 +246,6 @@ const openAiSettings = () => {
 };
 
 onMounted(async () => {
-  await appStore.ensureLlmSettingsLoaded().catch(() => {});
-  await dataStudioStore
-    .purgeExpiredArchivedSessions(appStore.chatConfig.archiveRetentionDays)
-    .catch(() => {});
   await dataStudioStore.loadSessions();
   await initContextSettings();
 });

@@ -274,6 +274,7 @@ pub fn run() {
             let cancel_map: lib::traits::CancelMap = Arc::new(Mutex::new(HashMap::new()));
             app.manage(confirm_map);
             app.manage(cancel_map);
+            app.manage(crate::agent::session_store::SessionRunGate::default());
 
             // The MCP bridge starts from the entitlement path, never at setup
             // (a disk cache alone says nothing about the current session).
