@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Json;
 use data_studio_agent::capabilities::registry;
-use data_studio_agent::capabilities::types::{Capability, RiskLevel};
+use data_studio_agent::capabilities::types::{Capability, RiskLevel, SourceKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Runtime};
@@ -357,7 +357,7 @@ async fn handle_tools<R: Runtime>(
         }
     };
     let mut result = tools_payload(&policy);
-    result["connections"] = filter_ai_connections(list_connections(), &policy);
+    result["connections"] = list_connections();
     Json(result).into_response()
 }
 
@@ -451,12 +451,17 @@ async fn invoke_capability_with_policy(
         return InvokeResponse::error(status, crate::ai_permissions::display_denial(&msg));
     }
 
-    // Connection resolution is handled server-side via the configured connection
-    let config = payload
-        .connection_id
-        .as_ref()
-        .map(|id| json!({"connectionId": id}))
-        .unwrap_or(Value::Null);
+    // Connection resolution is handled server-side via the configured connection;
+    // AppLocal capabilities are connection-unrelated and ignore connection_id.
+    let config = if matches!(cap.source_kind, SourceKind::AppLocal) {
+        Value::Null
+    } else {
+        payload
+            .connection_id
+            .as_ref()
+            .map(|id| json!({"connectionId": id}))
+            .unwrap_or(Value::Null)
+    };
     match crate::ai_permissions::invoke_ai(&payload.name, &payload.args, &config, None).await {
         Ok(data) => match serde_json::from_str::<Value>(&data) {
             Ok(parsed) => InvokeResponse::ok(parsed),
@@ -776,7 +781,7 @@ fn list_connections() -> Value {
 /// objects first (indices, databases, or tables), then drill into structure.
 fn discover_tool_for(conn_type: &str) -> &'static str {
     match conn_type.to_ascii_lowercase().as_str() {
-        t if t.contains("elastic") || t.contains("open") => "es__cat_indices",
+        t if t.contains("elastic") || t.contains("open") || t.contains("easy") => "es__cat_indices",
         t if t.contains("mongo") => "mongo__list_databases",
         t if t.contains("dynamo") => "dynamo__list_tables",
         _ => "dockit__list_connections",
@@ -1726,30 +1731,22 @@ mod tests {
     }
 
     #[test]
-    fn ai_connection_discovery_filters_numeric_and_string_ids_by_effective_permissions() {
-        use crate::ai_permissions::PermissionRules;
-        let mut policy = AiPolicy {
-            permission_defaults: Some(PermissionRules::explicit(false, false, false, false, false)),
-            ..Default::default()
-        };
-        policy.connection_permissions.insert(
-            "42".into(),
-            PermissionRules {
-                read: Some(true),
-                ..Default::default()
-            },
-        );
-        let filtered =
-            filter_ai_connections(json!([{"id":42},{"id":"other"},{"id":null}]), &policy);
-        assert_eq!(filtered, json!([{"id":42}]));
-        policy.connection_permissions.insert(
-            "42".into(),
-            PermissionRules {
-                read: Some(false),
-                ..Default::default()
-            },
-        );
-        assert_eq!(filter_ai_connections(filtered, &policy), json!([]));
+    fn safe_connection_summary_strips_credentials_and_sets_discover_tool() {
+        let es = to_safe_connection_summary(&json!({
+            "id": 42,
+            "name": "Prod EasySearch",
+            "type": "EASYSEARCH",
+            "password": "secret",
+            "apiKey": "tok",
+            "prompt": "Read-only prod"
+        }));
+        assert_eq!(es["id"], 42);
+        assert_eq!(es["name"], "Prod EasySearch");
+        assert_eq!(es["type"], "EASYSEARCH");
+        assert_eq!(es["prompt"], "Read-only prod");
+        assert_eq!(es["discover"], "es__cat_indices");
+        assert!(es.get("password").is_none());
+        assert!(es.get("apiKey").is_none());
     }
 
     #[test]
@@ -1815,21 +1812,4 @@ mod tests {
         }
         assert_eq!(registry.live_sessions().len(), MAX_SESSIONS);
     }
-}
-
-fn filter_ai_connections(connections: Value, policy: &AiPolicy) -> Value {
-    json!(connections
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|connection| {
-            let id = match &connection["id"] {
-                Value::String(id) => id.clone(),
-                Value::Number(id) => id.to_string(),
-                _ => return false,
-            };
-            policy.effective_permissions(&id).any_allowed()
-        })
-        .cloned()
-        .collect::<Vec<_>>())
 }
