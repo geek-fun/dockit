@@ -10,6 +10,7 @@ const mockStore = {
   getSessionError: jest.fn(),
   insertPreparingPlaceholder: jest.fn(),
   setSessionProgress: jest.fn(),
+  getSessionProgress: jest.fn(),
 };
 
 const mockRun = jest.fn().mockResolvedValue(undefined);

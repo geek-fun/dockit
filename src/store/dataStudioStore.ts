@@ -11,7 +11,6 @@ import { ulid } from 'ulidx';
 import { createTaskQueue } from './persistence';
 
 import {
-  cancelAgentLoop,
   clearAgentSessionMessages,
   createAgentSession,
   deleteAgentSession,
@@ -358,6 +357,7 @@ export const useDataStudioStore = defineStore('dataStudio', {
     toolResultFullBodies: Record<string, string>;
     sessionErrors: Record<string, string>;
     sessionProgress: Record<string, SessionProgress>;
+    sessionHistoryRevision: number;
   } => ({
     attachedSources: [],
     sessions: [],
@@ -368,6 +368,7 @@ export const useDataStudioStore = defineStore('dataStudio', {
     toolResultFullBodies: {},
     sessionErrors: {},
     sessionProgress: {},
+    sessionHistoryRevision: 0,
   }),
   persist: {
     pick: ['activeSessionId', 'sidebarSessionId', 'sidebarOpen'],
@@ -656,6 +657,7 @@ export const useDataStudioStore = defineStore('dataStudio', {
         created_at: backend.created_at,
         model_id: backend.model_id,
       };
+      this.sessionHistoryRevision += 1;
       this.sessions = [...this.sessions, newSession];
       if (setActive) this.activeSessionId = backend.id;
       return backend.id;
@@ -721,6 +723,26 @@ export const useDataStudioStore = defineStore('dataStudio', {
             }
           : s,
       );
+    },
+
+    discardUnsentMessage(sessionId: string, messageId: string, previousUpdatedAt: number) {
+      this.sessions = this.sessions.map(session => {
+        if (session.id !== sessionId) return session;
+        const unsent = session.messages.find(message => message.id === messageId);
+        if (!unsent) return session;
+        const messages = session.messages.filter(message => message.id !== messageId);
+        const updatedAt =
+          session.updated_at === unsent.timestamp
+            ? messages.reduce(
+                (latest, message) =>
+                  message.preparingInProgress || message.compactionInProgress
+                    ? latest
+                    : Math.max(latest, message.timestamp),
+                previousUpdatedAt,
+              )
+            : session.updated_at;
+        return { ...session, messages, updated_at: updatedAt };
+      });
     },
 
     updateStreamingContent(sessionId: string, messageId: string, chunk: string) {
@@ -1015,7 +1037,8 @@ export const useDataStudioStore = defineStore('dataStudio', {
       this.sessions = this.sessions.map(s =>
         s.id === sessionId ? { ...s, model_id: modelId } : s,
       );
-      await updateSessionMeta(sessionId, undefined, undefined, modelId).catch(() => {});
+      await updateSessionMeta(sessionId, undefined, undefined, modelId);
+      this.sessionHistoryRevision += 1;
     },
 
     cacheSessionToolResults(messages: BackendAgentMessage[]) {
@@ -1090,6 +1113,7 @@ export const useDataStudioStore = defineStore('dataStudio', {
 
     async clearSession(sessionId: string) {
       await clearAgentSessionMessages(sessionId);
+      this.sessionHistoryRevision += 1;
       const session = this.sessions.find(s => s.id === sessionId);
       const toolCallIds = (session?.messages ?? []).flatMap(m =>
         (m.toolCalls ?? []).map(tc => tc.id),
@@ -1123,6 +1147,9 @@ export const useDataStudioStore = defineStore('dataStudio', {
       if (!nextTitle) return false;
 
       await renameAgentSession(sessionId, nextTitle, customized);
+      const current = this.sessions.find(s => s.id === sessionId);
+      if (!current || (!customized && current.title_customized)) return false;
+      this.sessionHistoryRevision += 1;
       this.sessions = this.sessions.map(s =>
         s.id === sessionId
           ? {
@@ -1141,8 +1168,9 @@ export const useDataStudioStore = defineStore('dataStudio', {
 
       const nextPinned = session.pinned_at == null;
       const pinnedAt = await setSessionPinned(sessionId, nextPinned);
+      this.sessionHistoryRevision += 1;
       this.sessions = this.sessions.map(s =>
-        s.id === sessionId ? { ...s, pinned_at: pinnedAt } : s,
+        s.id === sessionId && s.archived_at == null ? { ...s, pinned_at: pinnedAt } : s,
       );
       return nextPinned;
     },
@@ -1151,26 +1179,21 @@ export const useDataStudioStore = defineStore('dataStudio', {
       const session = this.sessions.find(s => s.id === sessionId);
       if (!session) return;
 
-      const isActiveRun = session.status === 'running' || session.status === 'waiting_confirmation';
-      if (isActiveRun) {
-        await cancelAgentLoop(sessionId).catch(() => undefined);
-      }
-
       const archivedAt = await setSessionArchived(sessionId, true);
+      this.sessionHistoryRevision += 1;
       this.sessions = this.sessions.map(s =>
         s.id === sessionId
           ? {
               ...s,
               archived_at: archivedAt,
               pinned_at: null,
-              status: isActiveRun ? 'idle' : s.status,
+              status:
+                s.status === 'running' || s.status === 'waiting_confirmation' ? 'idle' : s.status,
             }
           : s,
       );
-      if (isActiveRun) {
-        this.clearSessionProgress(sessionId);
-        this.removePreparingPlaceholder(sessionId);
-      }
+      this.clearSessionProgress(sessionId);
+      this.removePreparingPlaceholder(sessionId);
       if (this.activeSessionId === sessionId) {
         this.activeSessionId = pickNextActiveSessionId(this.sessions, sessionId);
       }
@@ -1184,6 +1207,7 @@ export const useDataStudioStore = defineStore('dataStudio', {
       if (!session) return;
 
       await setSessionArchived(sessionId, false);
+      this.sessionHistoryRevision += 1;
       this.sessions = this.sessions.map(s =>
         s.id === sessionId ? { ...s, archived_at: null } : s,
       );
@@ -1194,6 +1218,7 @@ export const useDataStudioStore = defineStore('dataStudio', {
       const purgedIds = await invokePurgeExpiredArchivedSessions(retentionDays);
       if (purgedIds.length === 0) return [];
 
+      this.sessionHistoryRevision += 1;
       const purgedSet = new Set(purgedIds);
       this.sessions = this.sessions.filter(s => !purgedSet.has(s.id));
       purgedIds.forEach(id => {
@@ -1209,34 +1234,37 @@ export const useDataStudioStore = defineStore('dataStudio', {
       return purgedIds;
     },
 
-    async loadSessions() {
+    async loadSessions(): Promise<void> {
+      const revision = this.sessionHistoryRevision;
       const backendSessions = await loadAgentSessions();
-      const loaded = await Promise.all(
-        backendSessions.map(async (s: BackendAgentSession) => {
-          const backendMessages = await loadSessionMessages(s.id).catch(
-            () => [] as BackendAgentMessage[],
-          );
-          this.cacheSessionToolResults(backendMessages);
-          const messages: Array<AgentMessage> = dedupAdjacentCompactions(
-            backendMessages.map(hydrateMessage),
-          );
-          const sources: SessionSource[] = s.sources ? JSON.parse(s.sources) : [];
-          return {
-            id: s.id,
-            title: s.title,
-            title_customized: Boolean(s.title_customized),
-            pinned_at: s.pinned_at ?? null,
-            archived_at: s.archived_at ?? null,
-            sources,
-            permissionsMode: s.permissions_mode as PermissionsMode,
-            messages,
-            status: s.status as AgentSessionStatus,
-            updated_at: s.updated_at,
-            created_at: s.created_at,
-            model_id: s.model_id ?? null,
-          };
-        }),
+      const snapshots = await Promise.all(
+        backendSessions.map(async (session: BackendAgentSession) => ({
+          session,
+          history: await loadSessionMessages(session.id).catch(() => [] as BackendAgentMessage[]),
+        })),
       );
+      if (revision !== this.sessionHistoryRevision) return this.loadSessions();
+
+      const loaded = snapshots.map(({ session: s, history }) => {
+        this.cacheSessionToolResults(history);
+        const messages: Array<AgentMessage> = dedupAdjacentCompactions(history.map(hydrateMessage));
+        const sources: SessionSource[] = s.sources ? JSON.parse(s.sources) : [];
+        return {
+          id: s.id,
+          title: s.title,
+          title_customized: Boolean(s.title_customized),
+          pinned_at: s.pinned_at ?? null,
+          archived_at: s.archived_at ?? null,
+          sources,
+          permissionsMode: s.permissions_mode as PermissionsMode,
+          messages,
+          status: s.status as AgentSessionStatus,
+          updated_at: s.updated_at,
+          created_at: s.created_at,
+          model_id: s.model_id ?? null,
+        };
+      });
+      this.sessionHistoryRevision += 1;
       this.sessions = loaded;
       if (this.sessions.length > 0) {
         const stillValid =
@@ -1254,8 +1282,8 @@ export const useDataStudioStore = defineStore('dataStudio', {
     },
 
     async removeSession(sessionId: string) {
-      await cancelAgentLoop(sessionId).catch(() => undefined);
-      await deleteAgentSession(sessionId).catch(() => undefined);
+      await deleteAgentSession(sessionId);
+      this.sessionHistoryRevision += 1;
       this.sessions = this.sessions.filter(s => s.id !== sessionId);
       this.clearSessionError(sessionId);
       this.clearSessionProgress(sessionId);

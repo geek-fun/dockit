@@ -10,6 +10,8 @@ const mockStore = {
     title_customized: boolean;
     pinned_at: number | null;
     archived_at: number | null;
+    updated_at?: number;
+    model_id?: string;
     sources: Array<{ alias: string; detached?: boolean }>;
     messages: Array<{ role: string; content: string }>;
   }>,
@@ -19,6 +21,8 @@ const mockStore = {
   getSessionError: jest.fn(),
   insertPreparingPlaceholder: jest.fn(),
   setSessionProgress: jest.fn(),
+  getSessionProgress: jest.fn(),
+  discardUnsentMessage: jest.fn(),
 };
 
 const mockRun = jest.fn().mockResolvedValue(undefined);
@@ -28,14 +32,15 @@ const mockContext = jest.fn().mockResolvedValue({
   effectivePermissions: {},
 });
 const mockTools = jest.fn().mockResolvedValue({ tools: [], metadata: {} });
+const mockGetFeatureModelConfig = jest.fn().mockResolvedValue({
+  provider: { apiCompatibility: 'openai' },
+  model: { label: 'test-model' },
+});
 
 jest.mock('@/store', () => ({
   useAppStore: () => ({
     chatConfig: {},
-    getFeatureModelConfig: async () => ({
-      provider: { apiCompatibility: 'openai' },
-      model: { label: 'test-model' },
-    }),
+    getFeatureModelConfig: (...args: unknown[]) => mockGetFeatureModelConfig(...args),
   }),
 }));
 jest.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => mockStore }));
@@ -76,6 +81,7 @@ const createAgent = (sessionId = 's1') => {
     },
   ]);
   const addMessage = jest.fn();
+  const getOrCreateSession = jest.fn().mockResolvedValue(sessionId);
   const agent = useChatAgent({
     feature: 'dataStudio',
     sessionStore: {
@@ -91,11 +97,11 @@ const createAgent = (sessionId = 's1') => {
       updateToolCallStatus: jest.fn(),
       setSessionStatus: jest.fn(),
       clearSession: jest.fn(),
-      getOrCreateSession: jest.fn().mockResolvedValue(sessionId),
+      getOrCreateSession,
       reloadSessionMessages: jest.fn(),
     },
   });
-  return { agent, addMessage };
+  return { agent, addMessage, getOrCreateSession };
 };
 
 beforeEach(() => {
@@ -155,11 +161,102 @@ describe('useChatAgent auto-title and archive guard', () => {
         messages: [],
       },
     ];
-    const { agent, addMessage } = createAgent('s1');
+    const { agent, addMessage, getOrCreateSession } = createAgent('s1');
     await agent.sendMessage({ content: 'Should not send' });
 
     expect(addMessage).not.toHaveBeenCalled();
+    expect(getOrCreateSession).not.toHaveBeenCalled();
     expect(mockRun).not.toHaveBeenCalled();
+    expect(mockRenameSession).not.toHaveBeenCalled();
+  });
+
+  it('drops an unsent message when the conversation is archived during preparation', async () => {
+    mockStore.sessions = [
+      {
+        id: 's1',
+        title: '',
+        title_customized: false,
+        pinned_at: null,
+        archived_at: null,
+        updated_at: 100,
+        sources: [],
+        messages: [],
+      },
+    ];
+    let finishLookup!: (_response: unknown) => void;
+    const lookup = new Promise(resolve => {
+      finishLookup = resolve;
+    });
+    mockTools.mockReturnValueOnce(lookup);
+    const { agent, addMessage } = createAgent();
+    const pending = agent.sendMessage({ content: 'Hello' });
+    await Promise.resolve();
+    expect(mockTools).toHaveBeenCalled();
+
+    mockStore.sessions[0] = { ...mockStore.sessions[0], archived_at: 123 };
+    finishLookup({ tools: [], metadata: {} });
+    await pending;
+
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(mockStore.discardUnsentMessage).toHaveBeenCalledWith(
+      's1',
+      addMessage.mock.calls[0][1].id,
+      100,
+    );
+    expect(mockRenameSession).not.toHaveBeenCalled();
+  });
+
+  it('loads the selected Data Studio conversation’s saved model for the native run', async () => {
+    mockStore.sessions = [
+      {
+        id: 's1',
+        title: 'Example',
+        title_customized: true,
+        pinned_at: null,
+        archived_at: null,
+        model_id: 'saved-local-model',
+        sources: [],
+        messages: [],
+      },
+    ];
+    mockGetFeatureModelConfig.mockResolvedValueOnce({
+      provider: { apiCompatibility: 'openai' },
+      model: { label: 'local-model' },
+    });
+    const { agent } = createAgent();
+    await agent.sendMessage({ content: 'Hello' });
+
+    expect(mockGetFeatureModelConfig).toHaveBeenCalledWith('dataStudio', 'saved-local-model');
+    expect(mockRun).toHaveBeenCalledWith(
+      's1',
+      'Hello',
+      expect.objectContaining({ model: 'local-model' }),
+    );
+  });
+
+  it('rolls back the pending message if the native archive guard wins the dispatch race', async () => {
+    mockStore.sessions = [
+      {
+        id: 's1',
+        title: '',
+        title_customized: false,
+        pinned_at: null,
+        archived_at: null,
+        updated_at: 100,
+        sources: [],
+        messages: [],
+      },
+    ];
+    mockRun.mockRejectedValueOnce('session_unavailable');
+    const { agent, addMessage } = createAgent();
+    await agent.sendMessage({ content: 'Hello' });
+
+    expect(mockStore.discardUnsentMessage).toHaveBeenCalledWith(
+      's1',
+      addMessage.mock.calls[0][1].id,
+      100,
+    );
+    expect(mockStore.setSessionError).not.toHaveBeenCalled();
     expect(mockRenameSession).not.toHaveBeenCalled();
   });
 });

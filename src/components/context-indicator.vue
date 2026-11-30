@@ -60,7 +60,7 @@
         </div>
       </dl>
 
-      <footer class="context-indicator__popover-footer">
+      <footer v-if="!readOnly" class="context-indicator__popover-footer">
         <button
           type="button"
           class="context-indicator__action"
@@ -98,6 +98,7 @@ import { useMessageService } from '@/composables';
 const props = defineProps<{
   sessionId: string | null;
   settings: unknown | null;
+  readOnly?: boolean;
 }>();
 
 const emit = defineEmits<{ compacted: [usage: ContextUsage] }>();
@@ -174,7 +175,7 @@ const togglePopover = async () => {
 };
 
 const onCompact = async () => {
-  if (!props.sessionId || !props.settings || compacting.value) return;
+  if (props.readOnly || !props.sessionId || !props.settings || compacting.value) return;
   compacting.value = true;
   try {
     const next = await compactAgentSession(props.sessionId, props.settings);

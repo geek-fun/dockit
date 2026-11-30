@@ -5,12 +5,16 @@
 //! to the shared library.
 
 use std::collections::HashMap;
+use std::future::{poll_fn, Future};
+use std::pin::pin;
 
 use data_studio_agent as lib;
 use data_studio_agent::storage;
 use data_studio_agent::traits::{CancelMap, ConfirmMap, EventEmitter, SessionStore};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::agent::session_store::{ensure_session_open, SessionRunGate};
 
 // ---------------------------------------------------------------------------
 // TauriEventEmitter — bridges Tauri's Emitter into the lib's EventEmitter trait
@@ -101,7 +105,10 @@ pub async fn run_agent_loop(
     // The executor owns authorization before confirmation and again before execution.
     let legacy_deny_hook = |_: &str, _: Option<&str>| false;
 
-    let result = lib::loop_runner::run_agent_loop(
+    let gate = app.state::<SessionRunGate>();
+    let mut admission = Some(gate.0.lock().await);
+    ensure_session_open(db_state.inner(), &session_id).await?;
+    let mut run = pin!(lib::loop_runner::run_agent_loop(
         &session_id,
         &user_message,
         &settings,
@@ -114,7 +121,13 @@ pub async fn run_agent_loop(
         &cancel_map,
         &is_parallel_ok,
         &legacy_deny_hook,
-    )
+    ));
+    let result = poll_fn(|cx| {
+        // The shared runner registers its cancellation sender before its first await.
+        let result = run.as_mut().poll(cx);
+        drop(admission.take());
+        result
+    })
     .await;
     let blocked = emitter
         .blocked
@@ -191,6 +204,7 @@ pub async fn compact_agent_session(
         "AI",
     )?;
     let db_state: State<storage::db::AgentDb> = app.state::<storage::db::AgentDb>();
+    ensure_session_open(db_state.inner(), &session_id).await?;
     let store = storage::session_store::SqliteSessionStore::new(db_state.inner().clone());
     let emitter = TauriEmitter(app.clone());
     lib::loop_runner::compact_agent_session(&session_id, &settings, &store, &emitter).await

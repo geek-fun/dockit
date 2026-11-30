@@ -344,6 +344,11 @@ const initAgentRuntime = async (): Promise<void> => {
     }),
     onAgentLoopError(({ session_id, error }) => {
       const store = useDataStudioStore();
+      if (error === 'cancelled') {
+        finishSessionTools(session_id, 'done');
+        store.setSessionStatus(session_id, 'idle');
+        return;
+      }
       store.setSessionError(session_id, error);
       store.setSessionStatus(session_id, 'error');
       finishSessionTools(session_id, 'error');

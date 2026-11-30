@@ -146,6 +146,7 @@
               :disabled="isActiveArchived"
               :disabled-placeholder="$t('dataStudio.history.archivedInputPlaceholder')"
               :session-id="activeSession?.id ?? null"
+              :session-model-id="activeSession?.model_id"
               :context-settings="lastSettings ?? undefined"
               :progress="
                 activeSession ? dataStudioStore.getSessionProgress(activeSession.id) : null
@@ -460,7 +461,6 @@ const handleConfirmation = (
 const showModifyModal = ref(false);
 const selectedSourceIdx = ref<number>(-1);
 const permissionMenuOpen = ref(false);
-const modelVerified = ref<boolean | null>(null);
 const pendingDeleteSessionId = ref<string | null>(null);
 
 const activeSessionTitle = computed(() =>
@@ -612,35 +612,22 @@ const syncAllProviderModels = () => {
     .forEach(provider => appStore.syncProviderModels(provider.id).catch(() => {}));
 };
 
-const onModelChange = async (modelId: string) => {
-  modelVerified.value = null;
-  await appStore.setFeatureModelRoute('dataStudio', {
-    selectedModelId: modelId,
-    useRecommendedModel: false,
-  });
-  const sess = dataStudioStore.activeSession;
-  if (sess?.id) {
-    dataStudioStore.setSessionModelId(sess.id, modelId);
+const onModelChange = (modelId: string) => {
+  const session = activeSession.value;
+  if (session && session.archived_at == null) {
+    void dataStudioStore
+      .setSessionModelId(session.id, modelId)
+      .catch(error => message.error(String(error)));
   }
-  const ok = await appStore.verifyModelAvailability(modelId);
-  modelVerified.value = ok;
-  if (!ok) message.warning(lang.t('dataStudio.modelUnavailable'));
 };
 
-const switchSession = async (sessionId: string) => {
+const switchSession = (sessionId: string) => {
   dataStudioStore.setActiveSession(sessionId);
-  const session = dataStudioStore.sessions.find(s => s.id === sessionId);
-  const savedModelId = session?.model_id ?? null;
-  if (savedModelId) {
-    modelVerified.value = null;
-    await appStore.setFeatureModelRoute('dataStudio', {
-      selectedModelId: savedModelId,
-      useRecommendedModel: false,
-    });
-    const ok = await appStore.verifyModelAvailability(savedModelId);
-    modelVerified.value = ok;
-  }
 };
+
+watch([() => activeSession.value?.id, () => activeSession.value?.model_id], () => {
+  void initContextSettings(true);
+});
 
 watch(
   () => dataStudioStore.activeSessionId,
@@ -692,10 +679,6 @@ const openModifyModal = (index: number) => {
 
 onMounted(async () => {
   await dataStudioStore.migrateFromLocalStorage();
-  await appStore.ensureLlmSettingsLoaded().catch(() => {});
-  await dataStudioStore
-    .purgeExpiredArchivedSessions(appStore.chatConfig.archiveRetentionDays)
-    .catch(() => {});
   await Promise.all([dataStudioStore.loadSessions(), connectionStore.fetchConnections()]);
   await dataStudioStore.loadAttachedSourcesFromDb();
   if (dataStudioStore.activeSessionId) {
