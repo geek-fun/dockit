@@ -82,6 +82,29 @@ DocKit is a Tauri v2 + Vue 3 + TypeScript desktop client for NoSQL databases (El
 
 ---
 
+## Desktop UI Interaction Rules
+
+Apply these rules when adding or changing interactions in DocKit’s Tauri desktop app. Follow [DESIGN.md](DESIGN.md) for shared components, dimensions, and theme tokens.
+
+### Pointer and keyboard ergonomics
+
+- Use 32px shared controls in standard forms, 28px in toolbars and side panels, and 24px icon buttons only in dense rows. Make the entire control clickable, keep neighboring hit areas separate, and follow DocKit’s 4px spacing rhythm.
+- Keep common actions available without hover or a shortcut. Give icon buttons accessible names, show visible keyboard focus, and return focus to a sensible control when a dialog closes. Reuse platform-aware shortcuts and check for conflicts with Monaco and text inputs.
+- For new or modified pane resizing, reuse the shared `SplitPane` where applicable. Show the resize cursor and a visible grab area, track the pointer while dragging, and stop at the configured limits. Support keyboard resizing and a clickable alternative that can change the pane size without dragging. See [W3C window splitter guidance](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/) and [dragging alternatives](https://www.w3.org/WAI/WCAG22/Understanding/dragging-movements.html).
+
+### Feedback and operation states
+
+- Show a pressed background or border as soon as a control is pressed. Use shared tokens to distinguish it from hover, keyboard focus, and persistent selection. Expose selection and toggle state to assistive technology. If the user can resolve a disabled action, explain the missing prerequisite in visible text nearby.
+- Show relevant pending, success, empty, and error states in the affected panel. For example, show query progress and results in the results pane. For irreversible document or index actions, name the target in the confirmation, block duplicate submissions while pending, and keep the confirmation open with an actionable error if the operation fails.
+- Make state changes understandable through text and control semantics with sound, haptics, and nonessential motion off. Use motion only when it clarifies a change and honor `prefers-reduced-motion`. If a feature explicitly calls for sound or haptics, respect platform settings and confirm hardware support. See [W3C guidance on interaction animation](https://www.w3.org/WAI/WCAG22/Understanding/animation-from-interactions.html).
+
+### Verify the changed interaction
+
+- Exercise the affected flow with keyboard only and with a mouse or trackpad. Check visible focus, adjacent targets, any resize limits, and slow or failed operations where relevant. Check a compact window and increased display scaling in both themes. Check English and Chinese when labels change.
+- Verify platform-specific shortcuts, gestures, or feedback in the affected native Tauri builds. Report which platforms and input devices were exercised.
+
+---
+
 ## Code Quality Tools
 
 - **ESLint**: `npm run lint:check` (check violations), `npm run lint:fix` (auto-fix)

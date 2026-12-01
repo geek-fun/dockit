@@ -183,7 +183,10 @@ export const useTabStore = defineStore('panel', {
           this.activePanel.activeTable = firstFavorite ?? tables[0].name;
         }
       } else {
-        await freshConnection(connection);
+        const refreshed = await freshConnection(connection);
+        if (refreshed) {
+          Object.assign(connection, refreshed);
+        }
       }
 
       this.activePanel.connection = connection;

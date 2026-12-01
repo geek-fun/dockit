@@ -123,6 +123,7 @@
         :variant="esEditorMode === 'ES_EDITOR_QUERY' ? 'default' : 'ghost'"
         size="sm"
         class="button-group-first"
+        :aria-pressed="esEditorMode === 'ES_EDITOR_QUERY'"
         @click="handleEditorSwitch('ES_EDITOR_QUERY')"
       >
         <span class="i-carbon-code mr-1 h-4 w-4" />
@@ -132,6 +133,7 @@
         :variant="esEditorMode === 'ES_EDITOR_BROWSE' ? 'default' : 'ghost'"
         size="sm"
         class="button-group-last"
+        :aria-pressed="esEditorMode === 'ES_EDITOR_BROWSE'"
         @click="handleEditorSwitch('ES_EDITOR_BROWSE')"
       >
         <span class="i-carbon-table mr-1 h-4 w-4" />
@@ -342,7 +344,12 @@
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger as-child>
-            <Button variant="ghost" size="sm" @click="showShortcutsDialog = !showShortcutsDialog">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="$t('shortcuts.title')"
+              @click="showShortcutsDialog = !showShortcutsDialog"
+            >
               <span class="i-carbon-keyboard h-4 w-4" />
             </Button>
           </TooltipTrigger>
@@ -884,13 +891,22 @@ const handleUpdate = async (
       });
       return;
     }
-    const mongoConn = selectedConnection as MongoDBConnection;
-    mongoConn.activeDatabase = value;
-    const tabStore = useTabStore();
-    if (tabStore.activePanel?.connection?.id === mongoConn.id) {
-      tabStore.activePanel.connection = mongoConn;
+    const mongoConn: MongoDBConnection = {
+      ...(selectedConnection as MongoDBConnection),
+      activeDatabase: value,
+    };
+    const saved = await connectionStore.saveConnection(mongoConn);
+    if (!saved.success) {
+      message.error(saved.message, { closable: true, keepAliveOnHover: true, duration: 3000 });
+      return;
     }
-    await connectionStore.saveConnection(mongoConn);
+    const savedConn =
+      connections.value.find(c => String(c.id) === String(mongoConn.id)) ?? mongoConn;
+    if (props.type === 'MANAGE') {
+      setConnection(savedConn);
+    } else if (String(tabStore.activePanel?.connection?.id) === String(savedConn.id)) {
+      tabStore.activePanel.connection = savedConn;
+    }
   } else {
     const selectedConnection = ['ES_EDITOR', 'DYNAMO_EDITOR'].includes(props.type ?? '')
       ? activePanel.value.connection
@@ -1018,7 +1034,8 @@ const handleEditorSwitch = async (
   padding: 0 12px;
   height: 28px;
   width: 220px;
-  flex-shrink: 0;
+  min-width: 88px;
+  flex-shrink: 1;
   border: none;
   border-right: 1px solid hsl(var(--border));
   border-radius: 0;
@@ -1028,8 +1045,8 @@ const handleEditorSwitch = async (
 }
 
 :deep(.connection-select:focus-visible) {
-  outline: none;
-  box-shadow: none;
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -2px;
 }
 
 :deep(.index-select) {
@@ -1037,7 +1054,8 @@ const handleEditorSwitch = async (
   padding: 0 12px;
   height: 28px;
   width: 220px;
-  flex-shrink: 0;
+  min-width: 88px;
+  flex-shrink: 1;
   border: none;
   border-right: 1px solid hsl(var(--border));
   border-radius: 0;
@@ -1047,8 +1065,8 @@ const handleEditorSwitch = async (
 }
 
 :deep(.index-select:focus-visible) {
-  outline: none;
-  box-shadow: none;
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -2px;
 }
 
 .button-group {

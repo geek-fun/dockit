@@ -176,12 +176,12 @@ const readFromFile = async (filePath: string) => {
   }
 };
 
-const deleteFileOrFolder = async (filePath: string) => {
+const deleteFileOrFolder = async (filePath: string, type: PathTypeEnum) => {
   try {
-    await Promise.any([remove(filePath), remove(filePath, { recursive: true })]);
+    await remove(filePath, { recursive: type === PathTypeEnum.FOLDER });
     debug('delete file or folder success');
   } catch (err) {
-    throw new CustomError(500, jsonify.stringify(err));
+    throw new CustomError(500, err instanceof Error ? err.message : String(err));
   }
 };
 

@@ -61,12 +61,8 @@
         <div
           v-for="profile in filteredProfiles"
           :key="'ssh-' + profile.id"
-          class="connection-card profile-card focus:ring-2 focus:ring-primary focus:outline-none"
-          role="button"
-          tabindex="0"
+          class="connection-card profile-card"
           @click="manageSshProfile(profile)"
-          @keydown.enter="manageSshProfile(profile)"
-          @keydown.space.prevent="manageSshProfile(profile)"
         >
           <div class="card-top">
             <div class="card-icon-wrapper profile-icon">
@@ -99,6 +95,7 @@
                     variant="ghost"
                     size="icon"
                     class="h-7 w-7"
+                    :aria-label="`${$t('connection.operations.edit')}: ${profile.name}`"
                     @click="manageSshProfile(profile)"
                   >
                     <Pencil class="h-4 w-4" />
@@ -116,6 +113,7 @@
                     variant="ghost"
                     size="icon"
                     class="h-7 w-7 text-destructive"
+                    :aria-label="`${$t('connection.operations.remove')}: ${profile.name}`"
                     @click="removeSshProfile(profile.id)"
                   >
                     <Trash2 class="h-4 w-4" />
@@ -133,12 +131,8 @@
         <div
           v-for="connection in filteredConnections"
           :key="'conn-' + connection.id"
-          class="connection-card focus:ring-2 focus:ring-primary focus:outline-none"
-          role="button"
-          tabindex="0"
+          class="connection-card"
           @click="handleSelect('connect', connection)"
-          @keydown.enter="handleSelect('connect', connection)"
-          @keydown.space.prevent="handleSelect('connect', connection)"
         >
           <div class="card-top">
             <div class="card-icon-wrapper">
@@ -237,6 +231,7 @@
                     variant="ghost"
                     size="icon"
                     class="h-7 w-7"
+                    :aria-label="`${$t('connection.operations.connect')}: ${connection.name}`"
                     @click="handleSelect('connect', connection)"
                   >
                     <span class="i-carbon-login h-4 w-4" />
@@ -249,7 +244,11 @@
             </TooltipProvider>
             <DropdownMenu>
               <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon" class="h-7 w-7">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :aria-label="`${$t('dialogOps.moreActions')}: ${connection.name}`"
+                >
                   <span class="i-carbon-overflow-menu-horizontal h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -294,7 +293,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onDeactivated } from 'vue';
 import { cloneDeep } from 'lodash';
 import { invoke } from '@tauri-apps/api/core';
 import { Badge } from '@/components/ui/badge';
@@ -475,8 +474,13 @@ const filteredProfiles = computed(() => {
 
 const totalItems = computed(() => filteredProfiles.value.length + filteredConnections.value.length);
 
-const connectionCancelled = ref(false);
-const connectingModal = ref();
+let activeConnectionAttempt: symbol | undefined;
+const connectingModal = ref<InstanceType<typeof ConnectingModal> | null>(null);
+
+onDeactivated(() => {
+  activeConnectionAttempt = undefined;
+  connectingModal.value?.hide();
+});
 
 const getDatabaseIcon = (type: DatabaseType) => {
   switch (type) {
@@ -637,9 +641,21 @@ const handleSelect = (key: string, connection: Connection) => {
 };
 
 const establishConnect = async (connection: Connection) => {
-  connectionCancelled.value = false;
+  if (!connectingModal.value) return;
+  const attempt = Symbol();
+  activeConnectionAttempt = attempt;
+  const isCurrent = () => activeConnectionAttempt === attempt;
 
   const sshTunnelSkipped = hasSsh(connection) && !entitlementStore.isLocalUltimate;
+  connectingModal.value.show(
+    connection.name,
+    () => {
+      if (isCurrent()) activeConnectionAttempt = undefined;
+    },
+    () => establishConnect(connection),
+    sshTunnelSkipped ? lang.t('connection.ssh.tunnelSkipped') : null,
+  );
+  const startTime = Date.now();
 
   // When the tunnel is set to use the system proxy, warn if none is
   // currently detected — the backend silently falls back to a direct
@@ -675,22 +691,13 @@ const establishConnect = async (connection: Connection) => {
     }
   }
 
-  // Show loading modal with retry callback
-  connectingModal.value.show(
-    connection.name,
-    () => {
-      connectionCancelled.value = true;
-    },
-    () => establishConnect(connection),
-    proxyWarning ?? (sshTunnelSkipped ? lang.t('connection.ssh.tunnelSkipped') : null),
-  );
-
-  const startTime = Date.now();
+  if (!isCurrent()) return;
+  if (proxyWarning) connectingModal.value?.setWarning(proxyWarning);
 
   try {
     const newConnection = await freshConnection(connection);
 
-    if (connectionCancelled.value) {
+    if (!isCurrent()) {
       return;
     }
 
@@ -718,14 +725,15 @@ const establishConnect = async (connection: Connection) => {
       await new Promise(resolve => setTimeout(resolve, remainingTime));
     }
 
-    if (connectionCancelled.value) {
+    if (!isCurrent()) {
       return;
     }
 
-    connectingModal.value.hide();
+    connectingModal.value?.hide();
+    activeConnectionAttempt = undefined;
     emits('tab-panel', { action: 'ADD_PANEL', connection: newConnection });
   } catch (err) {
-    if (connectionCancelled.value) {
+    if (!isCurrent()) {
       return;
     }
 
@@ -736,7 +744,7 @@ const establishConnect = async (connection: Connection) => {
       await new Promise(resolve => setTimeout(resolve, remainingTime));
     }
 
-    if (connectionCancelled.value) {
+    if (!isCurrent()) {
       return;
     }
 
@@ -750,7 +758,7 @@ const establishConnect = async (connection: Connection) => {
       errorMessage = String(err);
     }
 
-    connectingModal.value.showError(
+    connectingModal.value?.showError(
       errorMessage,
       sshTunnelSkipped ? lang.t('connection.ssh.tunnelSkippedHint') : undefined,
     );

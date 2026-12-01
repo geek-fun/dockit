@@ -35,6 +35,7 @@
         :connection="activeConnection as SearchConnection"
         :index="lastExecutedIndex"
         :loading="resultLoading"
+        :error="resultError"
         :panel-direction="esPanelDirection"
         @refresh="handleRefresh"
         @toggle-direction="handleTogglePanelDirection"
@@ -64,7 +65,6 @@ import { useLang } from '../../../../lang';
 import EsResultPanel from './result-panel.vue';
 import {
   buildSearchToken,
-  Decoration,
   Editor,
   EngineType,
   executionGutterClass,
@@ -108,10 +108,12 @@ const displayRef = ref();
 const lastExecutedPosition = ref<{ column: number; lineNumber: number } | null>(null);
 const lastExecutedIndex = ref<string | undefined>(undefined);
 const resultLoading = ref(false);
+const resultError = ref<string>();
 
 useEditorInsertCode(() => queryEditor);
 
-let executeDecorations: Array<Decoration | string> = [];
+let actionMarks: monaco.editor.IEditorDecorationsCollection | undefined;
+let actionMarksQueued = false;
 let cleanupKeyboardShortcuts: (() => void) | null = null;
 
 // Monaco editor target type for gutter line decorations
@@ -180,25 +182,17 @@ const debouncedValidate = createDebouncedValidator((model: monaco.editor.ITextMo
   validateEsModel(model);
 }, 300);
 
-const refreshActionMarks = (editor: Editor, searchTokens: SearchAction[]) => {
-  const freshDecorations = getActionMarksDecorations(searchTokens);
-  // @See https://github.com/Microsoft/monaco-editor/issues/913#issuecomment-396537569
-  executeDecorations = editor.deltaDecorations(
-    executeDecorations as Array<string>,
-    freshDecorations,
-  ) as unknown as Decoration[];
-};
-
-/**
- * Refresh search tokens and decorations
- */
 const refreshSearchTokensAndDecorations = () => {
-  if (!queryEditor) return;
-  const model = queryEditor.getModel();
+  const model = queryEditor?.getModel();
   if (!model) return;
-
   buildSearchToken(model);
-  refreshActionMarks(queryEditor, searchTokens);
+
+  if (actionMarksQueued) return;
+  actionMarksQueued = true;
+  queueMicrotask(() => {
+    actionMarksQueued = false;
+    actionMarks?.set(getActionMarksDecorations(searchTokens));
+  });
 };
 
 watch(themeType, () => {
@@ -224,58 +218,59 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
     ({ position: actionPosition }) => actionPosition.startLineNumber === position.lineNumber,
   );
 
-  if (!action) {
+  if (!action || resultLoading.value) return;
+
+  const connection = activeConnection.value;
+  if (!connection) {
+    showDisplayEditor('');
+    resultError.value = lang.t('editor.establishedRequired');
     return;
   }
 
-  try {
-    showDisplayEditor('');
-    if (!activeConnection.value) {
-      message.error(lang.t('editor.establishedRequired'), {
-        closable: true,
-        keepAliveOnHover: true,
-      });
-      return;
-    }
+  const panelId = activePanel.value.id;
+  resultError.value = undefined;
+  resultLoading.value = true;
+  showDisplayEditor('');
+  loadingBar.start();
 
-    resultLoading.value = true;
-    loadingBar.start();
-    const data = await searchQDSL(activeConnection.value, {
+  try {
+    const qdsl = transformQDSL(action);
+    const data = await searchQDSL(connection, {
       ...action,
       queryParams: action.queryParams ?? undefined,
-      qdsl: transformQDSL(action),
+      qdsl,
       index: action.index,
     });
 
     historyStore.addEntry({
-      databaseType: activeConnection.value.type,
+      databaseType: connection.type,
       method: action.method,
       path: action.path,
       index: action.index,
-      qdsl: transformQDSL(action),
-      connectionName: activeConnection.value.name,
-      connectionId: activeConnection.value.id!,
+      qdsl,
+      connectionName: connection.name,
+      connectionId: connection.id!,
     });
 
-    const format = new URLSearchParams(action.queryParams ?? '').get('format') ?? undefined;
-    lastExecutedPosition.value = position;
-    lastExecutedIndex.value =
-      action.index || (activeConnection.value as SearchConnection)?.activeIndex?.index;
-    tabStore.saveQueryResult({
-      value: data,
-      format,
-      index: lastExecutedIndex.value,
-      position: lastExecutedPosition.value,
-    });
-    showDisplayEditor(data, format);
+    if (activePanel.value.id === panelId && activeConnection.value?.id === connection.id) {
+      const format = new URLSearchParams(action.queryParams ?? '').get('format') ?? undefined;
+      lastExecutedPosition.value = position;
+      lastExecutedIndex.value = action.index || (connection as SearchConnection).activeIndex?.index;
+      tabStore.saveQueryResult({
+        value: data,
+        format,
+        index: lastExecutedIndex.value,
+        position,
+      });
+      showDisplayEditor(data, format);
+    }
     loadingBar.finish();
   } catch (err) {
     loadingBar.error();
-    const { status, details } = err as CustomError;
-    message.error(`status: ${status}, details: ${details}`, {
-      closable: true,
-      keepAliveOnHover: true,
-    });
+    if (activePanel.value.id === panelId && activeConnection.value?.id === connection.id) {
+      const details = err instanceof Error ? err.message : String(err ?? '');
+      resultError.value = details || lang.t('dialogOps.actionFailed');
+    }
   } finally {
     resultLoading.value = false;
   }
@@ -401,6 +396,7 @@ const setupQueryEditor = () => {
   if (!queryEditor) {
     return;
   }
+  actionMarks = queryEditor.createDecorationsCollection();
   queryEditor.getModel()?.updateOptions({
     tabSize: editorOptions.tabSize,
     insertSpaces: editorOptions.insertSpaces,
@@ -656,7 +652,7 @@ const queryEditorSize = ref(1);
 
 const showDisplayEditor = (content: unknown, format?: string) => {
   queryEditorSize.value = queryEditorSize.value === 1 ? 0.5 : queryEditorSize.value;
-  displayRef.value.display(content, format);
+  displayRef.value?.display(content, format);
 };
 
 const saveFileListener = ref<Function>();
@@ -788,10 +784,14 @@ onMounted(async () => {
 
 watch(
   () => [activePanel.value.id, activePanel.value.editorType],
-  () => restoreSavedResult(),
+  () => {
+    resultError.value = undefined;
+    restoreSavedResult();
+  },
 );
 
 onUnmounted(async () => {
+  actionMarks = undefined;
   await cleanupFileListener();
   cleanupKeyboardShortcuts?.();
   // Remove document click listener

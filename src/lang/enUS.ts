@@ -1221,6 +1221,14 @@ export const enUS = {
     display: 'Display',
   },
   dialogOps: {
+    moreActions: 'More actions',
+    refresh: 'Refresh',
+    deleting: 'Deleting…',
+    actionFailed: 'The operation failed. Try again.',
+    resizeEditorPane: 'Resize editor pane',
+    resizeAssistantPane: 'Resize assistant pane',
+    decreasePaneSize: 'Decrease pane size',
+    increasePaneSize: 'Increase pane size',
     warning: 'Warning',
     removeNotice: 'Remove the connection permanently?',
     create: 'Create',
@@ -1266,6 +1274,10 @@ export const enUS = {
     showContextMenu: 'Show Context Menu',
     sampleQueries: 'Sample Queries',
     result: {
+      tableView: 'Table view',
+      treeView: 'Tree view',
+      jsonView: 'JSON view',
+      pageSize: 'Results per page',
       loadingResults: 'Loading results…',
       loadingPage: 'Loading page…',
       loadPageFailed: 'Unable to load the page. {reason}',
@@ -1274,6 +1286,8 @@ export const enUS = {
       nextPage: 'Next page',
     },
     es: {
+      queryFailed: 'Query failed',
+      deleteDocumentTarget: 'Permanently delete document “{id}” from index “{index}”?',
       query: 'Query',
       browse: 'Browse',
       selectIndexFirst: 'Select an index first',
@@ -1480,6 +1494,8 @@ export const enUS = {
     },
   },
   file: {
+    deleteFileConfirm: 'Permanently delete the file “{name}”?',
+    deleteFolderConfirm: 'Permanently delete the folder “{name}” and all its contents?',
     newFile: 'New File',
     newFileFailed: 'Failed to create new file',
     newFolder: 'New Folder',

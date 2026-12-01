@@ -381,8 +381,8 @@
       <DeleteSessionDialog
         :open="Boolean(pendingDeleteSession)"
         :session-title="pendingDeleteTitle"
+        :delete-session="deleteSelectedSession"
         @update:open="open => !open && (pendingDeleteSessionId = null)"
-        @confirm="confirmDeleteSession"
       />
     </div>
   </PaidGate>
@@ -642,14 +642,9 @@ const requestDeleteSession = (sessionId: string) => {
   pendingDeleteSessionId.value = sessionId;
 };
 
-const confirmDeleteSession = async () => {
-  const sessionId = pendingDeleteSessionId.value;
-  if (!sessionId) return;
-  pendingDeleteSessionId.value = null;
-  try {
-    await dataStudioStore.removeSession(sessionId);
-  } catch (err) {
-    message.error(String(err));
+const deleteSelectedSession = async () => {
+  if (pendingDeleteSessionId.value) {
+    await dataStudioStore.removeSession(pendingDeleteSessionId.value);
   }
 };
 

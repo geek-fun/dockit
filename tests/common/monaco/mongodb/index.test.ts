@@ -87,6 +87,29 @@ describe('MongoDB Language Registration', () => {
       expect(mongodb.languageConfiguration.surroundingPairs).toBeDefined();
       expect(mongodb.languageConfiguration.surroundingPairs.length).toBeGreaterThan(0);
     });
+
+    it('should have wordPattern matching $ operators', () => {
+      const pattern = mongodb.languageConfiguration.wordPattern;
+      expect(pattern).toBeInstanceOf(RegExp);
+      expect('$match'.match(pattern)?.[0]).toBe('$match');
+      expect('$'.match(pattern)?.[0]).toBe('$');
+      expect('collection'.match(pattern)?.[0]).toBe('collection');
+    });
+
+    it('should keep numbers and non-ASCII identifiers as whole words', () => {
+      const pattern = mongodb.languageConfiguration.wordPattern;
+      expect('100'.match(pattern)?.[0]).toBe('100');
+      expect('0x1F'.match(pattern)?.[0]).toBe('0x1F');
+      expect('9223372036854775807'.match(pattern)?.[0]).toBe('9223372036854775807');
+      expect('café'.match(pattern)?.[0]).toBe('café');
+      expect('用户'.match(pattern)?.[0]).toBe('用户');
+      expect('limit(100) { $gte: 18 }'.match(new RegExp(pattern.source, 'g'))).toEqual([
+        'limit',
+        '100',
+        '$gte',
+        '18',
+      ]);
+    });
   });
 
   describe('registerMongodbLanguage', () => {
