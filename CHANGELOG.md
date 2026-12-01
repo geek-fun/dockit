@@ -7,10 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.5] - 2026-12-01
+
 ### Added
 
-- **LLMTR provider preset** — LLMTR (OpenAI compatible, base URL `https://llmtr.com/v1`) is available as an opt-in AI provider in settings
-- **Morse provider preset** — Morse (OpenAI compatible, base URL `https://inference.trymorse.ai/v1`) is available as an opt-in AI provider in settings
+- **Context-aware MongoDB completion and database switching** — suggestions follow cursor context across collections, methods, and `$` operators; toolbar database switches now persist and refresh collections immediately (#566)
+- **Redesigned Data Studio conversation sidebar** — collapsible sidebar with Pinned, Recent, and Archived sections, auto and inline-editable titles, relative timestamps, read-only archive mode, and auto-delete retention in Settings → AI (#564)
+- **Accessible pane resizing and delete confirmations** — split panes support keyboard and button resizing alongside dragging; file, folder, document, and index deletions name the target and block duplicate submissions (#566)
+- **More AI options** — Onomeo, LLMTR, and Morse are available as opt-in AI providers in settings (#560) (#561) (#565)
+
+### Changed
+
+- **UberLLM renamed to MartLLM** — the provider preset and links now use MartLLM while existing configurations continue to work (#557)
+- **Clearer AI tool confirmation cards** — tool arguments now display with syntax highlighting, copy and expand controls, plain-language risk descriptions, and warnings for high-impact operations (#559)
+
+### Fixed
+
+- **List filters and sorting persist while navigating** — saved-connection filters and sort order, History search, and Manage list filters no longer reset when switching tabs or views (#563)
+- **Search bar icons align consistently** across connections, History, Manage, Data Studio, and the model picker (#563)
+- **Long editor tab titles truncate cleanly** with an ellipsis and full-name tooltip instead of overlapping the close button (#563)
+- **Missing translations resolved** — toast messages, copy errors, and SSH profile dialog buttons now display localized text instead of raw key names across all languages (#563)
+- **Thinking blocks render with normal line spacing** — Data Studio reasoning output no longer inserts extra blank lines between paragraphs (#559)
+- **Consistent AI and MCP connection discovery** — listing connections and MCP tools returns non-sensitive saved connection metadata without per-connection filtering, while database operations still enforce full permissions (#564)
+
+### Security
+
+- **Upgrade cross-spawn to 7.1.2** to address a critical security advisory (#566)
+
+### Documentation
+
+- **Updated READMEs** with MCP setup instructions, improved installation links, and removal of the outdated Community vs Ultimate comparison
 
 ## [2.0.4] - 2026-11-24
 
