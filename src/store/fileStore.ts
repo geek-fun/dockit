@@ -129,9 +129,9 @@ export const useFileStore = defineStore('fileStore', {
       await this.fetchFileList(this.activePath?.path);
     },
 
-    async deleteFileOrFolder(path: string) {
-      await sourceFileApi.deleteFileOrFolder(path);
-      await this.fetchFileList(this.activePath?.path);
+    async deleteFileOrFolder(file: PathInfo) {
+      await sourceFileApi.deleteFileOrFolder(file.path, file.type);
+      this.fileList = this.fileList.filter(({ path }) => path !== file.path);
     },
 
     async renameFileOrFolder(oldPath: string, newPath: string) {

@@ -917,7 +917,7 @@ details[open] .activity-chevron {
   height: 5px;
   border-radius: 50%;
   background: hsl(var(--muted-foreground));
-  animation: typing-bounce 1.4s infinite ease-in-out both;
+  animation: typing-pulse 1.4s infinite ease-in-out both;
 }
 
 .dot:nth-child(1) {
@@ -928,14 +928,20 @@ details[open] .activity-chevron {
   animation-delay: -0.16s;
 }
 
-@keyframes typing-bounce {
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+}
+
+@keyframes typing-pulse {
   0%,
   80%,
   100% {
-    transform: scale(0);
+    opacity: 0.35;
   }
   40% {
-    transform: scale(1);
+    opacity: 1;
   }
 }
 
@@ -1059,7 +1065,7 @@ details[open] .activity-chevron {
 .markdown-body :deep(blockquote) {
   margin: 8px 0;
   padding: 4px 14px;
-  border-left: 3px solid hsl(var(--border));
+  border-inline-start: 1px solid hsl(var(--border));
   color: hsl(var(--muted-foreground) / 0.85);
 }
 

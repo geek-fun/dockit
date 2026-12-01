@@ -1,6 +1,17 @@
 <template>
-  <div class="chatbox-resizable" :style="{ width: `${currentWidth}px` }">
-    <div class="resize-handle" @mousedown="startResize" />
+  <div id="assistant-pane" class="chatbox-resizable" :style="{ width: `${currentWidth}px` }">
+    <SplitPaneHandle
+      v-model:value="currentWidth"
+      class="assistant-resize-handle"
+      axis="x"
+      :label="$t('dialogOps.resizeAssistantPane')"
+      controls="assistant-pane"
+      :min="MIN_WIDTH"
+      :max="MAX_WIDTH"
+      :step="24"
+      unit="px"
+      reverse
+    />
 
     <PaidGate feature="ai" compact class="h-full w-full">
       <!-- Session history slide-over -->
@@ -94,15 +105,16 @@
       <DeleteSessionDialog
         :open="Boolean(pendingDeleteSession)"
         :session-title="pendingDeleteTitle"
+        :delete-session="deleteSelectedSession"
         @update:open="open => !open && (pendingDeleteSessionId = null)"
-        @confirm="confirmDeleteSession"
       />
     </PaidGate>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue';
+import { computed, ref, onMounted } from 'vue';
+import { SplitPaneHandle } from '@/components/ui/split-pane';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { collapseTransitionHooks, resolveSessionDisplayTitle } from '@/common';
@@ -152,7 +164,6 @@ const handleConfirmation = (
 };
 
 const currentWidth = ref(DEFAULT_WIDTH);
-const isResizing = ref(false);
 const historyPanelOpen = ref(false);
 const pendingDeleteSessionId = ref<string | null>(null);
 
@@ -176,25 +187,6 @@ const pendingDeleteTitle = computed(() =>
     : '',
 );
 
-const startResize = (e: MouseEvent) => {
-  isResizing.value = true;
-  document.addEventListener('mousemove', onResize);
-  document.addEventListener('mouseup', stopResize);
-  e.preventDefault();
-};
-
-const onResize = (e: MouseEvent) => {
-  if (!isResizing.value) return;
-  const newWidth = window.innerWidth - e.clientX - 40;
-  currentWidth.value = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, newWidth));
-};
-
-const stopResize = () => {
-  isResizing.value = false;
-  document.removeEventListener('mousemove', onResize);
-  document.removeEventListener('mouseup', stopResize);
-};
-
 const syncAllProviderModels = () => {
   llmSettings.value.providers
     .filter(provider => provider.enabled)
@@ -214,14 +206,9 @@ const requestDeleteSession = (sessionId: string) => {
   pendingDeleteSessionId.value = sessionId;
 };
 
-const confirmDeleteSession = async () => {
-  const sessionId = pendingDeleteSessionId.value;
-  if (!sessionId) return;
-  pendingDeleteSessionId.value = null;
-  try {
-    await dataStudioStore.removeSession(sessionId);
-  } catch (err) {
-    message.error(String(err));
+const deleteSelectedSession = async () => {
+  if (pendingDeleteSessionId.value) {
+    await dataStudioStore.removeSession(pendingDeleteSessionId.value);
   }
 };
 
@@ -249,11 +236,6 @@ onMounted(async () => {
   await dataStudioStore.loadSessions();
   await initContextSettings();
 });
-
-onUnmounted(() => {
-  document.removeEventListener('mousemove', onResize);
-  document.removeEventListener('mouseup', stopResize);
-});
 </script>
 
 <style scoped>
@@ -265,20 +247,11 @@ onUnmounted(() => {
   position: relative;
 }
 
-.resize-handle {
+.chatbox-resizable > .assistant-resize-handle {
   position: absolute;
+  inset-block: 0;
   left: 0;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  cursor: col-resize;
-  z-index: 10;
-  background: transparent;
-  transition: background 0.15s;
-}
-
-.resize-handle:hover {
-  background: hsl(var(--primary) / 0.3);
+  z-index: 30;
 }
 
 .chatbox-history-overlay {

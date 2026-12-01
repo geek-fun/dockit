@@ -35,6 +35,7 @@
                   size="icon"
                   class="h-7 w-7 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 dark:hover:bg-amber-500/20"
                   :disabled="loading"
+                  :aria-label="$t('editor.copyJson')"
                   @click="handleCopy('json')"
                 >
                   <span class="i-carbon-copy h-3.5 w-3.5" />
@@ -52,6 +53,7 @@
                   size="icon"
                   class="h-7 w-7 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 dark:hover:bg-sky-500/20"
                   :disabled="loading"
+                  :aria-label="$t('editor.copyCsv')"
                   @click="handleCopy('csv')"
                 >
                   <span class="i-carbon-csv h-3.5 w-3.5" />
@@ -69,6 +71,7 @@
                   size="icon"
                   class="h-7 w-7 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 dark:hover:bg-emerald-500/20"
                   :disabled="loading"
+                  :aria-label="$t('editor.exportJson')"
                   @click="handleExport('json')"
                 >
                   <span class="i-carbon-download h-3.5 w-3.5" />
@@ -86,6 +89,7 @@
                   size="icon"
                   class="h-7 w-7 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 dark:hover:bg-violet-500/20"
                   :disabled="loading"
+                  :aria-label="$t('editor.exportCsv')"
                   @click="handleExport('csv')"
                 >
                   <span class="i-carbon-document-download h-3.5 w-3.5" />
@@ -107,13 +111,14 @@
                   size="icon"
                   class="h-7 w-7"
                   :disabled="loading"
+                  :aria-label="$t('dialogOps.refresh')"
                   @click="$emit('refresh')"
                 >
                   <span v-if="loading" class="i-carbon-renew h-3.5 w-3.5 animate-spin" />
                   <span v-else class="i-carbon-renew h-3.5 w-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Refresh</TooltipContent>
+              <TooltipContent>{{ $t('dialogOps.refresh') }}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
 
@@ -126,13 +131,15 @@
                   size="icon"
                   variant="ghost"
                   class="h-7 w-7"
-                  :class="{ 'text-primary': internalView === 'table' }"
+                  :class="{ 'bg-accent text-accent-foreground': internalView === 'table' }"
+                  :aria-label="$t('editor.result.tableView')"
+                  :aria-pressed="internalView === 'table'"
                   @click="switchView('table')"
                 >
                   <span class="i-carbon-table h-3.5 w-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Table</TooltipContent>
+              <TooltipContent>{{ $t('editor.result.tableView') }}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
 
@@ -143,13 +150,15 @@
                   size="icon"
                   variant="ghost"
                   class="h-7 w-7"
-                  :class="{ 'text-primary': internalView === 'tree' }"
+                  :class="{ 'bg-accent text-accent-foreground': internalView === 'tree' }"
+                  :aria-label="$t('editor.result.treeView')"
+                  :aria-pressed="internalView === 'tree'"
                   @click="switchView('tree')"
                 >
                   <span class="i-carbon-tree-view h-3.5 w-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Tree</TooltipContent>
+              <TooltipContent>{{ $t('editor.result.treeView') }}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
 
@@ -160,13 +169,15 @@
                   size="icon"
                   variant="ghost"
                   class="h-7 w-7"
-                  :class="{ 'text-primary': internalView === 'json' }"
+                  :class="{ 'bg-accent text-accent-foreground': internalView === 'json' }"
+                  :aria-label="$t('editor.result.jsonView')"
+                  :aria-pressed="internalView === 'json'"
                   @click="switchView('json')"
                 >
                   <span class="i-carbon-code h-3.5 w-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>JSON</TooltipContent>
+              <TooltipContent>{{ $t('editor.result.jsonView') }}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
 
@@ -177,11 +188,17 @@
           <TooltipProvider v-if="closable">
             <Tooltip>
               <TooltipTrigger as-child>
-                <Button variant="ghost" size="icon" class="h-7 w-7" @click="$emit('close')">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="h-7 w-7"
+                  :aria-label="$t('dialogOps.close')"
+                  @click="$emit('close')"
+                >
                   <span class="i-carbon-close h-3.5 w-3.5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Close</TooltipContent>
+              <TooltipContent>{{ $t('dialogOps.close') }}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
         </div>
@@ -319,7 +336,9 @@
             :disabled="paginationDisabled"
             @update:model-value="handlePageSizeChange"
           >
-            <SelectTrigger class="h-7 w-[70px] text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger class="h-7 w-[70px] text-xs" :aria-label="$t('editor.result.pageSize')">
+              <SelectValue />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem v-for="size in pageSizeOptions" :key="size" :value="String(size)">
                 {{ size }}
@@ -366,6 +385,7 @@
                 class="h-7 min-w-[28px] text-xs px-1"
                 :class="{ 'border-primary text-primary': n === page }"
                 :disabled="paginationDisabled"
+                :aria-current="n === page ? 'page' : undefined"
                 @click="handleGoToPage(n)"
               >
                 {{ n }}
@@ -720,21 +740,28 @@ watch(
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   flex-shrink: 0;
   padding: 0.125rem 0.25rem 0.5rem;
   gap: 0.5rem;
 }
-.result-header-left {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
+.result-header-left,
 .result-header-right {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.result-header-left {
+  gap: 0.25rem;
+}
+.result-header-right {
+  justify-content: flex-end;
   gap: 0.125rem;
   margin-left: auto;
+}
+.result-header :deep(button) {
+  flex-shrink: 0;
 }
 .header-divider {
   width: 1px;
@@ -858,6 +885,7 @@ watch(
 }
 .result-pagination {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   padding: 0.25rem 0;
@@ -875,7 +903,10 @@ watch(
 }
 .pagination-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  max-width: 100%;
   gap: 0.5rem;
 }
 .pagination-divider {

@@ -1,16 +1,24 @@
 <template>
   <div class="tree-node" :style="{ paddingLeft: `${depth * 16}px` }">
-    <div class="tree-node-row" :class="{ 'tree-node-row--expanded': expanded }" @click="toggle">
-      <span v-if="isExpandable" class="tree-toggle">
+    <component
+      :is="isExpandable ? 'button' : 'div'"
+      class="tree-node-row"
+      :class="{ 'tree-node-row--expanded': expanded }"
+      :type="isExpandable ? 'button' : undefined"
+      :aria-expanded="isExpandable ? expanded : undefined"
+      :aria-controls="isExpandable ? childrenId : undefined"
+      @click="toggle"
+    >
+      <span v-if="isExpandable" class="tree-toggle" aria-hidden="true">
         <span class="i-carbon-chevron-right h-3 w-3" :class="{ rotated: expanded }" />
       </span>
-      <span v-else class="tree-toggle tree-toggle--spacer" />
+      <span v-else class="tree-toggle tree-toggle--spacer" aria-hidden="true" />
       <span class="tree-key">{{ label }}:</span>
       <span v-if="!expanded" class="tree-preview">{{ preview }}</span>
-    </div>
-    <div v-if="expanded && children.length > 0" class="tree-children">
+    </component>
+    <div v-if="isExpandable" v-show="expanded" :id="childrenId" class="tree-children">
       <TreeNode
-        v-for="(child, index) in children"
+        v-for="(child, index) in expanded ? children : []"
         :key="index"
         :value="child.value"
         :label="child.label"
@@ -24,7 +32,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 const props = defineProps<{
   value: unknown;
@@ -33,6 +41,7 @@ const props = defineProps<{
 }>();
 
 const expanded = ref(false);
+const childrenId = useId();
 
 const isExpandable = computed(() => {
   if (props.value === null || props.value === undefined) return false;
@@ -83,6 +92,21 @@ const toggle = () => {
   padding: 0.125rem 0;
   cursor: default;
   border-radius: 0.125rem;
+}
+
+button.tree-node-row {
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.tree-node-row:focus-visible {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -2px;
+}
+
+button.tree-node-row:active {
+  background: hsl(var(--accent));
 }
 
 .tree-node-row:hover {

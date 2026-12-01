@@ -7,12 +7,12 @@
         <div class="steps-column">
           <!-- Segmented Control Switch (fixed) -->
           <div class="mode-switch-wrapper">
-            <div class="segmented-control">
+            <div class="segmented-control" role="radiogroup" :aria-label="$t('aside.importExport')">
               <label :class="['segment-label', { active: activeMode === 'import' }]">
                 <span class="segment-text">{{ $t('importExport.import') }}</span>
                 <input
                   v-model="activeMode"
-                  class="segment-input"
+                  class="sr-only"
                   name="mode"
                   type="radio"
                   value="import"
@@ -22,7 +22,7 @@
                 <span class="segment-text">{{ $t('importExport.export') }}</span>
                 <input
                   v-model="activeMode"
-                  class="segment-input"
+                  class="sr-only"
                   name="mode"
                   type="radio"
                   value="export"
@@ -193,7 +193,8 @@ watch(
   text-overflow: ellipsis;
 }
 
-.segment-input {
-  display: none;
+.segment-label:focus-within:has(:focus-visible) {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -2px;
 }
 </style>

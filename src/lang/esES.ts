@@ -1243,6 +1243,14 @@ export const esES = {
     display: 'Mostrar',
   },
   dialogOps: {
+    moreActions: 'Más acciones',
+    refresh: 'Actualizar',
+    deleting: 'Eliminando…',
+    actionFailed: 'La operación ha fallado. Vuelve a intentarlo.',
+    resizeEditorPane: 'Cambiar el tamaño del panel del editor',
+    resizeAssistantPane: 'Cambiar el tamaño del panel del asistente',
+    decreasePaneSize: 'Reducir el panel',
+    increasePaneSize: 'Ampliar el panel',
     warning: 'Advertencia',
     removeNotice: '¿Quitar la conexión permanentemente?',
     create: 'Crear',
@@ -1288,6 +1296,10 @@ export const esES = {
     showContextMenu: 'Mostrar menú contextual',
     sampleQueries: 'Consultas de ejemplo',
     result: {
+      tableView: 'Vista de tabla',
+      treeView: 'Vista de árbol',
+      jsonView: 'Vista JSON',
+      pageSize: 'Resultados por página',
       loadingResults: 'Cargando resultados…',
       loadingPage: 'Cargando página…',
       loadPageFailed: 'No se pudo cargar la página. {reason}',
@@ -1296,6 +1308,8 @@ export const esES = {
       nextPage: 'Página siguiente',
     },
     es: {
+      queryFailed: 'Error en la consulta',
+      deleteDocumentTarget: '¿Eliminar permanentemente el documento «{id}» del índice «{index}»?',
       query: 'Consulta',
       browse: 'Explorar',
       selectIndexFirst: 'Selecciona un índice primero',
@@ -1504,6 +1518,8 @@ export const esES = {
     },
   },
   file: {
+    deleteFileConfirm: '¿Eliminar permanentemente el archivo «{name}»?',
+    deleteFolderConfirm: '¿Eliminar permanentemente la carpeta «{name}» y todo su contenido?',
     newFile: 'Nuevo archivo',
     newFileFailed: 'Error al crear el archivo',
     newFolder: 'Nueva carpeta',

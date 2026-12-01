@@ -1219,6 +1219,14 @@ export const koKR = {
     display: '표시',
   },
   dialogOps: {
+    moreActions: '추가 작업',
+    refresh: '새로 고침',
+    deleting: '삭제 중…',
+    actionFailed: '작업에 실패했습니다. 다시 시도하세요.',
+    resizeEditorPane: '편집기 창 크기 조정',
+    resizeAssistantPane: '어시스턴트 창 크기 조정',
+    decreasePaneSize: '창 크기 줄이기',
+    increasePaneSize: '창 크기 늘리기',
     warning: '경고',
     removeNotice: '연결을 영구적으로 제거하시겠습니까?',
     create: '생성',
@@ -1264,6 +1272,10 @@ export const koKR = {
     showContextMenu: '컨텍스트 메뉴 표시',
     sampleQueries: '샘플 쿼리',
     result: {
+      tableView: '표 보기',
+      treeView: '트리 보기',
+      jsonView: 'JSON 보기',
+      pageSize: '페이지당 결과 수',
       loadingResults: '결과를 불러오는 중…',
       loadingPage: '페이지를 불러오는 중…',
       loadPageFailed: '페이지를 불러올 수 없습니다. {reason}',
@@ -1272,6 +1284,8 @@ export const koKR = {
       nextPage: '다음 페이지',
     },
     es: {
+      queryFailed: '쿼리 실패',
+      deleteDocumentTarget: '인덱스 “{index}”에서 문서 “{id}”를 영구적으로 삭제할까요?',
       query: '쿼리',
       browse: '탐색',
       selectIndexFirst: '먼저 인덱스를 선택하세요',
@@ -1477,6 +1491,8 @@ export const koKR = {
     },
   },
   file: {
+    deleteFileConfirm: '파일 “{name}”을 영구적으로 삭제할까요?',
+    deleteFolderConfirm: '폴더 “{name}” 및 모든 내용을 영구적으로 삭제할까요?',
     newFile: '새 파일',
     newFileFailed: '새 파일을 생성하지 못했습니다',
     newFolder: '새 폴더',

@@ -134,7 +134,7 @@ const progressBarClass = computed(() => {
 
 const progressBarStyle = computed(() => {
   if (progressBarClass.value === 'indeterminate') return {};
-  return { width: `${downloadPercent.value ?? 0}%` };
+  return { transform: `scaleX(${(downloadPercent.value ?? 0) / 100})` };
 });
 
 onMounted(() => {
@@ -331,12 +331,23 @@ onMounted(() => {
   height: 100%;
   border-radius: 999px;
   background: #27ae60;
-  transition: width 0.3s ease;
+  transform-origin: left;
+  transition: transform 0.3s ease;
 }
 
 .version-progress-fill.indeterminate {
   width: 40%;
   animation: progress-slide 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .version-progress-fill {
+    transition: none;
+  }
+
+  .version-progress-fill.indeterminate {
+    animation: none;
+  }
 }
 
 @keyframes progress-slide {

@@ -1,5 +1,10 @@
 <template>
-  <div class="file-list-container" @contextmenu.prevent="showContextMenu($event, undefined)">
+  <div
+    ref="fileListRef"
+    class="file-list-container"
+    tabindex="-1"
+    @contextmenu.prevent="showContextMenu($event, undefined)"
+  >
     <ScrollArea class="h-full">
       <div class="grid-container">
         <div
@@ -62,11 +67,12 @@ import ContextMenu from './context-menu.vue';
 import NewFileDialog from './new-file-dialog.vue';
 import { PathInfo, PathTypeEnum } from '../../../datasources';
 import prettyBytes from 'pretty-bytes';
-import { useMessageService } from '@/composables';
+import { useDialogService, useMessageService } from '@/composables';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 const router = useRouter();
 const message = useMessageService();
+const dialog = useDialogService();
 const lang = useLang();
 const fileStore = useFileStore();
 const { deleteFileOrFolder, changeDirectory } = fileStore;
@@ -115,6 +121,7 @@ const handleClick = async (type: ClickType, file: PathInfo) => {
   }
 };
 
+const fileListRef = ref<HTMLElement>();
 const selectedFile = ref<PathInfo>();
 const newFileDialogRef = ref();
 const contextMenuVisible = ref(false);
@@ -173,7 +180,25 @@ const handleContextMenu = async (action: ContextMenuAction) => {
       }
     }
   } else if (action === ContextMenuAction.CONTEXT_MENU_ACTION_DELETE) {
-    deleteFileOrFolder(selectedFile.value?.path ?? '');
+    const file = selectedFile.value;
+    if (!file) return;
+    await nextTick();
+    dialog.warning({
+      title: lang.t('dialogOps.delete'),
+      content: lang.t(
+        file.type === PathTypeEnum.FOLDER ? 'file.deleteFolderConfirm' : 'file.deleteFileConfirm',
+        { name: file.name },
+      ),
+      positiveText: lang.t('dialogOps.delete'),
+      positivePendingText: lang.t('dialogOps.deleting'),
+      focusFallback: () =>
+        fileListRef.value?.querySelector<HTMLElement>('.file-item') ?? fileListRef.value ?? null,
+      negativeText: lang.t('dialogOps.cancel'),
+      onPositiveClick: async () => {
+        await deleteFileOrFolder(file);
+        message.success(lang.t('dialogOps.deleteSuccess'));
+      },
+    });
   } else {
     newFileDialogRef.value.showModal(action, selectedFile.value);
   }
