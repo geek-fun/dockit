@@ -326,7 +326,6 @@ const stateLabel = computed(() => {
 <style scoped>
 .confirmation-card {
   border: 1px solid hsl(var(--border));
-  border-left-width: 3px;
   border-radius: 8px;
   margin: 8px 0;
   background: hsl(var(--card));
@@ -335,17 +334,15 @@ const stateLabel = computed(() => {
 }
 
 .confirmation-card.risk-safe {
-  border-left-color: hsl(var(--muted-foreground) / 0.5);
+  border-color: hsl(var(--muted-foreground) / 0.5);
 }
 
 .confirmation-card.risk-elevated {
   border-color: hsl(var(--warning) / 0.45);
-  border-left-color: hsl(var(--warning));
 }
 
 .confirmation-card.risk-destructive {
   border-color: hsl(var(--destructive) / 0.4);
-  border-left-color: hsl(var(--destructive));
 }
 
 .confirmation-header {

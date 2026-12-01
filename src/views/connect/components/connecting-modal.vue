@@ -5,9 +5,9 @@
       @interact-outside="(e: Event) => e.preventDefault()"
       @escape-key-down="(e: Event) => e.preventDefault()"
     >
-      <DialogHeader class="modal-header">
-        <DialogTitle>&nbsp;</DialogTitle>
-      </DialogHeader>
+      <DialogTitle class="sr-only">
+        {{ $t('connection.connecting', { name: connectionName }) }}
+      </DialogTitle>
       <div class="modal-content">
         <Alert v-if="isError" variant="destructive" class="alert-container">
           <AlertTitle>{{ $t('connection.connectionError') }}</AlertTitle>
@@ -27,7 +27,7 @@
         <div v-if="isIdle" class="loading-container">
           <Spinner size="lg" />
         </div>
-        <div class="connecting-text">
+        <div class="connecting-text" role="status">
           {{ $t('connection.connecting', { name: connectionName }) }}
         </div>
         <div v-if="isIdle" class="connecting-subtext">
@@ -55,7 +55,7 @@ import { open } from '@tauri-apps/plugin-shell';
 import { useDialogResult } from '@/composables';
 import { X } from '@lucide/vue';
 import { UPGRADE_URL } from '../../../common';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
@@ -92,6 +92,10 @@ const hide = () => {
   retryCallback.value = null;
 };
 
+const setWarning = (value: string) => {
+  warning.value = value;
+};
+
 const showError = (error: string, hint?: string | null) => {
   errorHint.value = hint ?? null;
   fail(error);
@@ -104,7 +108,7 @@ const handleDialogOpenChange = (open: boolean) => {
 };
 
 const handleCancel = () => {
-  if (cancelCallback.value && isIdle) {
+  if (cancelCallback.value && isIdle.value) {
     cancelCallback.value();
   }
   resetResult();
@@ -122,6 +126,7 @@ defineExpose({
   show,
   hide,
   showError,
+  setWarning,
 });
 </script>
 
@@ -131,15 +136,11 @@ defineExpose({
   background-color: hsl(var(--background));
 }
 
-.modal-header {
-  padding: calc(var(--spacing) * 6) calc(var(--spacing) * 6) 0;
-}
-
 .modal-content {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px calc(var(--spacing) * 6) 16px;
+  padding: 40px calc(var(--spacing) * 6) 16px;
 }
 
 .alert-container {

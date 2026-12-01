@@ -1235,6 +1235,14 @@ export const ptBR = {
     display: 'Exibir',
   },
   dialogOps: {
+    moreActions: 'Mais ações',
+    refresh: 'Atualizar',
+    deleting: 'Excluindo…',
+    actionFailed: 'A operação falhou. Tente novamente.',
+    resizeEditorPane: 'Redimensionar o painel do editor',
+    resizeAssistantPane: 'Redimensionar o painel do assistente',
+    decreasePaneSize: 'Diminuir o painel',
+    increasePaneSize: 'Aumentar o painel',
     warning: 'Aviso',
     removeNotice: 'Remover a conexão permanentemente?',
     create: 'Criar',
@@ -1280,6 +1288,10 @@ export const ptBR = {
     showContextMenu: 'Mostrar Menu de Contexto',
     sampleQueries: 'Consultas de Exemplo',
     result: {
+      tableView: 'Visualização em tabela',
+      treeView: 'Visualização em árvore',
+      jsonView: 'Visualização em JSON',
+      pageSize: 'Resultados por página',
       loadingResults: 'Carregando resultados…',
       loadingPage: 'Carregando página…',
       loadPageFailed: 'Não foi possível carregar a página. {reason}',
@@ -1288,6 +1300,8 @@ export const ptBR = {
       nextPage: 'Próxima página',
     },
     es: {
+      queryFailed: 'Falha na consulta',
+      deleteDocumentTarget: 'Excluir permanentemente o documento “{id}” do índice “{index}”?',
       query: 'Consulta',
       browse: 'Navegar',
       selectIndexFirst: 'Selecione um índice primeiro',
@@ -1496,6 +1510,8 @@ export const ptBR = {
     },
   },
   file: {
+    deleteFileConfirm: 'Excluir permanentemente o arquivo “{name}”?',
+    deleteFolderConfirm: 'Excluir permanentemente a pasta “{name}” e todo o seu conteúdo?',
     newFile: 'Novo Arquivo',
     newFileFailed: 'Falha ao criar novo arquivo',
     newFolder: 'Nova Pasta',

@@ -1,7 +1,15 @@
 <template>
   <div id="es-result-panel">
     <ResultPanel
-      v-if="shape === 'docs'"
+      v-if="error"
+      :columns="[]"
+      :data="[]"
+      :error="error"
+      :error-title="lang.t('editor.es.queryFailed')"
+    />
+    <FeedbackOverlay v-else-if="loading" :message="lang.t('editor.result.loadingResults')" />
+    <ResultPanel
+      v-else-if="shape === 'docs'"
       :columns="displayColumns"
       :data="docRows"
       :raw-value="resultValue"
@@ -29,6 +37,7 @@
                 size="icon"
                 class="h-7 w-7"
                 :disabled="insertTemplateLoading"
+                :aria-label="lang.t('editor.es.insertDocument')"
                 @click="handleInsertClick"
               >
                 <span
@@ -46,7 +55,13 @@
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger as-child>
-              <Button variant="ghost" size="icon" class="h-7 w-7" @click="emit('toggle-direction')">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7"
+                :aria-label="panelToggleTooltip"
+                @click="emit('toggle-direction')"
+              >
                 <span :class="panelToggleIconClass" />
               </Button>
             </TooltipTrigger>
@@ -58,7 +73,13 @@
         <template v-if="column.key === 'actions' && connection">
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
-              <Button variant="ghost" size="icon" class="h-7 w-7" @click.stop>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7"
+                :aria-label="lang.t('dialogOps.moreActions')"
+                @click.stop
+              >
                 <span class="i-carbon-overflow-menu-horizontal h-3.5 w-3.5" />
               </Button>
             </DropdownMenuTrigger>
@@ -106,6 +127,7 @@
                 variant="ghost"
                 size="icon"
                 class="h-7 w-7 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 dark:hover:bg-amber-500/20"
+                :aria-label="lang.t('editor.copyJson')"
                 @click="handleCopy('json')"
               >
                 <span class="i-carbon-copy h-3.5 w-3.5" />
@@ -121,6 +143,7 @@
                 variant="ghost"
                 size="icon"
                 class="h-7 w-7 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 dark:hover:bg-sky-500/20"
+                :aria-label="lang.t('editor.copyCsv')"
                 @click="handleCopy('csv')"
               >
                 <span class="i-carbon-csv h-3.5 w-3.5" />
@@ -136,6 +159,7 @@
                 variant="ghost"
                 size="icon"
                 class="h-7 w-7 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 dark:hover:bg-emerald-500/20"
+                :aria-label="lang.t('editor.exportJson')"
                 @click="handleExport('json')"
               >
                 <span class="i-carbon-download h-3.5 w-3.5" />
@@ -151,6 +175,7 @@
                 variant="ghost"
                 size="icon"
                 class="h-7 w-7 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 dark:hover:bg-violet-500/20"
+                :aria-label="lang.t('editor.exportCsv')"
                 @click="handleExport('csv')"
               >
                 <span class="i-carbon-document-download h-3.5 w-3.5" />
@@ -168,20 +193,27 @@
                 size="icon"
                 class="h-7 w-7"
                 :disabled="loading"
+                :aria-label="lang.t('dialogOps.refresh')"
                 @click="emit('refresh')"
               >
                 <span v-if="loading" class="i-carbon-renew h-3.5 w-3.5 animate-spin" />
                 <span v-else class="i-carbon-renew h-3.5 w-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Refresh</TooltipContent>
+            <TooltipContent>{{ lang.t('dialogOps.refresh') }}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
         <div class="header-divider" />
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger as-child>
-              <Button variant="ghost" size="icon" class="h-7 w-7" @click="emit('toggle-direction')">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7"
+                :aria-label="panelToggleTooltip"
+                @click="emit('toggle-direction')"
+              >
                 <span :class="panelToggleIconClass" />
               </Button>
             </TooltipTrigger>
@@ -218,7 +250,9 @@
     <ConfirmDeleteDialog
       ref="deleteConfirmRef"
       v-model:show="showDeleteModal"
-      :confirm-text="lang.t('editor.es.deleteDocumentConfirm')"
+      :confirm-text="
+        lang.t('editor.es.deleteDocumentTarget', { id: deletingId, index: targetIndex })
+      "
       :success-text="lang.t('editor.es.deleteDocumentSuccess')"
       @confirm="handleDeleteConfirm"
     />
@@ -249,6 +283,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLang } from '@/lang';
+import { FeedbackOverlay } from '@/components/ui/feedback-overlay';
 import { useMessageService } from '@/composables';
 import type { SearchConnection } from '@/store';
 import {
@@ -268,12 +303,14 @@ const props = withDefaults(
     connection?: SearchConnection;
     index?: string;
     loading?: boolean;
+    error?: string;
     panelDirection?: 'horizontal' | 'vertical';
   }>(),
   {
     connection: undefined,
     index: undefined,
     loading: false,
+    error: undefined,
     panelDirection: 'horizontal',
   },
 );
@@ -570,6 +607,7 @@ const errMessage = (err: unknown): string =>
 
 .es-result-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 0.125rem;

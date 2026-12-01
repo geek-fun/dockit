@@ -1230,6 +1230,14 @@ export const jaJP = {
     display: '表示',
   },
   dialogOps: {
+    moreActions: 'その他の操作',
+    refresh: '更新',
+    deleting: '削除中…',
+    actionFailed: '操作に失敗しました。もう一度お試しください。',
+    resizeEditorPane: 'エディターペインのサイズを変更',
+    resizeAssistantPane: 'アシスタントペインのサイズを変更',
+    decreasePaneSize: 'ペインを縮小',
+    increasePaneSize: 'ペインを拡大',
     warning: '警告',
     removeNotice: 'この接続を完全に削除しますか？',
     create: '作成',
@@ -1275,6 +1283,10 @@ export const jaJP = {
     showContextMenu: 'コンテキストメニューを表示',
     sampleQueries: 'サンプルクエリ',
     result: {
+      tableView: 'テーブル表示',
+      treeView: 'ツリー表示',
+      jsonView: 'JSON 表示',
+      pageSize: 'ページあたりの結果数',
       loadingResults: '結果を読み込み中…',
       loadingPage: 'ページを読み込み中…',
       loadPageFailed: 'ページを読み込めませんでした。{reason}',
@@ -1283,6 +1295,8 @@ export const jaJP = {
       nextPage: '次のページ',
     },
     es: {
+      queryFailed: 'クエリに失敗しました',
+      deleteDocumentTarget: 'インデックス「{index}」からドキュメント「{id}」を完全に削除しますか？',
       query: 'クエリ',
       browse: 'ブラウズ',
       selectIndexFirst: '先にインデックスを選択してください',
@@ -1491,6 +1505,8 @@ export const jaJP = {
     },
   },
   file: {
+    deleteFileConfirm: 'ファイル「{name}」を完全に削除しますか？',
+    deleteFolderConfirm: 'フォルダー「{name}」とその内容をすべて完全に削除しますか？',
     newFile: '新規ファイル',
     newFileFailed: '新規ファイルの作成に失敗しました',
     newFolder: '新規フォルダー',

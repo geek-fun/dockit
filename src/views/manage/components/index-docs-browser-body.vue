@@ -240,7 +240,9 @@
   <ConfirmDeleteDialog
     ref="deleteConfirmRef"
     v-model:show="showDeleteModal"
-    :confirm-text="lang.t('editor.es.deleteDocumentConfirm')"
+    :confirm-text="
+      lang.t('editor.es.deleteDocumentTarget', { id: deletingId, index: props.indexName })
+    "
     :success-text="lang.t('editor.es.deleteDocumentSuccess')"
     @confirm="handleDeleteConfirm"
   />

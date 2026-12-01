@@ -1184,6 +1184,14 @@ export const zhTW = {
     display: '顯示',
   },
   dialogOps: {
+    moreActions: '更多操作',
+    refresh: '重新整理',
+    deleting: '正在刪除…',
+    actionFailed: '操作失敗，請重試。',
+    resizeEditorPane: '調整編輯器窗格大小',
+    resizeAssistantPane: '調整助理窗格大小',
+    decreasePaneSize: '縮小窗格',
+    increasePaneSize: '放大窗格',
     warning: '警告',
     removeNotice: '要永久移除此連線嗎？',
     create: '建立',
@@ -1229,6 +1237,10 @@ export const zhTW = {
     showContextMenu: '顯示右鍵選單',
     sampleQueries: '範例查詢',
     result: {
+      tableView: '表格檢視',
+      treeView: '樹狀檢視',
+      jsonView: 'JSON 檢視',
+      pageSize: '每頁結果數',
       loadingResults: '正在載入結果…',
       loadingPage: '正在載入頁面…',
       loadPageFailed: '無法載入此頁。{reason}',
@@ -1237,6 +1249,8 @@ export const zhTW = {
       nextPage: '下一頁',
     },
     es: {
+      queryFailed: '查詢失敗',
+      deleteDocumentTarget: '確定要從索引「{index}」中永久刪除文件「{id}」嗎？',
       query: '查詢',
       browse: '瀏覽',
       selectIndexFirst: '請先選擇索引',
@@ -1439,6 +1453,8 @@ export const zhTW = {
     },
   },
   file: {
+    deleteFileConfirm: '確定要永久刪除檔案「{name}」嗎？',
+    deleteFolderConfirm: '確定要永久刪除資料夾「{name}」及其中所有內容嗎？',
     newFile: '新增檔案',
     newFileFailed: '無法建立新檔案',
     newFolder: '新增資料夾',
