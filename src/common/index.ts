@@ -31,3 +31,4 @@ export * from './sessionList';
 export * from './collapseTransition';
 export * from './toolCallPresentation';
 export * from './codeHighlight';
+export * from './fileIcon';
