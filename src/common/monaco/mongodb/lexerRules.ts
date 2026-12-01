@@ -2,6 +2,9 @@ import {
   jsKeywords,
   mongoGlobalObjects,
   allCollectionMethods,
+  dbMethods,
+  rsMethods,
+  shMethods,
   aggregationStages,
   aggregationOperators,
   queryOperators,
@@ -18,7 +21,9 @@ export const mongodb = {
 
     keywords: jsKeywords,
     mongoGlobals: mongoGlobalObjects,
-    mongoMethods: allCollectionMethods,
+    mongoMethods: Array.from(
+      new Set([...allCollectionMethods, ...dbMethods, ...rsMethods, ...shMethods]),
+    ),
     aggregationStages: aggregationStages,
     aggregationOperators: Array.from(
       new Set([...aggregationOperators, ...queryOperators, ...updateOperators]),
@@ -198,5 +203,6 @@ export const mongodb = {
       increaseIndentPattern: /({|\(|\[)\s*$/,
       decreaseIndentPattern: /^\s*(}|\)|\])/,
     },
+    wordPattern: /(-?\d*\.\d\w*)|([^`~!@#%^&*()\-=+[\]{}\\|;:'",.<>/?\s]+)/,
   },
 };

@@ -214,7 +214,7 @@ const { activePanel } = storeToRefs(tabStore);
 const { saveContent, saveQueryResult } = tabStore;
 
 const connectionStore = useConnectionStore();
-const { fetchCollections } = connectionStore;
+const { fetchCollections, fetchDatabases } = connectionStore;
 
 const historyStore = useHistoryStore();
 
@@ -809,6 +809,11 @@ const setupQueryEditor = () => {
     automaticLayout: true,
     scrollBeyondLastLine: false,
     wordBasedSuggestions: 'off',
+    quickSuggestions: {
+      other: 'on',
+      comments: 'off',
+      strings: 'on',
+    },
     ...editorOptions,
   });
 
@@ -890,6 +895,10 @@ const setupQueryEditor = () => {
     },
   });
 
+  queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => {
+    queryEditor?.trigger('keyboard', 'editor.action.triggerSuggest', {});
+  });
+
   queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
     executeCurrentStatement();
   });
@@ -900,6 +909,7 @@ const setupQueryEditor = () => {
 };
 
 const queryEditorSize = ref(1);
+let metadataFetchSeq = 0;
 
 const setupFileListener = async () => {
   cleanupFileListener = await listen('saveFile', () => {
@@ -913,29 +923,65 @@ const updateDynamicOptions = () => {
   if (conn && conn.type === DatabaseType.MONGODB && model) {
     setMongoDynamicOptions(model.uri.toString(), {
       collectionNames: conn.collections?.map(c => c.name) ?? [],
+      databaseNames: conn.databases?.map(d => d.name) ?? [],
       activeCollection: activePanel.value.activeTable,
     });
   }
 };
 
+const refreshMongoMetadata = async (
+  conn: MongoDBConnection | undefined,
+  showCollectionError: boolean,
+) => {
+  updateDynamicOptions();
+  if (!conn || conn.type !== DatabaseType.MONGODB) return;
+
+  const seq = ++metadataFetchSeq;
+  const [collectionsResult] = await Promise.allSettled([
+    fetchCollections(conn),
+    conn.databases?.length ? Promise.resolve(conn.databases) : fetchDatabases(conn),
+  ]);
+
+  if (seq !== metadataFetchSeq) return;
+  if (collectionsResult.status === 'rejected' && showCollectionError) {
+    message.error(lang.t('connection.errorFetchCollections'));
+  }
+  updateDynamicOptions();
+};
+
+watch(
+  () => [
+    activeConnection.value?.id,
+    activeConnection.value?.activeDatabase || activeConnection.value?.database || '',
+  ],
+  ([nextId, nextDb], [prevId, prevDb]) => {
+    if (nextId !== prevId || nextDb !== prevDb) {
+      void refreshMongoMetadata(activeConnection.value, false);
+    }
+  },
+);
+
+watch(
+  () => [
+    activeConnection.value?.collections,
+    activeConnection.value?.databases,
+    activePanel.value.activeTable,
+  ],
+  () => {
+    updateDynamicOptions();
+  },
+);
+
 onMounted(async () => {
   setupQueryEditor();
   await setupFileListener();
-  updateDynamicOptions();
   // Add document click listener for context menu
   document.addEventListener('click', handleDocumentClick);
-
-  if (activeConnection.value) {
-    try {
-      await fetchCollections(activeConnection.value);
-      updateDynamicOptions();
-    } catch (_err) {
-      message.error(lang.t('connection.errorFetchCollections'));
-    }
-  }
+  await refreshMongoMetadata(activeConnection.value, true);
 });
 
 onUnmounted(() => {
+  metadataFetchSeq += 1;
   cleanupFileListener?.();
   // Remove document click listener
   document.removeEventListener('click', handleDocumentClick);

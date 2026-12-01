@@ -223,7 +223,7 @@ const buildConfig = (con: MongoDBConnection) => ({
   host: con.host,
   port: con.port,
   auth: con.auth,
-  database: con.activeDatabase || con.database,
+  database: con.activeDatabase || con.database || undefined,
   tls: con.tls,
 });
 

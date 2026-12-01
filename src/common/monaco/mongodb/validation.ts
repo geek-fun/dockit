@@ -1,9 +1,15 @@
 import { MarkerSeverity, editor } from 'monaco-editor';
 import { ValidationError } from '../type';
 import { setValidationMarkers, clearValidationMarkers } from '../monacoUtils';
-import { allCollectionMethods } from './keywords';
+import { allCollectionMethods, dbMethods, rsMethods, shMethods } from './keywords';
 
 const MONGO_VALIDATION_OWNER = 'mongodb-validation';
+const KNOWN_MONGO_METHODS = new Set([
+  ...allCollectionMethods,
+  ...dbMethods,
+  ...rsMethods,
+  ...shMethods,
+]);
 
 export const validateBalancedBrackets = (content: string, startLine: number): ValidationError[] => {
   const errors: ValidationError[] = [];
@@ -92,7 +98,7 @@ export const validateMethodChains = (content: string, startLine: number): Valida
     let match: RegExpExecArray | null;
     while ((match = methodPattern.exec(trimmed)) !== null) {
       const method = match[1];
-      const isKnown = allCollectionMethods.includes(method);
+      const isKnown = KNOWN_MONGO_METHODS.has(method);
 
       if (!isKnown && !method.startsWith('_')) {
         const col = trimOffset + match.index + 1 + 1; // trimOffset for indentation, +1 for dot, +1 for 1-based column
