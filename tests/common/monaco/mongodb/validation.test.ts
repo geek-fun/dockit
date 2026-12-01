@@ -183,5 +183,13 @@ db.collection.limit(10)`;
       const errors = validateMethodChains(content, 1);
       expect(errors).toHaveLength(0);
     });
+
+    it('should allow db, rs, and sh methods without unknown-method warnings', () => {
+      const content = `db.getCollection("users").find({})
+db.runCommand({ ping: 1 })
+rs.status()`;
+      const errors = validateMethodChains(content, 1);
+      expect(errors).toHaveLength(0);
+    });
   });
 });

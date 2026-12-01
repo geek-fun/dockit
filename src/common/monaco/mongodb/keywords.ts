@@ -1,5 +1,89 @@
 export const mongoGlobalObjects = ['db', 'rs', 'sh'];
 
+export const dbMethods = [
+  'getCollection',
+  'getCollectionNames',
+  'createCollection',
+  'runCommand',
+  'adminCommand',
+  'stats',
+  'dropDatabase',
+  'getSiblingDB',
+  'getName',
+  'version',
+  'serverStatus',
+  'hostInfo',
+  'listCommands',
+  'currentOp',
+  'getUsers',
+  'getRoles',
+];
+
+export const rsMethods = [
+  'status',
+  'conf',
+  'hello',
+  'isMaster',
+  'initiate',
+  'reconfig',
+  'add',
+  'remove',
+  'stepDown',
+  'printReplicationInfo',
+  'printSecondaryReplicationInfo',
+];
+
+export const shMethods = [
+  'status',
+  'enableSharding',
+  'shardCollection',
+  'addShard',
+  'isBalancerRunning',
+  'getBalancerState',
+  'startBalancer',
+  'stopBalancer',
+];
+
+export const bsonConstructors = [
+  'ObjectId',
+  'ISODate',
+  'Date',
+  'NumberLong',
+  'NumberDecimal',
+  'NumberInt',
+  'Long',
+  'Decimal128',
+  'Timestamp',
+  'UUID',
+  'BinData',
+  'RegExp',
+];
+
+export const bulkWriteOperations = [
+  'insertOne',
+  'updateOne',
+  'updateMany',
+  'replaceOne',
+  'deleteOne',
+  'deleteMany',
+];
+
+export const lookupFields = ['from', 'localField', 'foreignField', 'as', 'let', 'pipeline'];
+
+export const updateOptions = ['upsert', 'arrayFilters', 'collation', 'hint', 'writeConcern'];
+
+export const indexOptions = [
+  'unique',
+  'name',
+  'sparse',
+  'expireAfterSeconds',
+  'partialFilterExpression',
+  'background',
+  'collation',
+  'weights',
+  'default_language',
+];
+
 export const crudMethods = [
   'find',
   'findOne',

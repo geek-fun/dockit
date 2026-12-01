@@ -884,13 +884,22 @@ const handleUpdate = async (
       });
       return;
     }
-    const mongoConn = selectedConnection as MongoDBConnection;
-    mongoConn.activeDatabase = value;
-    const tabStore = useTabStore();
-    if (tabStore.activePanel?.connection?.id === mongoConn.id) {
-      tabStore.activePanel.connection = mongoConn;
+    const mongoConn: MongoDBConnection = {
+      ...(selectedConnection as MongoDBConnection),
+      activeDatabase: value,
+    };
+    const saved = await connectionStore.saveConnection(mongoConn);
+    if (!saved.success) {
+      message.error(saved.message, { closable: true, keepAliveOnHover: true, duration: 3000 });
+      return;
     }
-    await connectionStore.saveConnection(mongoConn);
+    const savedConn =
+      connections.value.find(c => String(c.id) === String(mongoConn.id)) ?? mongoConn;
+    if (props.type === 'MANAGE') {
+      setConnection(savedConn);
+    } else if (String(tabStore.activePanel?.connection?.id) === String(savedConn.id)) {
+      tabStore.activePanel.connection = savedConn;
+    }
   } else {
     const selectedConnection = ['ES_EDITOR', 'DYNAMO_EDITOR'].includes(props.type ?? '')
       ? activePanel.value.connection

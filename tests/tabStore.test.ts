@@ -679,6 +679,30 @@ describe('selectConnection', () => {
     expect(store.activePanel.connection).toStrictEqual(mongoConn);
   });
 
+  it('applies refreshed MongoDB collections returned by freshConnection', async () => {
+    const conn = { ...mongoConn };
+    const freshConnection = jest
+      .fn()
+      .mockResolvedValue({ ...conn, collections: [{ name: 'users' }, { name: 'orders' }] });
+    const { useConnectionStore } = require('../src/store/connectionStore');
+    useConnectionStore.mockReturnValue({
+      connections: [conn],
+      freshConnection,
+      fetchTables: jest.fn(),
+      saveConnection: jest.fn(),
+    });
+
+    const store = useTabStore();
+    store.activePanel = { id: 1, name: 'panel' } as any;
+
+    await store.selectConnection(conn);
+
+    expect((store.activePanel.connection as any).collections).toEqual([
+      { name: 'users' },
+      { name: 'orders' },
+    ]);
+  });
+
   it('picks first table from fetchTables for DynamoDB when no activeTable and no favorites', async () => {
     const fetchTables = jest.fn().mockResolvedValue([{ name: 'orders' }, { name: 'users' }]);
     const { useConnectionStore } = require('../src/store/connectionStore');

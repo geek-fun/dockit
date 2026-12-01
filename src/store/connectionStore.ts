@@ -744,20 +744,29 @@ export const useConnectionStore = defineStore('connectionStore', {
       return connection.tables;
     },
     async fetchCollections(con: MongoDBConnection) {
-      const connection = this.connections.find(({ id }) => id === con.id) as
+      const connection = this.connections.find(({ id }) => String(id) === String(con.id)) as
         MongoDBConnection | undefined;
       if (!connection) throw new Error('no connection established');
 
+      const activeDatabase = con.activeDatabase || connection.activeDatabase;
+      const targetConnection =
+        activeDatabase && activeDatabase !== connection.activeDatabase
+          ? { ...connection, activeDatabase }
+          : connection;
+
       const { mongoApi } = await import('../datasources');
-      const result = await mongoApi.testConnection(connection);
+      const result = await mongoApi.testConnection(targetConnection);
       if (result.error) {
         throw new CustomError(400, result.message);
       }
 
+      if (activeDatabase) {
+        connection.activeDatabase = activeDatabase;
+      }
       connection.collections = result.collections?.map(name => ({ name })) ?? [];
 
       const tabStore = useTabStore();
-      if (tabStore.activePanel?.connection?.id === connection.id) {
+      if (String(tabStore.activePanel?.connection?.id) === String(connection.id)) {
         tabStore.activePanel.connection = connection;
       }
 
