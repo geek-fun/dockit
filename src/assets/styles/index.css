@@ -56,6 +56,43 @@
 
     /* Spacing */
     --tool-bar-height: 36px;
+
+    /* File type glass icons */
+    --file-icon-shadow: rgba(15, 23, 42, 0.11);
+    --file-icon-specular-top: rgba(255, 255, 255, 0.92);
+    --file-icon-top-strip: rgba(255, 255, 255, 0.55);
+    --file-icon-fold-fill: rgba(255, 255, 255, 0.82);
+    --file-icon-fold-shadow: rgba(0, 0, 0, 0.06);
+    --file-icon-sheen: rgba(255, 255, 255, 0.55);
+    --file-icon-line: rgba(100, 116, 139, 0.28);
+    --file-icon-unknown-line: rgba(100, 116, 139, 0.55);
+    --file-icon-badge-bg: rgba(255, 255, 255, 0.94);
+    --file-icon-glow-opacity: 0.16;
+    --file-icon-folder-back: rgba(40, 150, 87, 0.22);
+    --file-icon-folder-bg-start: rgba(55, 174, 105, 0.22);
+    --file-icon-folder-bg-end: rgba(55, 174, 105, 0.08);
+    --file-icon-folder-rim: rgba(40, 150, 87, 0.32);
+    --file-icon-folder-specular: rgba(255, 255, 255, 0.8);
+    --file-icon-search-bg-start: rgba(20, 184, 166, 0.14);
+    --file-icon-search-bg-end: rgba(240, 253, 250, 0.94);
+    --file-icon-search-rim: rgba(13, 148, 136, 0.3);
+    --file-icon-search-accent: #0d9488;
+    --file-icon-search-dot: #f59e0b;
+    --file-icon-partiql-bg-start: rgba(14, 165, 233, 0.14);
+    --file-icon-partiql-bg-end: rgba(240, 249, 255, 0.94);
+    --file-icon-partiql-rim: rgba(2, 132, 199, 0.3);
+    --file-icon-partiql-accent: #0284c7;
+    --file-icon-partiql-bolt: #0369a1;
+    --file-icon-partiql-bolt-edge: #38bdf8;
+    --file-icon-mongo-bg-start: rgba(0, 200, 83, 0.14);
+    --file-icon-mongo-bg-end: rgba(240, 253, 244, 0.94);
+    --file-icon-mongo-rim: rgba(0, 168, 70, 0.3);
+    --file-icon-mongo-accent: #00a846;
+    --file-icon-mongo-vein: #ecfdf5;
+    --file-icon-unknown-bg-start: rgba(148, 163, 184, 0.1);
+    --file-icon-unknown-bg-end: rgba(248, 250, 252, 0.92);
+    --file-icon-unknown-rim: rgba(148, 163, 184, 0.32);
+    --file-icon-unknown-accent: #94a3b8;
   }
 
   /* Dark Mode - Modern design with better contrast */
@@ -95,6 +132,43 @@
     --method-put: 45 93% 55%;
     --method-delete: 341 73% 55%;
     --method-head: 215 15% 55%;
+
+    /* File type glass icons */
+    --file-icon-shadow: rgba(0, 0, 0, 0.45);
+    --file-icon-specular-top: rgba(255, 255, 255, 0.34);
+    --file-icon-top-strip: rgba(255, 255, 255, 0.09);
+    --file-icon-fold-fill: rgba(255, 255, 255, 0.14);
+    --file-icon-fold-shadow: rgba(0, 0, 0, 0.25);
+    --file-icon-sheen: rgba(255, 255, 255, 0.24);
+    --file-icon-line: rgba(226, 232, 240, 0.24);
+    --file-icon-unknown-line: rgba(148, 163, 184, 0.55);
+    --file-icon-badge-bg: hsla(222, 16%, 15%, 0.92);
+    --file-icon-glow-opacity: 0.28;
+    --file-icon-folder-back: rgba(55, 174, 105, 0.22);
+    --file-icon-folder-bg-start: rgba(55, 174, 105, 0.26);
+    --file-icon-folder-bg-end: rgba(30, 80, 56, 0.16);
+    --file-icon-folder-rim: rgba(134, 239, 172, 0.36);
+    --file-icon-folder-specular: rgba(255, 255, 255, 0.34);
+    --file-icon-search-bg-start: rgba(45, 212, 191, 0.19);
+    --file-icon-search-bg-end: rgba(20, 42, 46, 0.46);
+    --file-icon-search-rim: rgba(153, 246, 228, 0.34);
+    --file-icon-search-accent: #5eead4;
+    --file-icon-search-dot: #fde047;
+    --file-icon-partiql-bg-start: rgba(56, 189, 248, 0.2);
+    --file-icon-partiql-bg-end: rgba(18, 34, 52, 0.48);
+    --file-icon-partiql-rim: rgba(125, 211, 252, 0.36);
+    --file-icon-partiql-accent: #7dd3fc;
+    --file-icon-partiql-bolt: #38bdf8;
+    --file-icon-partiql-bolt-edge: #e0f2fe;
+    --file-icon-mongo-bg-start: rgba(0, 237, 100, 0.18);
+    --file-icon-mongo-bg-end: rgba(16, 40, 32, 0.45);
+    --file-icon-mongo-rim: rgba(110, 245, 165, 0.34);
+    --file-icon-mongo-accent: #00ed64;
+    --file-icon-mongo-vein: #072a18;
+    --file-icon-unknown-bg-start: rgba(148, 163, 184, 0.11);
+    --file-icon-unknown-bg-end: rgba(30, 34, 42, 0.36);
+    --file-icon-unknown-rim: rgba(203, 213, 225, 0.2);
+    --file-icon-unknown-accent: #64748b;
   }
 
   /* Base Styles */

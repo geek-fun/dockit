@@ -10,12 +10,15 @@
         <div
           v-for="(file, index) in sortedFileList"
           :key="file.path"
-          :class="getClass(file, index)"
-          class="focus:ring-2 focus:ring-primary focus:outline-none"
+          :class="getClass(file)"
+          class="focus-visible:ring-2 focus-visible:ring-primary focus:outline-none"
           role="button"
           tabindex="0"
+          :aria-pressed="activeRef?.path === file.path"
           @click="handleClick(ClickType.SINGLE, file)"
           @dblclick="handleClick(ClickType.DOUBLE, file)"
+          @pointermove="handleTilePointerMove"
+          @pointerleave="handleTilePointerLeave"
           @keydown.enter="handleClick(ClickType.DOUBLE, file)"
           @keydown.space.prevent="handleClick(ClickType.SINGLE, file)"
           @keydown.right.prevent="focusFileNode(index + 1)"
@@ -26,11 +29,10 @@
           @contextmenu.prevent="showContextMenu($event, file)"
         >
           <div class="file-icon">
-            <span
-              v-if="file.type === PathTypeEnum.FOLDER"
-              class="i-carbon-folder h-9 w-9 text-green-600"
+            <FileTypeIcon
+              :kind="resolveFileIconKind(file.name, file.type === PathTypeEnum.FOLDER)"
+              :size="48"
             />
-            <span v-else class="i-carbon-document h-9 w-9 text-gray-500" />
           </div>
           <div class="file-info">
             <span class="file-item-name">{{ file.name }}</span>
@@ -67,6 +69,8 @@ import ContextMenu from './context-menu.vue';
 import NewFileDialog from './new-file-dialog.vue';
 import { PathInfo, PathTypeEnum } from '../../../datasources';
 import prettyBytes from 'pretty-bytes';
+import { isSupportedQueryFile, resolveFileIconKind } from '@/common';
+import FileTypeIcon from '@/components/file-type-icon.vue';
 import { useDialogService, useMessageService } from '@/composables';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
@@ -80,10 +84,25 @@ const { sortedFileList } = storeToRefs(fileStore);
 
 const activeRef = ref<PathInfo>();
 
-const SUPPORTED_FILE_EXTENSIONS = ['.search', '.partiql', '.mongo'];
+const isSupportedFile = (path: string): boolean => isSupportedQueryFile(path);
 
-const isSupportedFile = (path: string): boolean =>
-  SUPPORTED_FILE_EXTENSIONS.some(ext => path.endsWith(ext));
+const handleTilePointerMove = (event: PointerEvent) => {
+  const target = event.currentTarget as HTMLElement | null;
+  if (!target) return;
+  const rect = target.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const nx = (event.clientX - rect.left) / rect.width - 0.5;
+  const ny = (event.clientY - rect.top) / rect.height - 0.5;
+  target.style.setProperty('--file-sheen-x', `${(nx * 14).toFixed(1)}px`);
+  target.style.setProperty('--file-sheen-y', `${(ny * 10).toFixed(1)}px`);
+};
+
+const handleTilePointerLeave = (event: PointerEvent) => {
+  const target = event.currentTarget as HTMLElement | null;
+  if (!target) return;
+  target.style.setProperty('--file-sheen-x', '0px');
+  target.style.setProperty('--file-sheen-y', '0px');
+};
 
 enum ClickType {
   SINGLE = 'SINGLE',
@@ -218,15 +237,8 @@ const focusFileNode = (index: number) => {
   }
 };
 
-const getClass = (file: PathInfo, index: number) => {
-  if (activeRef.value === file) {
-    return 'file-item file-item-active';
-  } else if (index === sortedFileList.value.length - 1) {
-    return 'file-item';
-  } else {
-    return 'file-item file-item-hover';
-  }
-};
+const getClass = (file: PathInfo) =>
+  activeRef.value?.path === file.path ? 'file-item file-item-active' : 'file-item';
 
 changeDirectory();
 
@@ -258,17 +270,22 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 8px;
+  padding: 10px 8px 8px;
   cursor: pointer;
   border-radius: 8px;
-  transition: background-color 0.2s;
+  transition:
+    background-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .file-icon {
   display: flex;
   justify-content: center;
   align-items: center;
+  width: 48px;
+  height: 48px;
   margin-bottom: 8px;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .file-info {
@@ -287,15 +304,47 @@ onUnmounted(() => {
 
 .file-item-meta {
   font-size: var(--font-size-dense);
-  color: #888;
+  color: hsl(var(--muted-foreground));
   margin-top: 2px;
 }
 
-.file-item-hover:hover {
+.file-item:hover,
+.file-item:focus-visible {
+  background-color: hsl(var(--accent) / 0.72);
+  --file-sheen-opacity: 1;
+  --file-glow-opacity: 1;
+}
+
+.file-item:hover .file-icon,
+.file-item:focus-visible .file-icon {
+  transform: translateY(-2px);
+}
+
+.file-item:active {
   background-color: hsl(var(--accent));
+  box-shadow: inset 0 0 0 1px hsl(var(--border));
+}
+
+.file-item:active .file-icon {
+  transform: translateY(0) scale(0.97);
 }
 
 .file-item-active {
   background-color: hsl(var(--accent));
+  box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.45);
+  --file-glow-opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-item,
+  .file-icon {
+    transition: none;
+  }
+
+  .file-item:hover .file-icon,
+  .file-item:focus-visible .file-icon,
+  .file-item:active .file-icon {
+    transform: none;
+  }
 }
 </style>
