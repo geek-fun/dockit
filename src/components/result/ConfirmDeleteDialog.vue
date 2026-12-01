@@ -1,30 +1,38 @@
 <template>
   <Dialog :open="show" @update:open="handleOpenChange">
-    <DialogContent class="sm:max-w-[400px]" :show-close="false">
+    <DialogContent class="sm:max-w-[400px]" :show-close="false" :show-default-description="false">
       <DialogHeader>
-        <DialogTitle>{{ lang.t('dialogOps.warning') }}</DialogTitle>
-        <button
-          class="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none"
-          aria-label="Close"
+        <DialogTitle>{{ lang.t('dialogOps.delete') }}</DialogTitle>
+        <DialogDescription>{{ confirmText }}</DialogDescription>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          class="absolute right-4 top-4"
+          :aria-label="lang.t('dialogOps.close')"
+          :disabled="loading"
           @click="handleCancel"
         >
-          <X class="h-5 w-5" />
-        </button>
+          <X class="h-4 w-4" aria-hidden="true" />
+        </Button>
       </DialogHeader>
 
-      <div class="modal-content">
+      <div v-if="isSuccess || isError" class="modal-content">
         <Alert v-if="isSuccess" variant="success" class="mb-4">
           <AlertDescription>{{ successText }}</AlertDescription>
         </Alert>
         <Alert v-else-if="isError" variant="destructive" class="mb-4">
           <AlertDescription class="flex items-center justify-between">
             {{ message }}
-            <button class="ml-2 hover:opacity-70 cursor-pointer" @click="resetResult()">
-              <X class="w-4 h-4" />
-            </button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              :aria-label="lang.t('dialogOps.dismiss')"
+              @click="resetResult"
+            >
+              <X class="w-4 h-4" aria-hidden="true" />
+            </Button>
           </AlertDescription>
         </Alert>
-        <p v-else-if="isIdle">{{ confirmText }}</p>
       </div>
 
       <DialogFooter>
@@ -52,6 +60,7 @@ import { useDialogResult } from '@/composables';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,

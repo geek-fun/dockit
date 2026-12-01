@@ -15,18 +15,20 @@ import { cn } from '@/lib/utils';
 
 interface Props extends DialogContentProps {
   class?: HTMLAttributes['class'];
+  showDefaultDescription?: boolean;
   showClose?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   class: undefined,
+  showDefaultDescription: true,
   showClose: true,
 });
 
 const emits = defineEmits<DialogContentEmits>();
 
 const delegatedProps = computed(() => {
-  const { class: _, showClose: __, ...delegated } = props;
+  const { class: _, showClose: __, showDefaultDescription: ___, ...delegated } = props;
   return delegated;
 });
 
@@ -36,13 +38,13 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
 <template>
   <DialogPortal>
     <DialogOverlay
-      class="fixed inset-0 z-50 bg-black/20 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+      class="dialog-motion fixed inset-0 z-50 bg-black/20 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
     />
     <DialogContent
       v-bind="forwarded"
       :class="
         cn(
-          'fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-3 border border-border bg-background p-4 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-lg',
+          'dialog-motion fixed left-1/2 top-1/2 z-50 grid w-full max-w-lg -translate-x-1/2 -translate-y-1/2 gap-3 border border-border bg-background p-4 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-lg',
           props.class,
         )
       "
@@ -50,7 +52,9 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
       <slot />
 
       <!-- Visually hidden description for accessibility (radix-vue requirement) -->
-      <DialogDescription class="sr-only">Dialog content</DialogDescription>
+      <DialogDescription v-if="showDefaultDescription" class="sr-only">
+        Dialog content
+      </DialogDescription>
 
       <DialogClose v-if="showClose" class="dialog-close-button">
         <X class="w-4 h-4" />
@@ -61,6 +65,12 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
 </template>
 
 <style scoped>
+@media (prefers-reduced-motion: reduce) {
+  .dialog-motion[data-state] {
+    animation: none !important;
+  }
+}
+
 .dialog-close-button {
   position: absolute;
   right: 1rem;

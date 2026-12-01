@@ -1,5 +1,5 @@
 <template>
-  <task-manager-box v-if="taskManager.active" @close="closeTaskManager" />
+  <task-manager-box v-if="taskManager.active" id="task-manager-pane" @close="closeTaskManager" />
   <chatbot-box v-if="chatBot.active" />
   <div class="tool-bar-right">
     <TooltipProvider>
@@ -10,7 +10,10 @@
       >
         <div
           class="icon-item"
-          :class="{ active: item.id === selectedItemId }"
+          :class="{ active: isPanelOpen(item.id) }"
+          :aria-label="$t(`aside.${item.name}`)"
+          :aria-expanded="isPanelOpen(item.id)"
+          :aria-controls="isPanelOpen(item.id) ? item.panelId : undefined"
           role="button"
           tabindex="0"
           @click="navClick(item)"
@@ -39,12 +42,13 @@ import { useImportExportStore } from '../../store';
 const importExportStore = useImportExportStore();
 const { runningTaskCount } = storeToRefs(importExportStore);
 
-const selectedItemId = ref('');
 const chatBot = ref({ active: false });
 const taskManager = ref({ active: false });
 
-const navClick = async (item: { id: string }) => {
-  selectedItemId.value = item.id;
+const isPanelOpen = (id: string) =>
+  id === 'chat-bot' ? chatBot.value.active : taskManager.value.active;
+
+const navClick = (item: { id: string }) => {
   if (item.id === 'chat-bot') {
     chatBot.value.active = !chatBot.value.active;
     if (chatBot.value.active) taskManager.value.active = false;
@@ -56,17 +60,18 @@ const navClick = async (item: { id: string }) => {
 
 const closeTaskManager = () => {
   taskManager.value.active = false;
-  selectedItemId.value = '';
 };
 
 const smallNavList = ref([
   {
     id: 'task-manager',
+    panelId: 'task-manager-pane',
     iconClass: 'i-carbon-task',
     name: 'taskManager',
   },
   {
     id: 'chat-bot',
+    panelId: 'assistant-pane',
     iconClass: 'i-carbon-chat-bot',
     name: 'chatBot',
   },
@@ -100,6 +105,15 @@ const smallNavList = ref([
   transition: 0.3s;
 }
 
+.icon-item:focus-visible {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -2px;
+}
+
+.icon-item:active {
+  background: hsl(var(--accent));
+}
+
 .icon-item.active {
   position: relative;
 }
@@ -119,8 +133,8 @@ const smallNavList = ref([
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
-  background: #d03050;
-  color: #fff;
+  background: hsl(var(--destructive));
+  color: hsl(var(--destructive-foreground));
   font-size: var(--font-size-caption);
   font-weight: 700;
   border-radius: 7px;
@@ -129,6 +143,12 @@ const smallNavList = ref([
   justify-content: center;
   opacity: 1 !important;
   animation: pulse-badge 1.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-badge {
+    animation: none;
+  }
 }
 
 @keyframes pulse-badge {

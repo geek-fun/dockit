@@ -16,7 +16,10 @@
         OFF
       </span>
       <span class="context-indicator__bar" aria-hidden="true">
-        <span class="context-indicator__bar-fill" :style="{ width: `${clampedPercent}%` }" />
+        <span
+          class="context-indicator__bar-fill"
+          :style="{ transform: `scaleX(${clampedPercent / 100})` }"
+        />
       </span>
     </button>
 
@@ -316,7 +319,8 @@ defineExpose({ refresh });
   display: block;
   height: 100%;
   background: currentColor;
-  transition: width 240ms ease;
+  transform-origin: left;
+  transition: transform 240ms ease;
 }
 
 .context-indicator--ok .context-indicator__trigger {
@@ -330,6 +334,16 @@ defineExpose({ refresh });
 .context-indicator--critical .context-indicator__trigger {
   color: hsl(0 78% 52%);
   animation: context-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .context-indicator--critical .context-indicator__trigger {
+    animation: none;
+  }
+
+  .context-indicator__bar-fill {
+    transition: none;
+  }
 }
 
 @keyframes context-pulse {

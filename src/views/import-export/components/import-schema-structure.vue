@@ -509,9 +509,8 @@ const getTypeVariant = (type: string): BadgeVariants['variant'] => {
 }
 
 .step-card .schema-info .plan-card {
-  background-color: rgba(24, 160, 88, 0.05);
-  border-color: rgba(24, 160, 88, 0.2);
-  border-left: 4px solid #18a058;
+  background-color: hsl(var(--primary) / 0.05);
+  border-color: hsl(var(--primary-action) / 0.25);
 }
 
 .step-card .schema-info .panel-grid {

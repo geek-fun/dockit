@@ -1176,6 +1176,14 @@ export const zhCN = {
     display: '展示中',
   },
   dialogOps: {
+    moreActions: '更多操作',
+    refresh: '刷新',
+    deleting: '正在删除…',
+    actionFailed: '操作失败，请重试。',
+    resizeEditorPane: '调整编辑器窗格大小',
+    resizeAssistantPane: '调整助手窗格大小',
+    decreasePaneSize: '缩小窗格',
+    increasePaneSize: '扩大窗格',
     warning: '提示',
     removeNotice: '确认删除该连接？',
     create: '创建',
@@ -1221,6 +1229,10 @@ export const zhCN = {
     showContextMenu: '显示上下文菜单',
     sampleQueries: '示例查询',
     result: {
+      tableView: '表格视图',
+      treeView: '树形视图',
+      jsonView: 'JSON 视图',
+      pageSize: '每页结果数',
       loadingResults: '正在加载结果…',
       loadingPage: '正在加载页面…',
       loadPageFailed: '无法加载此页。{reason}',
@@ -1229,6 +1241,8 @@ export const zhCN = {
       nextPage: '下一页',
     },
     es: {
+      queryFailed: '查询失败',
+      deleteDocumentTarget: '确定要从索引“{index}”中永久删除文档“{id}”吗？',
       query: '查询',
       browse: '浏览',
       selectIndexFirst: '请先选择索引',
@@ -1431,6 +1445,8 @@ export const zhCN = {
     },
   },
   file: {
+    deleteFileConfirm: '确定要永久删除文件“{name}”吗？',
+    deleteFolderConfirm: '确定要永久删除文件夹“{name}”及其所有内容吗？',
     newFile: '新建文件',
     newFileFailed: '创建文件失败',
     newFolder: '新建文件夹',

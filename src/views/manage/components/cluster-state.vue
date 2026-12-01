@@ -506,7 +506,11 @@
                     <TableCell>
                       <DropdownMenu>
                         <DropdownMenuTrigger as-child>
-                          <Button variant="ghost" size="icon">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            :aria-label="`${lang.t('dialogOps.moreActions')}: ${row.index}`"
+                          >
                             <span class="i-carbon-overflow-menu-horizontal h-4 w-4" />
                           </Button>
                         </DropdownMenuTrigger>
@@ -1229,18 +1233,17 @@ const toggleModal = (target: string) => {
 const handleIndexAction = async (action: string, indexName: string, aliasName?: string) => {
   if (action === 'deleteIndex') {
     dialog.warning({
-      title: lang.t('dialogOps.warning'),
-      content: lang.t('manage.index.actions.deleteIndexWarning') + `:${indexName} ?`,
-      positiveText: lang.t('dialogOps.confirm'),
+      title: lang.t('dialogOps.delete'),
+      content: lang.t('manage.index.actions.deleteIndexWarning') + `: ${indexName}?`,
+      positiveText: lang.t('dialogOps.delete'),
+      positivePendingText: lang.t('dialogOps.deleting'),
       negativeText: lang.t('dialogOps.cancel'),
       onPositiveClick: async () => {
-        try {
-          await withLoadingDelay(deleteIndex(indexName));
-          await refreshStates();
-          message.success(lang.t('dialogOps.deleteSuccess'));
-        } catch (err) {
-          message.error((err as CustomError).details, { closable: true, keepAliveOnHover: true });
-        }
+        await withLoadingDelay(deleteIndex(indexName));
+        message.success(lang.t('dialogOps.deleteSuccess'));
+        void refreshStates().catch(err => {
+          message.error(err instanceof CustomError ? err.details : String(err), { closable: true });
+        });
       },
     });
   } else if (action === 'closeIndex') {

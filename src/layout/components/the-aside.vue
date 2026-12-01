@@ -13,6 +13,8 @@
               active: isActive(item),
             }"
             role="button"
+            :aria-label="$t(`aside.${item.name}`)"
+            :aria-current="isActive(item) ? 'page' : undefined"
             tabindex="0"
             @click="navClick(item)"
             @keydown.enter="navClick(item)"
@@ -36,6 +38,8 @@
               active: isActive(item),
             }"
             role="button"
+            :aria-label="$t(`aside.${item.name}`)"
+            :aria-current="isActive(item) ? 'page' : undefined"
             tabindex="0"
             @click="navClick(item)"
             @keydown.enter="navClick(item)"
@@ -196,6 +200,15 @@ const navClick = (item: RouteItem) => {
 .icon-item > span:first-child {
   opacity: 0.4;
   transition: 0.3s;
+}
+
+.icon-item:focus-visible {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -2px;
+}
+
+.icon-item:active {
+  background: hsl(var(--accent));
 }
 
 .icon-item.active {
