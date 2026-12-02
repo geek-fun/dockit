@@ -18,6 +18,7 @@
     "updater:default",
     "process:default",
     "deep-link:default",
-    "clipboard-manager:allow-write-text"
+    "clipboard-manager:allow-write-text",
+    "window-state:default"
   ]
 }

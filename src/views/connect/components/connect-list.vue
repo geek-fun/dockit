@@ -982,7 +982,7 @@ const handleFabAction = (action: FloatingMenuAction) => {
 
 .connection-list-body {
   display: grid;
-  grid-template-columns: repeat(auto-fill, 240px);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 16px;
   padding: 16px;
 }
@@ -1019,7 +1019,7 @@ const handleFabAction = (action: FloatingMenuAction) => {
 }
 
 .connection-card {
-  width: 240px;
+  min-width: 0;
   min-height: 140px;
   display: flex;
   flex-direction: column;
