@@ -71,7 +71,7 @@
           class="minimap-popover-reply"
           @click="handleJump(previewTurn)"
         >
-          {{ previewTurn.replyPreview }}
+          <span class="minimap-popover-reply-text">{{ previewTurn.replyPreview }}</span>
         </button>
       </div>
     </Transition>
@@ -101,7 +101,7 @@ const railRef = ref<HTMLElement | null>(null);
 const popoverRef = ref<HTMLElement | null>(null);
 const previewIndex = ref<number | null>(null);
 const anchorCenterY = ref(0);
-const popoverHeight = ref(108);
+const popoverHeight = ref(92);
 
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -291,8 +291,8 @@ onBeforeUnmount(() => {
 .minimap-popover {
   position: absolute;
   left: 42px;
-  width: min(312px, calc(100cqi - 76px));
-  padding: 12px 14px;
+  width: min(304px, calc(100cqi - 76px));
+  padding: 11px 13px;
   border-radius: 14px;
   border: 1px solid hsl(var(--border));
   background: hsl(var(--popover));
@@ -381,10 +381,7 @@ onBeforeUnmount(() => {
 }
 
 .minimap-popover-reply {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
+  display: block;
   width: 100%;
   margin-top: 6px;
   padding: 0;
@@ -392,13 +389,24 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: transparent;
   text-align: left;
-  font-size: var(--font-size-dense);
-  line-height: 1.5;
-  color: hsl(var(--muted-foreground));
   cursor: pointer;
 }
 
-.minimap-popover-reply:hover {
+.minimap-popover-reply-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  max-height: calc(3 * 1.45em);
+  font-size: var(--font-size-dense);
+  line-height: 1.45;
+  color: hsl(var(--muted-foreground));
+  overflow-wrap: anywhere;
+  transition: color 120ms ease;
+}
+
+.minimap-popover-reply:hover .minimap-popover-reply-text {
   color: hsl(var(--popover-foreground));
 }
 

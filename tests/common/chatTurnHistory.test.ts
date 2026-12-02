@@ -4,7 +4,9 @@ import {
   extractChatTurns,
   findActiveTurnForMessageIndex,
   findActiveTurnFromOffsets,
+  formatReplyPreview,
   loadBookmarkedTurnIds,
+  MAX_REPLY_PREVIEW_CHARS,
   saveBookmarkedTurnIds,
   stripMarkdownForPreview,
   toggleBookmarkedTurnId,
@@ -37,16 +39,61 @@ beforeAll(() => {
 });
 
 describe('chatTurnHistory', () => {
-  it('strips markdown formatting into clean preview text', () => {
+  it('strips markdown prose cleanly and skips embedded code blocks and tables', () => {
     const raw = [
       '## Summary',
       '- Created **DocKit #558** — [Add browser UI smoke tests](https://example.com)',
       '> Running `PartiQL` checks',
-      '```sql\nSELECT 1\n```',
+      '```sql',
+      'SELECT 1',
+      '```',
     ].join('\n');
 
     expect(stripMarkdownForPreview(raw)).toBe(
-      'Summary Created DocKit #558 — Add browser UI smoke tests Running PartiQL checks SELECT 1',
+      'Summary · Created DocKit #558 — Add browser UI smoke tests · Running PartiQL checks',
+    );
+  });
+
+  it('drops raw markdown table syntax when prose surrounds a table', () => {
+    const raw = [
+      '36 connections configured.',
+      '',
+      '| Type | Count | Connection IDs |',
+      '|------|-------|----------------|',
+      '| Elasticsearch | 22 | 2, 3, 5, 7, 8, 9 |',
+      '| DynamoDB | 7 | 1, 4, 6, 12 |',
+      '',
+      'Notable naming patterns: event-search- (ES v6/v7/v8/v9 + DynamoDB + local variants), several bastion/keypem variants, and OS-specific sets (mac-*, win-latest-v8). Note the first call returned an empty list.',
+    ].join('\n');
+
+    const preview = formatReplyPreview(raw);
+    expect(preview).toContain('36 connections configured. Notable naming patterns:');
+    expect(preview).not.toContain('|');
+    expect(preview).not.toContain('------');
+    expect(preview.length).toBeLessThanOrEqual(MAX_REPLY_PREVIEW_CHARS + 1);
+    expect(preview.endsWith('…')).toBe(true);
+  });
+
+  it('summarizes table-only and code-only replies cleanly without raw markdown syntax', () => {
+    const tableOnly = [
+      '| Engine | Count |',
+      '|--------|-------|',
+      '| Elasticsearch | 22 |',
+      '| DynamoDB | 7 |',
+    ].join('\n');
+
+    expect(formatReplyPreview(tableOnly)).toBe('Elasticsearch: 22 · DynamoDB: 7');
+
+    const codeOnly = [
+      '```sql',
+      'SELECT blend_name, SUM(units_sold)',
+      'FROM orders',
+      'GROUP BY blend_name;',
+      '```',
+    ].join('\n');
+
+    expect(formatReplyPreview(codeOnly)).toBe(
+      'SELECT blend_name, SUM(units_sold) FROM orders GROUP BY blend_name;',
     );
   });
 
