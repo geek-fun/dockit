@@ -35,25 +35,23 @@ const md = new MarkdownIt({
   highlight: (str, lang) => {
     let highlightedCode = '';
     const langName = lang || '';
+    const codeText = str.replace(/\n$/, '');
     if (langName && hljs.getLanguage(langName)) {
       try {
-        highlightedCode = hljs.highlight(str, { language: langName, ignoreIllegals: true }).value;
+        highlightedCode = hljs.highlight(codeText, {
+          language: langName,
+          ignoreIllegals: true,
+        }).value;
       } catch (_e) {
         // highlight failed, fallback to escaped HTML
       }
     } else {
-      highlightedCode = md.utils.escapeHtml(str);
+      highlightedCode = md.utils.escapeHtml(codeText);
     }
     // encodeURIComponent + btoa to safely encode any Unicode content
-    const encodedCode = btoa(unescape(encodeURIComponent(str)));
+    const encodedCode = btoa(unescape(encodeURIComponent(codeText)));
     const langLabel = langName || 'text';
-    return `<div class="code-block-header">
-      <span class="code-block-lang">${langLabel}</span>
-      <div class="code-block-actions">
-        <svg class="code-action-btn" data-tooltip="Copy" data-action="copy" data-code="${encodedCode}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M28 10v18H10V10h18m0-2H10a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2z" fill="currentColor"/><path d="M4 18H2V4a2 2 0 0 1 2-2h14v2H4z" fill="currentColor"/></svg>
-        <svg class="code-action-btn" data-tooltip="Insert to editor" data-action="insert" data-code="${encodedCode}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M28 12H10a2.002 2.002 0 0 1-2-2V4a2.002 2.002 0 0 1 2-2h18a2.002 2.002 0 0 1 2 2v6a2.002 2.002 0 0 1-2 2zM10 4v6h18V4z" fill="currentColor"/><path d="M28 30H10a2.002 2.002 0 0 1-2-2v-6a2.002 2.002 0 0 1 2-2h18a2.002 2.002 0 0 1 2 2v6a2.002 2.002 0 0 1-2 2zm-18-8v6h18v-6z" fill="currentColor"/><path d="M9 16l-5.586-5.586L2 11.828L6.172 16L2 20.172l1.414 1.414L9 16z" fill="currentColor"/></svg>
-      </div>
-    </div><code class="hljs code-block-content">${highlightedCode}</code>`;
+    return `<pre class="code-block"><div class="code-block-header"><span class="code-block-lang">${langLabel}</span><div class="code-block-actions"><svg class="code-action-btn" data-tooltip="Copy" data-action="copy" data-code="${encodedCode}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M28 10v18H10V10h18m0-2H10a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2z" fill="currentColor"/><path d="M4 18H2V4a2 2 0 0 1 2-2h14v2H4z" fill="currentColor"/></svg><svg class="code-action-btn" data-tooltip="Insert to editor" data-action="insert" data-code="${encodedCode}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M28 12H10a2.002 2.002 0 0 1-2-2V4a2.002 2.002 0 0 1 2-2h18a2.002 2.002 0 0 1 2 2v6a2.002 2.002 0 0 1-2 2zM10 4v6h18V4z" fill="currentColor"/><path d="M28 30H10a2.002 2.002 0 0 1-2-2v-6a2.002 2.002 0 0 1 2-2h18a2.002 2.002 0 0 1 2 2v6a2.002 2.002 0 0 1-2 2zm-18-8v6h18v-6z" fill="currentColor"/><path d="M9 16l-5.586-5.586L2 11.828L6.172 16L2 20.172l1.414 1.414L9 16z" fill="currentColor"/></svg></div></div><code class="hljs code-block-content">${highlightedCode}</code></pre>`;
   },
 });
 
@@ -155,7 +153,8 @@ pre code[class*='language-'] {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 5px 12px;
+  white-space: normal;
+  padding: 7px 14px 7px 16px;
   background: hsl(var(--muted) / 0.5);
   border-bottom: 1px solid hsl(var(--border) / 0.5);
   user-select: none;
@@ -173,11 +172,12 @@ pre code[class*='language-'] {
   display: flex;
   gap: 6px;
   align-items: center;
-  opacity: 0;
+  opacity: 0.65;
   transition: opacity 0.15s ease;
 }
 
-pre:hover .code-block-actions {
+pre:hover .code-block-actions,
+pre:focus-within .code-block-actions {
   opacity: 1;
 }
 
@@ -222,8 +222,9 @@ pre:hover .code-block-actions {
 /* ── Syntax-highlighted code content ── */
 code.hljs.code-block-content {
   display: block;
-  padding: 12px 16px;
+  padding: 14px 16px;
   overflow-x: auto;
+  white-space: pre;
   font-size: var(--font-size-dense);
   line-height: 1.6;
   background: none;

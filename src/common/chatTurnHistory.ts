@@ -14,18 +14,36 @@ export type ChatTurnItem = {
   timestamp?: number;
 };
 
+export const MAX_PROMPT_PREVIEW_CHARS = 120;
+export const MAX_REPLY_PREVIEW_CHARS = 180;
+
+const HORIZONTAL_RULE_RE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+
+const isTableSeparatorLine = (line: string): boolean => {
+  const trimmed = line.trim();
+  return trimmed.includes('|') && trimmed.includes('-') && /^[\s|:-]+$/.test(trimmed);
+};
+
 const normalizeRole = (role: string): 'user' | 'assistant' | 'other' => {
   if (role === 'user' || role === 'USER') return 'user';
   if (role === 'assistant' || role === 'BOT') return 'assistant';
   return 'other';
 };
 
-export const stripMarkdownForPreview = (raw: string): string =>
-  raw
-    .replace(/```[^\n`]*\n?/g, ' ')
+const isTableRowLine = (line: string): boolean => {
+  const trimmed = line.trim();
+  if (!trimmed || !trimmed.includes('|')) return false;
+  if (isTableSeparatorLine(trimmed)) return true;
+  const pipeCount = trimmed.split('|').length - 1;
+  return pipeCount >= 2 && (trimmed.startsWith('|') || trimmed.endsWith('|') || pipeCount >= 3);
+};
+
+const stripInlineMarkdown = (text: string): string =>
+  text
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
     .replace(/^\s{0,3}>\s?/gm, '')
     .replace(/^\s*[-*+]\s+/gm, '')
@@ -36,6 +54,100 @@ export const stripMarkdownForPreview = (raw: string): string =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const joinSegments = (segments: ReadonlyArray<string>): string =>
+  segments.reduce((acc, segment) => {
+    if (!segment) return acc;
+    if (!acc) return segment;
+    const endsWithPunctuation = /[.!?。！？:：—]$/.test(acc);
+    return endsWithPunctuation ? `${acc} ${segment}` : `${acc} · ${segment}`;
+  }, '');
+
+export const truncatePreviewText = (text: string, maxChars: number): string => {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= maxChars) return normalized;
+  const slice = normalized.slice(0, maxChars);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(maxChars * 0.6) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.replace(/[\s,.;:·—-]+$/, '')}…`;
+};
+
+const removeFencedCodeBlocks = (raw: string): string =>
+  raw
+    .split(/\r?\n/)
+    .reduce<{ inFence: boolean; lines: ReadonlyArray<string> }>(
+      (acc, line) => {
+        if (/^\s*```/.test(line)) return { inFence: !acc.inFence, lines: acc.lines };
+        return acc.inFence ? acc : { inFence: false, lines: [...acc.lines, line] };
+      },
+      { inFence: false, lines: [] },
+    )
+    .lines.join('\n');
+
+const extractFencedCodeFallback = (raw: string): string =>
+  raw
+    .split(/\r?\n/)
+    .reduce<{ inFence: boolean; lines: ReadonlyArray<string> }>(
+      (acc, line) => {
+        if (/^\s*```/.test(line)) return { inFence: !acc.inFence, lines: acc.lines };
+        return acc.inFence ? { inFence: true, lines: [...acc.lines, line.trim()] } : acc;
+      },
+      { inFence: false, lines: [] },
+    )
+    .lines.filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const summarizeMarkdownTable = (raw: string): string => {
+  const rows = raw
+    .split(/\r?\n/)
+    .filter(line => isTableRowLine(line) && !isTableSeparatorLine(line))
+    .map(line =>
+      line
+        .trim()
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map(cell => stripInlineMarkdown(cell))
+        .filter(Boolean),
+    )
+    .filter(cells => cells.length > 0);
+
+  if (rows.length === 0) return '';
+
+  const dataRows = rows.length > 1 ? rows.slice(1) : rows;
+  const formattedRows = dataRows
+    .slice(0, 4)
+    .map(cells => (cells.length === 2 ? `${cells[0]}: ${cells[1]}` : cells.join(', ')));
+  return joinSegments(formattedRows);
+};
+
+export const stripMarkdownForPreview = (raw: string): string => {
+  const withoutCode = removeFencedCodeBlocks(raw);
+  const proseLines = withoutCode
+    .split(/\r?\n/)
+    .filter(line => !isTableRowLine(line) && !HORIZONTAL_RULE_RE.test(line))
+    .map(stripInlineMarkdown)
+    .filter(Boolean);
+
+  if (proseLines.length > 0) return joinSegments(proseLines);
+
+  const tableSummary = summarizeMarkdownTable(withoutCode);
+  if (tableSummary) return tableSummary;
+
+  return extractFencedCodeFallback(raw);
+};
+
+export const formatPromptPreview = (raw: string): string => {
+  const cleaned = stripMarkdownForPreview(raw) || raw.replace(/\s+/g, ' ').trim();
+  return truncatePreviewText(cleaned, MAX_PROMPT_PREVIEW_CHARS);
+};
+
+export const formatReplyPreview = (raw: string): string => {
+  const cleaned = stripMarkdownForPreview(raw);
+  return cleaned ? truncatePreviewText(cleaned, MAX_REPLY_PREVIEW_CHARS) : '';
+};
+
 type TurnAccumulator = {
   turns: ReadonlyArray<ChatTurnItem>;
 };
@@ -45,8 +157,7 @@ export const extractChatTurns = (messages: ReadonlyArray<ChatTurnMessageLike>): 
     (acc, message, index) => {
       const role = normalizeRole(message.role);
       if (role === 'user') {
-        const cleaned = stripMarkdownForPreview(message.content ?? '');
-        const prompt = cleaned || (message.content ?? '').trim();
+        const prompt = formatPromptPreview(message.content ?? '');
         const nextTurn: ChatTurnItem = {
           id: message.id,
           messageIndex: index,
@@ -58,7 +169,7 @@ export const extractChatTurns = (messages: ReadonlyArray<ChatTurnMessageLike>): 
         return { turns: [...acc.turns, nextTurn] };
       }
       if (role === 'assistant' && acc.turns.length > 0) {
-        const preview = stripMarkdownForPreview(message.content ?? '');
+        const preview = formatReplyPreview(message.content ?? '');
         if (!preview) return acc;
         const lastIndex = acc.turns.length - 1;
         const updatedLast: ChatTurnItem = {

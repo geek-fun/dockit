@@ -616,15 +616,21 @@ const toolVerb = (toolName: string, tc: AgentToolCall): string => {
 }
 
 .assistant-content {
-  background: hsl(var(--muted));
+  background: transparent;
   color: hsl(var(--foreground));
-  border-bottom-left-radius: 4px;
+  padding: 2px 0;
+  border-radius: 0;
   max-width: 100%;
+  width: 100%;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
 .message-error .assistant-content {
   background: hsl(var(--destructive) / 0.08);
   border: 1px solid hsl(var(--destructive) / 0.3);
+  border-radius: 12px;
+  padding: 10px 14px;
   color: hsl(var(--destructive));
 }
 
@@ -830,8 +836,8 @@ const toolVerb = (toolName: string, tc: AgentToolCall): string => {
 .tool-result-pre {
   color: hsl(var(--foreground) / 0.8);
   background: hsl(var(--muted) / 0.35);
-  padding: 4px 8px;
-  border-radius: 4px;
+  padding: 8px 12px;
+  border-radius: 6px;
 }
 
 .result-body-error,
@@ -959,7 +965,7 @@ details[open] .activity-chevron {
   color: hsl(var(--foreground));
 }
 
-.markdown-body .markdown-body :deep(p) {
+.markdown-body :deep(p) {
   margin: 0 0 8px;
 }
 
@@ -968,17 +974,28 @@ details[open] .activity-chevron {
 }
 
 .markdown-body :deep(pre) {
-  background: hsl(var(--background));
+  background: hsl(var(--muted) / 0.45);
   border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  margin: 8px 0;
+  border-radius: 8px;
+  margin: 10px 0;
   overflow: hidden;
 }
 
-.markdown-body :deep(pre code) {
+.markdown-body :deep(:not(pre) > code) {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: hsl(var(--muted));
   font-size: var(--font-size-dense);
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Monaco, monospace;
+}
+
+.markdown-body :deep(pre > code) {
+  display: block;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font-size: var(--font-size-dense);
+  line-height: 1.6;
   background: none;
-  padding: 0;
   border: none;
   font-weight: 400;
 }
