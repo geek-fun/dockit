@@ -57,6 +57,17 @@
     /* Spacing */
     --tool-bar-height: 36px;
 
+    /* Chat user glass bubble */
+    --chat-user-glass-bg: linear-gradient(
+      180deg,
+      hsl(0 0% 100% / 0.92) 0%,
+      hsl(var(--secondary) / 0.65) 100%
+    );
+    --chat-user-glass-border: hsl(var(--border) / 0.85);
+    --chat-user-glass-shadow:
+      0 1px 2px hsl(var(--foreground) / 0.04), 0 6px 16px -4px hsl(var(--foreground) / 0.08),
+      inset 0 1px 0 hsl(0 0% 100% / 0.9);
+
     /* File type glass icons */
     --file-icon-shadow: rgba(15, 23, 42, 0.11);
     --file-icon-specular-top: rgba(255, 255, 255, 0.92);
@@ -132,6 +143,17 @@
     --method-put: 45 93% 55%;
     --method-delete: 341 73% 55%;
     --method-head: 215 15% 55%;
+
+    /* Chat user glass bubble */
+    --chat-user-glass-bg: linear-gradient(
+      180deg,
+      hsl(var(--accent) / 0.65) 0%,
+      hsl(var(--card) / 0.72) 100%
+    );
+    --chat-user-glass-border: hsl(var(--foreground) / 0.14);
+    --chat-user-glass-shadow:
+      0 1px 2px hsl(0 0% 0% / 0.28), 0 8px 20px -6px hsl(0 0% 0% / 0.48),
+      inset 0 1px 0 hsl(var(--foreground) / 0.14);
 
     /* File type glass icons */
     --file-icon-shadow: rgba(0, 0, 0, 0.45);

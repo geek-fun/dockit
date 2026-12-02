@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const sfc = readFileSync(join(__dirname, '../../src/components/agent-message-bubble.vue'), 'utf8');
+const themeCss = readFileSync(join(__dirname, '../../src/assets/styles/index.css'), 'utf8');
 
 describe('agent-message-bubble layout contract', () => {
   it('does not apply pre-wrap whitespace to rendered thinking markdown', () => {
@@ -20,5 +21,25 @@ describe('agent-message-bubble layout contract', () => {
 
     expect(toolCallsLoop).toContain('class="activity-item-details"');
     expect(toolCallsLoop).not.toContain('open');
+  });
+
+  it('styles user messages as a neutral glass container instead of solid primary', () => {
+    const userContentBlock = sfc.match(/\.user-content\s*\{([^}]*)\}/)?.[1] ?? '';
+    const lightBlock = themeCss.match(/:root\s*\{([^}]+)\}/)?.[1] ?? '';
+    const darkBlock = themeCss.match(/\[theme='dark'\]\s*\{([^}]+)\}/)?.[1] ?? '';
+
+    expect(userContentBlock).not.toContain('var(--primary)');
+    expect(userContentBlock).toContain('var(--chat-user-glass-bg)');
+    expect(userContentBlock).toContain('var(--chat-user-glass-border)');
+    expect(userContentBlock).toContain('var(--chat-user-glass-shadow)');
+    expect(userContentBlock).toContain('color: hsl(var(--foreground))');
+    expect(userContentBlock).toContain('backdrop-filter:');
+
+    ['--chat-user-glass-bg', '--chat-user-glass-border', '--chat-user-glass-shadow'].forEach(
+      token => {
+        expect(lightBlock).toContain(token);
+        expect(darkBlock).toContain(token);
+      },
+    );
   });
 });
