@@ -154,14 +154,18 @@ import { ProgressiveBlur } from '../effects';
   background-color: hsl(var(--background));
 }
 
-/* ── user turn — solid primary bubble, matches .user-content ── */
+/* ── user turn — neutral glass pill, matches .user-content ── */
 .p-user {
   align-self: flex-end;
   max-width: 76%;
-  padding: 8px 13px;
-  border-radius: 12px 12px 4px 12px;
-  background-color: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
+  padding: 8px 14px;
+  border-radius: 18px;
+  background: var(--chat-user-glass-bg);
+  color: hsl(var(--foreground));
+  border: 1px solid var(--chat-user-glass-border);
+  box-shadow: var(--chat-user-glass-shadow);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
   font-size: var(--font-size-dense);
   animation: p-user-flow 12s linear both;
 }
