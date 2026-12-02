@@ -1,10 +1,20 @@
 <template>
-  <div class="chat-panel">
+  <div class="chat-panel" :class="{ 'chat-panel--has-minimap': showHistoryMinimap }">
     <div v-if="$slots.header" class="chat-header">
       <slot name="header" />
     </div>
 
     <div class="chat-messages">
+      <ChatHistoryMinimap
+        v-if="showHistoryMinimap"
+        class="chat-panel-minimap"
+        :turns="chatTurns"
+        :active-turn-index="activeTurnIndex"
+        :bookmarked-ids="bookmarkedTurnIds"
+        @jump="handleJumpToTurn"
+        @toggle-bookmark="handleToggleBookmark"
+      />
+
       <ScrollArea ref="scrollbarRef" class="h-full">
         <div v-if="messages.length === 0 && !isLoading" class="empty-state">
           <slot name="empty">
@@ -23,131 +33,142 @@
           :scroll-ref="viewportEl"
           :item-size="160"
         >
-          <AgentMessageBubble
-            :message="msg"
-            :iteration-index="iterationIndexMap[msg.id]"
-            :can-retry="!recoveryBusy"
-            :historical="messages.findIndex(message => message.id === msg.id) < currentTurnStart"
-            @review-permissions="reviewingTool = $event"
-            @retry-tool-call="retryToolCall"
-          />
-          <template
-            v-if="
-              msg.role === 'assistant' &&
-              !disabled &&
-              msg.toolCalls?.some((tc: AgentToolCall) => tc.requiresConfirmation)
-            "
-          >
-            <ToolConfirmationCard
-              v-for="tc in msg.toolCalls.filter((tc: AgentToolCall) => tc.requiresConfirmation)"
-              :key="tc.id"
-              :tool-call="tc"
-              @confirm="handleConfirmation(msg.id, $event)"
+          <div class="chat-thread-column">
+            <AgentMessageBubble
+              :data-turn-id="
+                msg.role === 'user' || (msg.role as string) === 'USER' ? msg.id : undefined
+              "
+              :message="msg"
+              :iteration-index="iterationIndexMap[msg.id]"
+              :can-retry="!recoveryBusy"
+              :historical="messages.findIndex(message => message.id === msg.id) < currentTurnStart"
+              @review-permissions="reviewingTool = $event"
+              @retry-tool-call="retryToolCall"
             />
-          </template>
+            <template
+              v-if="
+                msg.role === 'assistant' &&
+                !disabled &&
+                msg.toolCalls?.some((tc: AgentToolCall) => tc.requiresConfirmation)
+              "
+            >
+              <ToolConfirmationCard
+                v-for="tc in msg.toolCalls.filter((tc: AgentToolCall) => tc.requiresConfirmation)"
+                :key="tc.id"
+                :tool-call="tc"
+                @confirm="handleConfirmation(msg.id, $event)"
+              />
+            </template>
+          </div>
         </Virtualizer>
 
-        <div v-if="error" class="error-banner">
-          <span class="i-carbon-warning h-4 w-4" />
-          <span class="text-xs">{{ error }}</span>
-          <button class="error-settings-btn" @click="router.push('/setting')">
-            {{ $t('setting.ai.configGpt') }}
-          </button>
+        <div v-if="error" class="chat-thread-column">
+          <div class="error-banner">
+            <span class="i-carbon-warning h-4 w-4" />
+            <span class="text-xs">{{ error }}</span>
+            <button class="error-settings-btn" @click="router.push('/setting')">
+              {{ $t('setting.ai.configGpt') }}
+            </button>
+          </div>
         </div>
       </ScrollArea>
     </div>
 
     <div class="chat-input-area">
-      <p
-        v-if="awaitingDecision"
-        role="status"
-        class="text-xs text-foreground mb-2 flex gap-2 items-center"
-      >
-        <span aria-hidden="true" class="i-carbon-pause-filled shrink-0 h-3.5 w-3.5" />
-        {{ t('dataStudio.agent.message.awaitingPermissionDecision') }}
-      </p>
-      <div v-if="stopReason && stopMessage" class="loop-stopped-banner" role="status">
-        <div class="loop-stopped-banner__body">
-          <span class="loop-stopped-banner__icon i-carbon-pause-filled" />
-          <div class="loop-stopped-banner__texts">
-            <span class="loop-stopped-banner__message">{{ stopMessage }}</span>
-            <span class="loop-stopped-banner__hint">{{ t('chat.loopStopped.continueHint') }}</span>
+      <div class="chat-thread-column">
+        <p
+          v-if="awaitingDecision"
+          role="status"
+          class="text-xs text-foreground mb-2 flex gap-2 items-center"
+        >
+          <span aria-hidden="true" class="i-carbon-pause-filled shrink-0 h-3.5 w-3.5" />
+          {{ t('dataStudio.agent.message.awaitingPermissionDecision') }}
+        </p>
+        <div v-if="stopReason && stopMessage" class="loop-stopped-banner" role="status">
+          <div class="loop-stopped-banner__body">
+            <span class="loop-stopped-banner__icon i-carbon-pause-filled" />
+            <div class="loop-stopped-banner__texts">
+              <span class="loop-stopped-banner__message">{{ stopMessage }}</span>
+              <span class="loop-stopped-banner__hint">
+                {{ t('chat.loopStopped.continueHint') }}
+              </span>
+            </div>
+          </div>
+          <div class="loop-stopped-banner__actions">
+            <button
+              class="loop-stopped-banner__action loop-stopped-banner__action--secondary"
+              type="button"
+              :disabled="disabled || isLoading"
+              @click="handleStop"
+            >
+              {{ t('chat.loopStopped.stopButton') }}
+            </button>
+            <button
+              class="loop-stopped-banner__action loop-stopped-banner__action--primary"
+              type="button"
+              :disabled="disabled || isLoading"
+              @click="handleContinue"
+            >
+              {{ t('chat.loopStopped.continueButton') }}
+            </button>
           </div>
         </div>
-        <div class="loop-stopped-banner__actions">
-          <button
-            class="loop-stopped-banner__action loop-stopped-banner__action--secondary"
-            type="button"
-            :disabled="disabled || isLoading"
-            @click="handleStop"
-          >
-            {{ t('chat.loopStopped.stopButton') }}
-          </button>
-          <button
-            class="loop-stopped-banner__action loop-stopped-banner__action--primary"
-            type="button"
-            :disabled="disabled || isLoading"
-            @click="handleContinue"
-          >
-            {{ t('chat.loopStopped.continueButton') }}
-          </button>
+
+        <slot name="input-prepend" />
+
+        <div class="chat-input-wrapper" :class="{ 'chat-input-wrapper--disabled': disabled }">
+          <textarea
+            v-model="inputText"
+            class="chat-textarea"
+            rows="3"
+            :disabled="disabled"
+            :placeholder="disabled && disabledPlaceholder ? disabledPlaceholder : inputPlaceholder"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            data-form-type="other"
+            @keydown.enter.exact="onEnterKeydown"
+          />
+
+          <div class="chat-toolbar">
+            <div class="toolbar-left">
+              <slot name="toolbar-left" />
+            </div>
+
+            <div class="toolbar-center">
+              <ContextIndicator
+                v-if="sessionId"
+                ref="contextIndicatorRef"
+                :session-id="sessionId"
+                :settings="contextSettings ?? null"
+                :read-only="disabled"
+              />
+              <ModelPicker
+                v-if="showModelPicker && !disabled"
+                :groups="modelGroups"
+                :model-value="selectedModelId"
+                :recent-model-ids="recentModelIds"
+                :compact="compact"
+                @open="onModelPickerOpen"
+                @update:model-value="onModelChange"
+              />
+            </div>
+
+            <button
+              class="send-button"
+              :class="{ 'send-button--blocked': modelVerified === false }"
+              :disabled="disabled || (!canSend && modelVerified !== false)"
+              @click="handleSend"
+            >
+              <Spinner v-if="isLoading" size="sm" />
+              <span v-else class="i-carbon-arrow-up h-4 w-4" />
+            </button>
+          </div>
         </div>
+
+        <slot name="input-append" />
       </div>
-
-      <slot name="input-prepend" />
-
-      <div class="chat-input-wrapper" :class="{ 'chat-input-wrapper--disabled': disabled }">
-        <textarea
-          v-model="inputText"
-          class="chat-textarea"
-          rows="3"
-          :disabled="disabled"
-          :placeholder="disabled && disabledPlaceholder ? disabledPlaceholder : inputPlaceholder"
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="off"
-          spellcheck="false"
-          data-form-type="other"
-          @keydown.enter.exact="onEnterKeydown"
-        />
-
-        <div class="chat-toolbar">
-          <div class="toolbar-left">
-            <slot name="toolbar-left" />
-          </div>
-
-          <div class="toolbar-center">
-            <ContextIndicator
-              v-if="sessionId"
-              ref="contextIndicatorRef"
-              :session-id="sessionId"
-              :settings="contextSettings ?? null"
-              :read-only="disabled"
-            />
-            <ModelPicker
-              v-if="showModelPicker && !disabled"
-              :groups="modelGroups"
-              :model-value="selectedModelId"
-              :recent-model-ids="recentModelIds"
-              :compact="compact"
-              @open="onModelPickerOpen"
-              @update:model-value="onModelChange"
-            />
-          </div>
-
-          <button
-            class="send-button"
-            :class="{ 'send-button--blocked': modelVerified === false }"
-            :disabled="disabled || (!canSend && modelVerified !== false)"
-            @click="handleSend"
-          >
-            <Spinner v-if="isLoading" size="sm" />
-            <span v-else class="i-carbon-arrow-up h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      <slot name="input-append" />
     </div>
     <ToolPermissionReview
       v-if="!disabled && reviewingTool && sessionId"
@@ -172,6 +193,7 @@ import type { ChatMessage } from '@/types/chat';
 import type { AgentToolCall } from '@/store/dataStudioStore';
 import { ToolPermissionReview } from '@/components/ai-permissions';
 import AgentMessageBubble from './agent-message-bubble.vue';
+import ChatHistoryMinimap from './chat-history-minimap.vue';
 import ToolConfirmationCard from '@/views/data-studio/components/tool-confirmation-card.vue';
 import ModelPicker from './model-picker.vue';
 import ContextIndicator from './context-indicator.vue';
@@ -184,6 +206,12 @@ import {
   shouldRestickOnLengthChange,
   computeStreamingSignature,
   isStatusDoneTransition,
+  extractChatTurns,
+  findActiveTurnForMessageIndex,
+  loadBookmarkedTurnIds,
+  saveBookmarkedTurnIds,
+  toggleBookmarkedTurnId,
+  type ChatTurnItem,
 } from '@/common';
 
 const { t } = useI18n();
@@ -247,6 +275,7 @@ const emit = defineEmits<{
 const scrollbarRef = ref<{ viewportElement: HTMLElement | null } | null>(null);
 const viewportEl = ref<HTMLElement | null>(null);
 const virtualizerRef = ref<{
+  findItemIndex: (offset: number) => number;
   scrollToIndex: (
     index: number,
     options?: { align?: 'start' | 'center' | 'end' | 'nearest' },
@@ -311,7 +340,57 @@ let lastScrollTop = 0;
 let statusDoneTimer: ReturnType<typeof setTimeout> | undefined;
 let appendScrollTimer: ReturnType<typeof setTimeout> | undefined;
 
+const chatTurns = computed(() => extractChatTurns(props.messages));
+const showHistoryMinimap = computed(
+  () => props.feature === 'dataStudio' && chatTurns.value.length >= 2,
+);
+const activeTurnIndex = ref(-1);
+const bookmarkedTurnIds = ref<string[]>([]);
+
+const bookmarkStorageKey = computed(() =>
+  props.sessionId ? `dockit:chat-bookmarks:${props.sessionId}` : null,
+);
+
+const reloadBookmarks = () => {
+  bookmarkedTurnIds.value = bookmarkStorageKey.value
+    ? loadBookmarkedTurnIds(bookmarkStorageKey.value)
+    : [];
+};
+
+const handleToggleBookmark = (turnId: string) => {
+  const updated = toggleBookmarkedTurnId(bookmarkedTurnIds.value, turnId);
+  bookmarkedTurnIds.value = updated;
+  if (bookmarkStorageKey.value) saveBookmarkedTurnIds(bookmarkStorageKey.value, updated);
+};
+
 const getViewport = (): HTMLElement | null => scrollbarRef.value?.viewportElement ?? null;
+
+const syncActiveTurnFromViewport = (el: HTMLElement) => {
+  if (chatTurns.value.length === 0) {
+    activeTurnIndex.value = -1;
+    return;
+  }
+  if (checkIsNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight)) {
+    activeTurnIndex.value = chatTurns.value.length - 1;
+    return;
+  }
+  if (virtualizerRef.value) {
+    const startIndex = virtualizerRef.value.findItemIndex(el.scrollTop + 72);
+    activeTurnIndex.value = findActiveTurnForMessageIndex(chatTurns.value, startIndex);
+  }
+};
+
+const handleJumpToTurn = (turn: ChatTurnItem) => {
+  stickToBottom.value = false;
+  activeTurnIndex.value = turn.turnIndex;
+  if (virtualizerRef.value) {
+    virtualizerRef.value.scrollToIndex(turn.messageIndex, { align: 'start' });
+    requestAnimationFrame(() => {
+      const el = getViewport();
+      if (el) lastScrollTop = el.scrollTop;
+    });
+  }
+};
 
 const handleViewportScroll = () => {
   const el = getViewport();
@@ -321,6 +400,7 @@ const handleViewportScroll = () => {
   if (decision === 'stick') stickToBottom.value = true;
   else if (decision === 'release') stickToBottom.value = false;
   lastScrollTop = el.scrollTop;
+  syncActiveTurnFromViewport(el);
 };
 
 let scrollRafId = 0;
@@ -415,7 +495,21 @@ watch(
 // :key / v-if), so onMounted does not re-run — force a scroll per session.
 watch(
   () => props.sessionId,
-  () => forceScrollToBottom(),
+  () => {
+    reloadBookmarks();
+    forceScrollToBottom();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => chatTurns.value.length,
+  count => {
+    if (count === 0) activeTurnIndex.value = -1;
+    else if (stickToBottom.value || activeTurnIndex.value < 0 || activeTurnIndex.value >= count)
+      activeTurnIndex.value = count - 1;
+  },
+  { immediate: true },
 );
 
 const canSend = computed(
@@ -564,6 +658,8 @@ onBeforeUnmount(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
+  container-name: chat-panel;
 }
 
 .chat-header {
@@ -576,9 +672,10 @@ onBeforeUnmount(() => {
 }
 
 .chat-messages {
+  position: relative;
   flex: 1;
   height: 0;
-  padding: 8px 0 8px 8px;
+  padding: 0;
   /* Buffer at the bottom so the last streamed line never sits flush against
      the chat input area; keeps the latest content visually clear. */
   scroll-padding-bottom: 16px;
@@ -587,7 +684,38 @@ onBeforeUnmount(() => {
 .chat-messages :deep([data-radix-scroll-area-viewport]) > div {
   /* Virtua may render at an exact fit; this ensures the last bubble has
      breathing room above the input toolbar during streaming. */
-  padding-bottom: 16px;
+  padding-top: 16px;
+  padding-bottom: 20px;
+}
+
+.chat-thread-column {
+  width: 100%;
+  max-width: 780px;
+  margin-inline: auto;
+  padding-inline: 12px;
+}
+
+@container chat-panel (max-width: 639px) {
+  .chat-panel-minimap {
+    display: none;
+  }
+}
+
+@container chat-panel (min-width: 640px) {
+  .chat-thread-column {
+    padding-inline: 24px;
+  }
+
+  .chat-panel--has-minimap .chat-thread-column {
+    padding-left: 48px;
+    padding-right: 24px;
+  }
+}
+
+@container chat-panel (min-width: 880px) {
+  .chat-panel--has-minimap .chat-thread-column {
+    padding-inline: 24px;
+  }
 }
 
 .empty-state {
@@ -633,8 +761,14 @@ onBeforeUnmount(() => {
 }
 
 .chat-input-area {
-  padding: 8px;
+  padding: 8px 0 12px;
   position: relative;
+}
+
+@container chat-panel (min-width: 640px) {
+  .chat-input-area {
+    padding: 8px 0 16px;
+  }
 }
 
 .loop-stopped-banner {
