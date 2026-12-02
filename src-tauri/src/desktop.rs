@@ -3,7 +3,9 @@ use std::time::Duration;
 
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{App, AppHandle, Manager, WindowEvent, Wry};
+use tauri::{
+    App, AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent, Wry,
+};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::mcp_bridge::BridgeStopReason;
@@ -13,6 +15,9 @@ const SHOW_WINDOW: &str = "tray-show-window";
 const UNLOCK_BRIDGE: &str = "tray-unlock-bridge";
 const COPY_BRIDGE_URL: &str = "tray-copy-bridge-url";
 const QUIT: &str = "tray-quit";
+/// Logical minimum matching `minWidth`/`minHeight` of the main window in
+/// `tauri.conf.json`.
+const MIN_WINDOW_SIZE: (f64, f64) = (900.0, 600.0);
 const STATUS_REFRESH: Duration = Duration::from_secs(5);
 
 /// Localized tray copy. Product nouns ("MCP Bridge", backend client
@@ -150,6 +155,10 @@ pub(crate) fn setup(app: &App) {
     }
 
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        // The window-state plugin restores saved geometry while the window is
+        // still hidden; keep it on-screen and above the configured minimum
+        // before it is shown.
+        clamp_window_to_monitor(&window);
         let main_window = window.clone();
         window.on_window_event(move |event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -174,6 +183,43 @@ pub(crate) fn show_main_window(app: &AppHandle) {
         {
             eprintln!("Could not restore the main window: {error}");
         }
+    }
+}
+
+/// Keep the restored window on the monitor it opened on. Saved window state
+/// stores physical pixels, so geometry written on a display with a different
+/// scale factor, or on a monitor that has since been disconnected, can reopen
+/// the window oversized, below the configured minimum, or off-screen.
+fn clamp_window_to_monitor(window: &WebviewWindow<Wry>) {
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let (Ok(size), Ok(position)) = (window.outer_size(), window.outer_position()) else {
+        return;
+    };
+    let factor = monitor.scale_factor();
+    let (min_width, min_height) = MIN_WINDOW_SIZE;
+    let min_width = (min_width * factor).round() as u32;
+    let min_height = (min_height * factor).round() as u32;
+    let monitor_origin = monitor.position();
+    let monitor_size = monitor.size();
+
+    let width = size.width.max(min_width).min(monitor_size.width);
+    let height = size.height.max(min_height).min(monitor_size.height);
+    let x = position.x.clamp(
+        monitor_origin.x,
+        monitor_origin.x + monitor_size.width as i32 - width as i32,
+    );
+    let y = position.y.clamp(
+        monitor_origin.y,
+        monitor_origin.y + monitor_size.height as i32 - height as i32,
+    );
+
+    if width != size.width || height != size.height {
+        let _ = window.set_size(PhysicalSize::new(width, height));
+    }
+    if x != position.x || y != position.y {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
     }
 }
 

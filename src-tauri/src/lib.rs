@@ -147,6 +147,7 @@ pub fn run() {
             desktop::show_main_window(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             crate::ai_permissions::get_ai_permissions,
             ai_permissions::invocation::get_ai_context,
