@@ -10,6 +10,7 @@ export * from './jsonify.ts';
 export * from './constants';
 export * from './retry';
 export * from './scrollStickiness';
+export * from './chatTurnHistory';
 export * from './asyncUtils';
 export * from './featureFlags';
 export * from './entitlement';
