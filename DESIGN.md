@@ -47,6 +47,8 @@ Use roughly 1.4–1.6 for ordinary text; code follows editor settings. Fixed-hei
 
 Keep localized workspace titles in the top bar and start the feature and utility rails below it. On macOS, leave room for the native traffic lights. The rounded workspace owns the outer edge and uses one 1px divider at 60% border-token opacity.
 
+Open Task Manager and AI Assistant from the utility rail, one pane at a time, at 420px wide (AI Assistant resizes 320–600px). Render the open pane's title, actions, and close control in a 40px strip at the window's top-right over the pane column, so the pane body starts directly below the top bar with no header row of its own.
+
 In Data Studio, start the rounded conversation pane at the top of the workspace. The conversation title, session actions, and sidebar toggle share a 40px row. On macOS this row shares the native traffic-light area. Keep 80px clear for visible traffic lights and keep the toggle in place as history collapses. Extend the rounded conversation pane to the icon rail below the title row when history is closed. Ease the title and workspace tracks together over 320ms on open and 280ms on close. Keep the toggle anchored and switch immediately when Reduce Motion is active.
 
 ### Baseline dimensions
@@ -58,6 +60,7 @@ In Data Studio, start the rounded conversation pane at the top of the workspace.
 | Workspace leading corners | 8px | `layout/index.vue`, `views/data-studio/index.vue` |
 | Data Studio conversation sidebar | 232px | `views/data-studio/index.vue` |
 | Right utility rail | 40px wide, 40px entries, 20px icons | `tool-bar-right.vue` |
+| Utility pane | 420px wide (AI Assistant resize range 320–600px), title strip 40px | `layout/index.vue`, `task-manager-box.vue`, `chatbot-box.vue` |
 | Editor toolbar | 36px (`--tool-bar-height`), controls 28px | `tool-bar.vue` |
 | Connect page tabs | ~32px triggers: `6px 16px 6px 10px` padding, 13px labels | `connect/index.vue` |
 | Connection cards | 240px columns, min-height 140px, 12px padding, 8px radius, 28px icon wrapper, 16px vendor logo | `connect-list.vue` |

@@ -13,6 +13,25 @@
       reverse
     />
 
+    <!-- Header actions render in the window bar above the pane -->
+    <Teleport to="#app-pane-header-actions" defer>
+      <button
+        class="header-icon-btn"
+        :title="$t('dataStudio.history.newChat')"
+        @click="handleNewSession"
+      >
+        <span class="i-carbon-add h-4 w-4" />
+      </button>
+      <button
+        class="header-icon-btn"
+        :class="{ 'header-icon-btn--active': historyPanelOpen }"
+        :title="$t('dataStudio.history.title')"
+        @click="historyPanelOpen = !historyPanelOpen"
+      >
+        <span class="i-carbon-time h-4 w-4" />
+      </button>
+    </Teleport>
+
     <PaidGate feature="ai" compact class="h-full w-full">
       <!-- Session history slide-over -->
       <transition name="history-slide">
@@ -78,28 +97,7 @@
           @confirm-tool-call="handleConfirmation"
           @model-change="onModelChange"
           @model-picker-open="syncAllProviderModels"
-        >
-          <template #header>
-            <div class="header-title">{{ $t('aside.chatBot') }}</div>
-            <div class="header-actions">
-              <button
-                class="header-icon-btn"
-                :title="$t('dataStudio.history.newChat')"
-                @click="handleNewSession"
-              >
-                <span class="i-carbon-add h-4 w-4" />
-              </button>
-              <button
-                class="header-icon-btn"
-                :class="{ 'header-icon-btn--active': historyPanelOpen }"
-                :title="$t('dataStudio.history.title')"
-                @click="historyPanelOpen = !historyPanelOpen"
-              >
-                <span class="i-carbon-time h-4 w-4" />
-              </button>
-            </div>
-          </template>
-        </ChatPanel>
+        />
       </div>
 
       <DeleteSessionDialog
@@ -332,17 +330,6 @@ onMounted(async () => {
   .history-slide-leave-active {
     transition-duration: 0.01ms !important;
   }
-}
-
-.header-title {
-  font-size: var(--font-size-title);
-  font-weight: bold;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
 }
 
 .header-icon-btn {
