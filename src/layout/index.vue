@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 0;
   right: var(--app-utility-rail-width, 40px);
-  width: var(--utility-pane-width, 420px);
+  width: var(--utility-pane-width, 428px);
   height: var(--app-titlebar-height);
   display: flex;
   align-items: center;
