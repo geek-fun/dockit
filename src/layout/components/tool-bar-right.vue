@@ -81,11 +81,12 @@ const smallNavList = ref([
 <style scoped>
 .tool-bar-right {
   --aside-width: 40px;
+  padding-top: var(--workspace-rail-inset-top, 0px);
   width: var(--aside-width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid hsl(var(--border));
+  border-left: 1px solid var(--workspace-divider);
 }
 
 .icon-item {

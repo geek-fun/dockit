@@ -148,11 +148,12 @@ const goToImportExport = (task: BackgroundTask) => {
 
 <style scoped>
 .task-manager-container {
-  height: 100%;
+  height: calc(100% - var(--workspace-rail-inset-top, 0px));
+  margin-top: var(--workspace-rail-inset-top, 0px);
   width: 400px;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid hsl(var(--border));
+  border-left: 1px solid var(--workspace-divider);
 }
 
 .task-manager-header {

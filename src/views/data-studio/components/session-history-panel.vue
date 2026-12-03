@@ -353,6 +353,9 @@ const handleCommitRename = async (session: AgentSession, rawValue: string) => {
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
+
+.history-panel--overlay {
   background: hsl(var(--background));
 }
 
