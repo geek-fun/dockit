@@ -1,17 +1,16 @@
 <template>
   <div class="task-manager-container">
+    <!-- Header actions render in the window bar above the pane -->
+    <Teleport to="#app-pane-header-actions" defer>
+      <button
+        class="clear-btn"
+        :disabled="!hasDismissable"
+        @click="importExportStore.clearCompletedTasks()"
+      >
+        {{ $t('taskManager.clearCompleted') }}
+      </button>
+    </Teleport>
     <PaidGate feature="import_export" compact class="h-full w-full">
-      <div class="task-manager-header">
-        <div class="header-title">{{ $t('aside.taskManager') }}</div>
-        <button
-          class="clear-btn"
-          :disabled="!hasDismissable"
-          @click="importExportStore.clearCompletedTasks()"
-        >
-          {{ $t('taskManager.clearCompleted') }}
-        </button>
-      </div>
-
       <div class="task-list">
         <ScrollArea class="h-full">
           <div v-if="runningTasks.length === 0" class="empty-state">
@@ -148,26 +147,17 @@ const goToImportExport = (task: BackgroundTask) => {
 
 <style scoped>
 .task-manager-container {
-  height: 100%;
-  width: 400px;
+  height: calc(100% - var(--workspace-rail-inset-top, 0px));
+  margin-top: var(--workspace-rail-inset-top, 0px);
+  margin-left: 8px;
+  width: 420px;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid hsl(var(--border));
-}
-
-.task-manager-header {
-  height: 40px;
-  padding: 0 15px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 1px solid hsl(var(--border));
-  flex-shrink: 0;
-}
-
-.header-title {
-  font-size: var(--font-size-title);
-  font-weight: bold;
+  border-width: 1px 0 1px 1px;
+  border-style: solid;
+  border-color: var(--workspace-divider);
+  border-radius: var(--radius) 0 0 var(--radius);
+  background-color: hsl(var(--background));
 }
 
 .clear-btn {

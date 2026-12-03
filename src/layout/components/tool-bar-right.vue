@@ -1,6 +1,10 @@
 <template>
-  <task-manager-box v-if="taskManager.active" id="task-manager-pane" @close="closeTaskManager" />
-  <chatbot-box v-if="chatBot.active" />
+  <task-manager-box
+    v-if="activePanel === 'task-manager'"
+    id="task-manager-pane"
+    @close="emit('close')"
+  />
+  <chatbot-box v-if="activePanel === 'chat-bot'" />
   <div class="tool-bar-right">
     <TooltipProvider>
       <the-aside-icon
@@ -10,15 +14,15 @@
       >
         <div
           class="icon-item"
-          :class="{ active: isPanelOpen(item.id) }"
+          :class="{ active: activePanel === item.id }"
           :aria-label="$t(`aside.${item.name}`)"
-          :aria-expanded="isPanelOpen(item.id)"
-          :aria-controls="isPanelOpen(item.id) ? item.panelId : undefined"
+          :aria-expanded="activePanel === item.id"
+          :aria-controls="activePanel === item.id ? item.panelId : undefined"
           role="button"
           tabindex="0"
-          @click="navClick(item)"
-          @keydown.enter="navClick(item)"
-          @keydown.space.prevent="navClick(item)"
+          @click="emit('toggle', item.id)"
+          @keydown.enter="emit('toggle', item.id)"
+          @keydown.space.prevent="emit('toggle', item.id)"
         >
           <span :class="[item.iconClass, 'h-5 w-5']" />
           <span v-if="item.id === 'task-manager' && runningTaskCount > 0" class="task-badge">
@@ -39,30 +43,27 @@ import TaskManagerBox from './task-manager-box.vue';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useImportExportStore } from '../../store';
 
-const importExportStore = useImportExportStore();
-const { runningTaskCount } = storeToRefs(importExportStore);
+export type UtilityPanel = 'chat-bot' | 'task-manager';
 
-const chatBot = ref({ active: false });
-const taskManager = ref({ active: false });
+defineProps<{
+  activePanel: UtilityPanel | null;
+}>();
 
-const isPanelOpen = (id: string) =>
-  id === 'chat-bot' ? chatBot.value.active : taskManager.value.active;
+const emit = defineEmits<{
+  toggle: [panel: UtilityPanel];
+  close: [];
+}>();
 
-const navClick = (item: { id: string }) => {
-  if (item.id === 'chat-bot') {
-    chatBot.value.active = !chatBot.value.active;
-    if (chatBot.value.active) taskManager.value.active = false;
-  } else if (item.id === 'task-manager') {
-    taskManager.value.active = !taskManager.value.active;
-    if (taskManager.value.active) chatBot.value.active = false;
-  }
-};
+const { runningTaskCount } = storeToRefs(useImportExportStore());
 
-const closeTaskManager = () => {
-  taskManager.value.active = false;
-};
-
-const smallNavList = ref([
+const smallNavList = ref<
+  Array<{
+    id: UtilityPanel;
+    panelId: string;
+    iconClass: string;
+    name: string;
+  }>
+>([
   {
     id: 'task-manager',
     panelId: 'task-manager-pane',
@@ -81,11 +82,12 @@ const smallNavList = ref([
 <style scoped>
 .tool-bar-right {
   --aside-width: 40px;
+  padding-top: var(--workspace-rail-inset-top, 0px);
   width: var(--aside-width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid hsl(var(--border));
+  border-left: 1px solid var(--workspace-divider);
 }
 
 .icon-item {

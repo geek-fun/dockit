@@ -70,6 +70,12 @@
         "minHeight": 600,
         "center": true,
         "acceptFirstMouse": true,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 18
+        },
+        "hiddenTitle": true,
         "visible": false,
         "useHttpsScheme": true
       }

@@ -166,12 +166,11 @@ const navClick = (item: RouteItem) => {
 
 <style scoped>
 .left-aside {
-  --aside-width: 56px;
-  width: var(--aside-width);
+  width: var(--app-nav-rail-width);
+  flex-shrink: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid hsl(var(--border));
 }
 
 .main-nav {
