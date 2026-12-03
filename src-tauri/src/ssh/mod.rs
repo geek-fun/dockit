@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod config;
+pub mod forwarding;
 pub mod http_proxy;
 pub mod socks5;
 pub mod ssh_config;

@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use fast_socks5::server::{transfer, Socks5ServerProtocol};
+use fast_socks5::server::Socks5ServerProtocol;
 use fast_socks5::util::target_addr::TargetAddr;
 use fast_socks5::{ReplyError, Socks5Command};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -61,7 +61,7 @@ where
         TargetAddr::Domain(h, p) => (h, p),
         TargetAddr::Ip(addr) => (addr.ip().to_string(), addr.port()),
     };
-    let outbound_stream = match outbound(&host, port).await {
+    let mut outbound_stream = match outbound(&host, port).await {
         Ok(stream) => stream,
         Err(e) => {
             // Reply before closing so clients see a failure, not a bare
@@ -71,12 +71,14 @@ where
         }
     };
     let bind_addr = SocketAddr::from(([127, 0, 0, 1], 0));
-    let client_stream = proto
+    let mut client_stream = proto
         .reply_success(bind_addr)
         .await
         .map_err(|e| e.to_string())?;
-    let _ = transfer(client_stream, outbound_stream).await;
-    Ok(())
+    tokio::io::copy_bidirectional(&mut client_stream, &mut outbound_stream)
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 /// Dual-protocol tunnel server: reads the first byte and dispatches to the

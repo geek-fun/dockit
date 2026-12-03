@@ -16,6 +16,9 @@ use crate::ssh::config::{
     default_connect_timeout_secs, SshTunnelConfig, TunnelMode, IDLE_PING_TIMEOUT_SECS,
     INITIAL_RECONNECT_DELAY_SECS, MAX_RECONNECT_ATTEMPTS, MAX_RECONNECT_DELAY_SECS,
 };
+use crate::ssh::forwarding::{
+    self, direct_channel, local_origin, RemoteRoutes, Rule, RunningTunnel, Traffic,
+};
 use crate::ssh::http_proxy::connect_via_http_proxy;
 use crate::ssh::socks5::{run_dual_proxy_server, DuplexStream, OutboundFn};
 
@@ -24,11 +27,28 @@ const BUFFER_SIZE: usize = 65536;
 // ── SshClient handler ──
 
 struct SshClient {
+    routes: RemoteRoutes,
     verify_host_key: bool,
 }
 
 impl client::Handler for SshClient {
     type Error = russh::Error;
+
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        address: &str,
+        port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        if self.routes.dispatch(address, port, channel) {
+            reply.accept().await;
+        }
+        Ok(())
+    }
 
     async fn check_server_key(
         &mut self,
@@ -433,7 +453,15 @@ fn read_u32(bytes: &[u8], pos: &mut usize) -> Result<u32, String> {
 /// none configured), it silently falls back to a direct connection — the
 /// UI shows a warning when this happens, so the tunnel still starts.
 async fn connect_ssh(config: &SshTunnelConfig) -> Result<Handle<SshClient>, String> {
+    connect_ssh_with_routes(config, RemoteRoutes::default()).await
+}
+
+async fn connect_ssh_with_routes(
+    config: &SshTunnelConfig,
+    routes: RemoteRoutes,
+) -> Result<Handle<SshClient>, String> {
     let handler = SshClient {
+        routes,
         verify_host_key: config.verify_host_key,
     };
     let cfg = Arc::new(ssh_client_config());
@@ -537,15 +565,7 @@ async fn forward_loop(
             break;
         }
 
-        let mut channel = match session
-            .channel_open_direct_tcpip(
-                remote_host,
-                remote_port.into(),
-                peer_addr.ip().to_string(),
-                peer_addr.port().into(),
-            )
-            .await
-        {
+        let mut channel = match direct_channel(session, remote_host, remote_port, peer_addr).await {
             Ok(c) => c,
             Err(e) => {
                 log::error!("SSH direct-tcpip channel open failed: {}", e);
@@ -740,6 +760,26 @@ struct TunnelEntry {
     local_port: u16,
 }
 
+/// A forwarding rule owns its SSH connection and releases it when dropped.
+pub struct RuleTunnel {
+    tunnel: RunningTunnel,
+    session: Arc<Handle<SshClient>>,
+}
+
+impl RuleTunnel {
+    pub fn listen_address(&self) -> std::net::SocketAddr {
+        self.tunnel.listen
+    }
+
+    pub fn traffic(&self) -> Traffic {
+        self.tunnel.traffic()
+    }
+
+    pub async fn stop(&mut self) -> Result<(), String> {
+        self.tunnel.stop(&self.session).await
+    }
+}
+
 pub struct TunnelManager {
     tunnels: Mutex<HashMap<String, TunnelEntry>>,
 }
@@ -755,6 +795,21 @@ impl TunnelManager {
         Self {
             tunnels: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Open an explicit forwarding rule, independently of database connection tunnels.
+    pub async fn start_rule(
+        &self,
+        config: &SshTunnelConfig,
+        rule: Rule,
+    ) -> Result<RuleTunnel, String> {
+        let routes = RemoteRoutes::default();
+        let mut session = connect_ssh_with_routes(config, routes.clone()).await?;
+        let timeout = config.connect_timeout_secs.max(1);
+        authenticate_session(&mut session, config, timeout).await?;
+        let session = Arc::new(session);
+        let tunnel = forwarding::start(session.clone(), routes, rule).await?;
+        Ok(RuleTunnel { tunnel, session })
     }
 
     /// Start a single-hop SSH tunnel. Returns the local port once connectivity is verified.
@@ -972,8 +1027,7 @@ fn make_ssh_outbound(
                 .borrow()
                 .clone()
                 .ok_or_else(|| "SSH session not established".to_string())?;
-            let channel = handle
-                .channel_open_direct_tcpip(host, port.into(), "127.0.0.1", 0)
+            let channel = direct_channel(&handle, &host, port, local_origin())
                 .await
                 .map_err(|e| format!("SSH channel open failed: {}", e))?;
             Ok(Box::new(channel.into_stream()) as Box<dyn DuplexStream>)

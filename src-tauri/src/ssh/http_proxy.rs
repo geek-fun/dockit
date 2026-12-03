@@ -9,8 +9,6 @@ use tokio::net::TcpStream;
 
 const MAX_RESPONSE_HEADER_BYTES: usize = 8192;
 
-/// Establishes a TCP stream to `target_host:target_port` through an HTTP
-/// CONNECT proxy. `proxy_url` is `http://[user:pass@]host:port`.
 /// HTTP CONNECT proxy server: accepts a `CONNECT host:port` request, replies
 /// `200 Connection established`, then forwards the connection through
 /// `outbound` (production: SSH direct-tcpip channel; tests: direct TCP).
@@ -78,7 +76,11 @@ where
     // Open the upstream channel BEFORE replying 200: per RFC 7231 §4.3.6 a
     // 2xx CONNECT response promises the tunnel is established, so a client
     // that gets 200 must not then hit a closed stream when outbound fails.
-    let outbound_stream = match outbound(&host, port).await {
+    let host = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(&host);
+    let mut outbound_stream = match outbound(host, port).await {
         Ok(stream) => stream,
         Err(e) => {
             let _ = socket
@@ -94,10 +96,17 @@ where
     {
         return Err("CONNECT reply failed".to_string());
     }
-    let _ = fast_socks5::server::transfer(socket, outbound_stream).await;
-    Ok(())
+    let mut socket = PrefixedStream {
+        prefix: buf[header_end + 4..read].to_vec(),
+        inner: socket,
+    };
+    tokio::io::copy_bidirectional(&mut socket, &mut outbound_stream)
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
+/// Establishes a TCP stream through an HTTP CONNECT proxy.
 pub async fn connect_via_http_proxy(
     proxy_url: &str,
     target_host: &str,
