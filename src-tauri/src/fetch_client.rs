@@ -289,25 +289,25 @@ async fn resolve_url_via_ssh(
     let host = parsed.host_str().unwrap_or("localhost").to_string();
     let port = parsed.port_or_known_default().unwrap_or(9200);
 
-    let endpoint = resolve_ssh_tunnel(app, Some(ssh_config), &host, port, false).await?;
-    let ssh_enabled = ssh_config
-        .get("enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    // Only treat the request as tunneled when a tunnel was actually
-    // established (endpoint host is 127.0.0.1); with no enabled layers the
-    // endpoint equals the remote target and we must connect directly.
-    let socks5_proxy = endpoint.socks5_port.map(|p| format!("127.0.0.1:{}", p));
-    let tunnel_established = endpoint.host == "127.0.0.1" || endpoint.socks5_port.is_some();
-    let tunnel = (ssh_enabled && tunnel_established).then_some(TunnelTarget {
+    let endpoint = resolve_ssh_tunnel(
+        app,
+        Some(ssh_config),
+        &host,
+        port,
+        parsed.scheme() == "http",
+    )
+    .await?;
+    let local_port = endpoint.local_port;
+    let socks5_proxy = endpoint.socks5_port.map(|p| format!("127.0.0.1:{p}"));
+    let tunnel = local_port.map(|local_port| TunnelTarget {
         hostname: host,
-        local_port: endpoint.port,
+        local_port,
         socks5_proxy,
     });
 
     // Socks5 mode keeps the URL untouched (real host + real port): the
     // proxy routes TCP, TLS still sees the real hostname.
-    let final_url = if ssh_enabled && endpoint.socks5_port.is_none() {
+    let final_url = if local_port.is_some() && endpoint.socks5_port.is_none() {
         let mut tunneled = parsed;
         tunneled
             .set_port(Some(endpoint.port))
@@ -371,7 +371,12 @@ mod tests {
     /// URL keeps the real hostname (wiremock as the target server).
     #[tokio::test]
     async fn test_fetch_raw_socks5_via_real_socks5_proxy() {
-        use crate::ssh::socks5::{run_socks5_server, DuplexStream, OutboundFn};
+        use async_trait::async_trait;
+        use data_studio_agent::net::{
+            dial::Dialer,
+            forward::{start_dynamic, DynamicProtocol},
+            DuplexStream, NetError,
+        };
         use std::sync::Arc;
         use wiremock::matchers::method;
         use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -382,22 +387,26 @@ mod tests {
             .mount(&server)
             .await;
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let socks_port = listener.local_addr().unwrap().port();
-        // Outbound pins to the wiremock server regardless of the CONNECT
-        // target — proves the request reached the proxy with the real
-        // hostname intact (socks5h would otherwise resolve it remotely).
-        let target_addr = *server.address();
-        let outbound: OutboundFn = Arc::new(move |_host: &str, _port: u16| {
-            let target = target_addr;
-            Box::pin(async move {
-                let stream = tokio::net::TcpStream::connect((target.ip(), target.port()))
+        struct TestDialer(SocketAddr);
+        #[async_trait]
+        impl Dialer for TestDialer {
+            async fn dial(&self, host: &str, port: u16) -> Result<Box<dyn DuplexStream>, NetError> {
+                assert_eq!(host, "es.example.com");
+                assert_eq!(port, self.0.port());
+                let stream = tokio::net::TcpStream::connect(self.0)
                     .await
-                    .map_err(|e| e.to_string())?;
-                Ok(Box::new(stream) as Box<dyn DuplexStream>)
-            })
-        });
-        tokio::spawn(run_socks5_server(listener, outbound));
+                    .map_err(|e| NetError::Connect(e.to_string()))?;
+                Ok(Box::new(stream))
+            }
+        }
+        let proxy = start_dynamic(
+            Arc::new(TestDialer(*server.address())),
+            ([127, 0, 0, 1], 0).into(),
+            DynamicProtocol::Socks5,
+        )
+        .await
+        .unwrap();
+        let socks_port = proxy.listen.port();
 
         let tunnel = TunnelTarget {
             hostname: "es.example.com".to_string(),

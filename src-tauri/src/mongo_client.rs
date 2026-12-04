@@ -40,33 +40,10 @@ fn encode_component(s: &str) -> String {
     form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-/// A tunnel exists only when resolve_connection_target returned the local
-/// endpoint (host 127.0.0.1); the SSH toggle alone is not enough — with no
-/// enabled transport layers the endpoint equals the remote target.
-fn tunnel_port(ssh_enabled: bool, endpoint_host: &str, endpoint_port: u16) -> Option<u16> {
-    (ssh_enabled && endpoint_host == "127.0.0.1").then_some(endpoint_port)
-}
-
-/// mongodb 3.8.0's rustls backend exposes no SNI/server_name override, so a
-/// TLS connection routed through an SSH tunnel (endpoint 127.0.0.1) can never
-/// match the remote certificate. The SSH tunnel is itself an authenticated
-/// encrypted channel, so when a tunnel is active AND TLS is enabled we skip
-/// certificate validation. Direct connections never skip (issue #472).
-/// Socks5 mode: wire the local SOCKS5 proxy and force direct connection.
-/// The URI keeps the real host, so no certificate-validation skip is needed.
+/// Keep the real MongoDB hostname in the driver when routing through SSH.
 fn apply_socks5_proxy(client_options: &mut ClientOptions, socks5_port: Option<u16>) {
     if let Some(port) = socks5_port {
         crate::common::mongo::wire_socks5_proxy(client_options, "127.0.0.1", port);
-    }
-}
-
-fn apply_tunnel_tls_skip(client_options: &mut ClientOptions, tunnel_port: Option<u16>) {
-    if tunnel_port.is_some()
-        && matches!(client_options.tls, Some(mongodb::options::Tls::Enabled(_)))
-    {
-        if let Some(mongodb::options::Tls::Enabled(ref mut opts)) = client_options.tls {
-            opts.allow_invalid_certificates = Some(true);
-        }
     }
 }
 
@@ -158,13 +135,6 @@ fn build_uri_tunneled(
     }
 }
 
-fn is_ssh_enabled(ssh_tunnel: Option<&serde_json::Value>) -> bool {
-    ssh_tunnel
-        .and_then(|tunnel| tunnel.get("enabled"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false)
-}
-
 #[tauri::command]
 pub async fn mongo_test_connection(
     app: tauri::AppHandle,
@@ -172,13 +142,14 @@ pub async fn mongo_test_connection(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_ssh_tunnel;
+    use crate::common::ssh_bridge::resolve_mongo_tunnel;
 
     let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
-    let ssh_enabled = is_ssh_enabled(ssh_tunnel.as_ref());
     let endpoint =
-        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port, false).await?;
-    let tp = tunnel_port(ssh_enabled, &endpoint.host, endpoint.port);
+        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
+    let tp = endpoint
+        .local_port
+        .filter(|_| endpoint.socks5_port.is_none());
     let uri = match build_uri_tunneled(&config, tp) {
         Ok(uri) => uri,
         Err(e) => return Ok(ApiResponse::err(400, e)),
@@ -195,8 +166,6 @@ pub async fn mongo_test_connection(
     };
     if endpoint.socks5_port.is_some() {
         apply_socks5_proxy(&mut client_options, endpoint.socks5_port);
-    } else {
-        apply_tunnel_tls_skip(&mut client_options, tp);
     }
 
     let client = match Client::with_options(client_options) {
@@ -991,13 +960,14 @@ pub async fn mongo_execute_query(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_ssh_tunnel;
+    use crate::common::ssh_bridge::resolve_mongo_tunnel;
 
     let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
-    let ssh_enabled = is_ssh_enabled(ssh_tunnel.as_ref());
     let endpoint =
-        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port, false).await?;
-    let tp = tunnel_port(ssh_enabled, &endpoint.host, endpoint.port);
+        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
+    let tp = endpoint
+        .local_port
+        .filter(|_| endpoint.socks5_port.is_none());
     let client = match build_client_tunneled(&config, tp, endpoint.socks5_port).await {
         Ok(c) => c,
         Err(e) => {
@@ -1047,8 +1017,6 @@ async fn build_client_tunneled(
         .map_err(|e| format!("Failed to parse connection options: {}", e))?;
     if socks5_port.is_some() {
         apply_socks5_proxy(&mut client_options, socks5_port);
-    } else {
-        apply_tunnel_tls_skip(&mut client_options, tunnel_port);
     }
     Client::with_options(client_options).map_err(|e| format!("Failed to create client: {}", e))
 }
@@ -1065,20 +1033,21 @@ pub async fn mongo_export_documents(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_ssh_tunnel;
+    use crate::common::ssh_bridge::resolve_mongo_tunnel;
 
     crate::entitlement::ensure_local_ultimate(
         &app.state::<crate::entitlement::EntitlementState>(),
         "Import/Export",
     )?;
 
-    let ssh_enabled = is_ssh_enabled(ssh_tunnel.as_ref());
     let endpoint =
-        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port, false).await?;
+        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
     let result = {
         let client = build_client_tunneled(
             &config,
-            tunnel_port(ssh_enabled, &endpoint.host, endpoint.port),
+            endpoint
+                .local_port
+                .filter(|_| endpoint.socks5_port.is_none()),
             endpoint.socks5_port,
         )
         .await;
@@ -1158,19 +1127,20 @@ pub async fn mongo_import_documents(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_ssh_tunnel;
+    use crate::common::ssh_bridge::resolve_mongo_tunnel;
 
     crate::entitlement::ensure_local_ultimate(
         &app.state::<crate::entitlement::EntitlementState>(),
         "Import/Export",
     )?;
 
-    let ssh_enabled = is_ssh_enabled(ssh_tunnel.as_ref());
     let endpoint =
-        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port, false).await?;
+        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
     let client = match build_client_tunneled(
         &config,
-        tunnel_port(ssh_enabled, &endpoint.host, endpoint.port),
+        endpoint
+            .local_port
+            .filter(|_| endpoint.socks5_port.is_none()),
         endpoint.socks5_port,
     )
     .await
@@ -1326,24 +1296,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn non_uri_auth_uses_the_remote_host_without_ssh() {
-        let config = MongoConnectionConfig {
-            host: "mongo.example.com".to_string(),
-            port: 27018,
-            auth: MongoAuth::None,
-            database: Some("app".to_string()),
-            tls: None,
-            tunnel_port: None,
-        };
-        assert_eq!(
-            build_uri_tunneled(&config, None).unwrap(),
-            "mongodb://mongo.example.com:27018/app"
-        );
-    }
-
-    // ── Tunnel + TLS: certificate-validation skip (issue #472 follow-up) ──
-
     fn tls_config(tls: Option<bool>) -> MongoConnectionConfig {
         MongoConnectionConfig {
             host: "mongo.example.com".to_string(),
@@ -1357,26 +1309,16 @@ mod tests {
 
     async fn parse_tunneled(tls: Option<bool>, tunnel_port: Option<u16>) -> ClientOptions {
         let uri = build_uri_tunneled(&tls_config(tls), tunnel_port).unwrap();
-        let mut options = ClientOptions::parse(&uri).await.unwrap();
-        apply_tunnel_tls_skip(&mut options, tunnel_port);
-        options
+        ClientOptions::parse(&uri).await.unwrap()
     }
 
-    /// S1: tunnel + TLS → certificate validation is skipped (driver has no
-    /// SNI override, so the 127.0.0.1 endpoint can never match the cert).
     #[tokio::test]
-    async fn tunnel_tls_skip_enabled() {
+    async fn local_tunnel_does_not_disable_tls_validation() {
         let options = parse_tunneled(Some(true), Some(51234)).await;
-        match options.tls.unwrap() {
-            mongodb::options::Tls::Enabled(opts) => {
-                assert_eq!(
-                    opts.allow_invalid_certificates,
-                    Some(true),
-                    "tunnel + TLS must skip certificate validation"
-                );
-            }
-            _ => panic!("expected TLS enabled"),
-        }
+        let Some(mongodb::options::Tls::Enabled(opts)) = options.tls else {
+            panic!("expected TLS enabled");
+        };
+        assert_ne!(opts.allow_invalid_certificates, Some(true));
     }
 
     /// S2: direct (non-tunnel) TLS connection must keep full validation.
@@ -1439,15 +1381,5 @@ mod tests {
             "Socks5 URI must keep the real host, got: {}",
             uri
         );
-    }
-
-    /// S4: the tunnel-port sentinel — the SSH toggle alone is not enough.
-    /// With no enabled transport layers the endpoint equals the remote
-    /// target, so no tunnel port must be derived (and no skip applied).
-    #[test]
-    fn tunnel_port_only_when_tunnel_established() {
-        assert_eq!(tunnel_port(true, "127.0.0.1", 51234), Some(51234));
-        assert_eq!(tunnel_port(true, "mongo.example.com", 27017), None);
-        assert_eq!(tunnel_port(false, "127.0.0.1", 51234), None);
     }
 }

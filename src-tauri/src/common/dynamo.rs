@@ -76,52 +76,81 @@ pub(crate) async fn create_dynamo_client(
         config_builder = config_builder.credentials_provider(creds);
     }
 
-    // HTTP CONNECT tunnel (AWS SDK official proxy support): keep the REAL
-    // endpoint URL (SigV4 signs the real host; TLS/SNI validate against it)
-    // and route TCP through the local CONNECT proxy into the SSH tunnel.
-    // This is the officially supported way to reach VPC DynamoDB through a
-    // bastion — rewriting endpointUrl to 127.0.0.1 would break both TLS
-    // (DynamoDB requires TLS 1.2+) and signature verification.
-    //
-    // ProxyConfig::https matches https:// targets and tunnels them via
-    // CONNECT (ProxyConfig::http only matches http:// targets, which would
-    // silently bypass the tunnel for AWS DynamoDB). Plain-HTTP DynamoDB
-    // Local never reaches this branch: ssh_bridge forces port-forward mode
-    // for http:// endpoints, so socks5Proxy is absent here.
-    let http_proxy = config
-        .get("socks5Proxy")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
-    if let Some(proxy) = http_proxy {
-        let proxy_url = format!("http://{}", proxy);
+    let mut endpoint = config
+        .get("endpointUrl")
+        .and_then(Value::as_str)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned);
+    if let Some(proxy) = config.get("socks5Proxy").and_then(Value::as_str) {
+        let proxy = aws_smithy_http_client::proxy::ProxyConfig::https(format!("http://{proxy}"))
+            .map_err(|e| format!("Invalid DynamoDB tunnel proxy: {e}"))?;
         let client = aws_smithy_http_client::Builder::new().build_with_connector_fn(move |_, _| {
             aws_smithy_http_client::Connector::builder()
-                .tls_provider(aws_smithy_http_client::tls::Provider::Rustls(
-                    aws_smithy_http_client::tls::rustls_provider::CryptoMode::AwsLc,
-                ))
-                .proxy_config(
-                    aws_smithy_http_client::proxy::ProxyConfig::https(&proxy_url)
-                        .expect("valid DynamoDB tunnel proxy URL"),
-                )
+                .tls_provider(tls_provider())
+                .proxy_config(proxy.clone())
                 .build()
         });
         config_builder = config_builder.http_client(client);
-        if let Some(endpoint) = config.get("endpointUrl").and_then(|v| v.as_str()) {
-            if !endpoint.is_empty() {
-                config_builder = config_builder.endpoint_url(endpoint);
-            }
-        }
+    } else if let Some(local_port) = config
+        .get("tunnelLocalPort")
+        .and_then(Value::as_u64)
+        .and_then(|port| u16::try_from(port).ok())
+    {
+        let mut url = url::Url::parse(
+            endpoint
+                .as_deref()
+                .ok_or("Missing DynamoDB tunnel endpoint")?,
+        )
+        .map_err(|e| e.to_string())?;
+        let host = url
+            .host_str()
+            .ok_or("Missing DynamoDB endpoint host")?
+            .to_owned();
+        url.set_port(Some(local_port))
+            .map_err(|_| "Invalid DynamoDB tunnel port")?;
+        endpoint = Some(url.to_string());
+        let client = aws_smithy_http_client::Builder::new().build_with_connector_fn(move |_, _| {
+            aws_smithy_http_client::Connector::builder()
+                .tls_provider(tls_provider())
+                .build_with_resolver(LoopbackDns(host.clone()))
+        });
+        config_builder = config_builder.http_client(client);
     } else if let Some(local_port) = tunnel_port {
-        // Port-forward mode: DynamoDB Local (plain HTTP, no TLS/signature).
-        config_builder = config_builder.endpoint_url(format!("http://127.0.0.1:{}", local_port));
-    } else if let Some(endpoint) = config.get("endpointUrl").and_then(|v| v.as_str()) {
-        if !endpoint.is_empty() {
-            config_builder = config_builder.endpoint_url(endpoint);
-        }
+        endpoint = Some(format!("http://127.0.0.1:{local_port}"));
+    }
+    if let Some(endpoint) = endpoint {
+        config_builder = config_builder.endpoint_url(endpoint);
     }
 
     let aws_config = config_builder.load().await;
     Ok(DynamoClient::new(&aws_config))
+}
+
+fn tls_provider() -> aws_smithy_http_client::tls::Provider {
+    aws_smithy_http_client::tls::Provider::Rustls(
+        aws_smithy_http_client::tls::rustls_provider::CryptoMode::AwsLc,
+    )
+}
+
+#[derive(Clone, Debug)]
+struct LoopbackDns(String);
+
+impl aws_smithy_runtime_api::client::dns::ResolveDns for LoopbackDns {
+    fn resolve_dns<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> aws_smithy_runtime_api::client::dns::DnsFuture<'a> {
+        use aws_smithy_runtime_api::client::dns::{DnsFuture, ResolveDnsError};
+        DnsFuture::new(async move {
+            if name.eq_ignore_ascii_case(&self.0) {
+                return Ok(vec![std::net::Ipv4Addr::LOCALHOST.into()]);
+            }
+            tokio::net::lookup_host((name, 0))
+                .await
+                .map(|addresses| addresses.map(|address| address.ip()).collect())
+                .map_err(ResolveDnsError::new)
+        })
+    }
 }
 
 pub(crate) async fn create_cloudwatch_client(

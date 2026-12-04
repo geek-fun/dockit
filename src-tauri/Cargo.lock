@@ -1835,20 +1835,32 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "data-studio-agent"
-version = "0.2.3"
-source = "git+https://github.com/geek-fun/data-studio-agent.git?tag=v0.2.3#6eb641945172a68adf2e3eb9e3226544e57118e3"
+version = "0.2.4"
+source = "git+https://github.com/geek-fun/data-studio-agent.git?rev=8b6705998ff59610e07c2cbbbde0f62b4d4a1979#8b6705998ff59610e07c2cbbbde0f62b4d4a1979"
 dependencies = [
  "async-openai",
  "async-trait",
+ "base64 0.23.1",
+ "fast-socks5 1.0.0",
  "futures",
+ "http",
+ "httparse",
+ "hyper-util",
+ "log",
+ "percent-encoding",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "rusqlite",
+ "russh",
  "serde",
  "serde_json",
+ "system-configuration 0.8.0",
+ "tempfile",
  "tiktoken-rs",
  "tokio",
+ "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -2105,29 +2117,23 @@ dependencies = [
  "aws-sdk-ssooidc",
  "aws-sdk-sts",
  "aws-smithy-http-client",
+ "aws-smithy-runtime-api",
  "axum",
  "base64 0.23.1",
  "data-studio-agent",
- "fast-socks5 1.0.0",
  "futures",
  "hmac",
- "http",
- "hyper-util",
  "log",
  "mockall",
  "mongodb",
- "pageant",
- "percent-encoding",
  "portpicker",
  "reqwest 0.13.5",
  "rusqlite",
- "russh",
  "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "sqlparser",
- "system-configuration 0.8.0",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",

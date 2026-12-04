@@ -20,6 +20,7 @@
         type="button"
         class="shrink-0"
         :disabled="testing || testDisabled"
+        :aria-label="$t('connection.ssh.testConnection')"
         @click="onTestConnection"
       >
         <span v-if="testing" class="i-carbon-circle-dash h-3.5 w-3.5 animate-spin" />
@@ -149,7 +150,7 @@ import type { ComboboxOption } from '@/components/ui/combobox';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { useSshProfileStore, useEntitlementStore } from '@/store';
-import type { SshConnectionConfig, SshTunnelConfig, SshProfile } from '@/store';
+import type { SshConnectionConfig, SshProfile } from '@/store';
 import { UltimateFeatureStrip } from '@/components/upgrade';
 import Sortable from 'sortablejs';
 
@@ -320,43 +321,10 @@ async function onTestConnection() {
   testing.value = true;
   testResult.value = null;
 
-  // Build tunnel configs for each profile in chain order
-  const configs: SshTunnelConfig[] = [];
-  for (const pid of profileIds.value) {
-    const profile = sshStore.getProfileById(pid);
-    if (!profile) {
-      testResult.value = { success: false, message: `Profile "${pid}" not found` };
-      testing.value = false;
-      return;
-    }
-    configs.push({
-      enabled: true,
-      host: profile.host,
-      port: profile.port,
-      username: profile.username,
-      authMethod: profile.authMethod || 'password',
-      password: profile.password,
-      keyPath: profile.keyPath,
-      keyPassphrase: profile.keyPassphrase,
-      useSshAgent: profile.authMethod === 'agent',
-      sshAgentSockPath:
-        profile.sshAgentSockPath || (profile.useSshAgent ? profile.sshAgentSockPath : ''),
-      connectTimeoutSecs: profile.connectTimeoutSecs,
-      keepaliveIntervalSecs: profile.keepaliveIntervalSecs,
-      exposeLan: profile.exposeLan,
-    });
-  }
-
-  // For multi-hop, test the chain by connecting through each hop sequentially
-  // Currently test SSH connection tests a single hop — test the last one (connection target)
-  // which validates the full chain
-  const lastConfig = configs[configs.length - 1];
   try {
-    testResult.value = await sshStore.testConnection(
-      lastConfig,
-      props.remoteHost,
-      props.remotePort,
-    );
+    testResult.value = await invoke<{ success: boolean; message: string }>('test_ssh_route', {
+      route: { ...props.modelValue, enabled: true },
+    });
   } catch (e) {
     testResult.value = { success: false, message: String(e) };
   } finally {
