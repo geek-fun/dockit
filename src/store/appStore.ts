@@ -46,6 +46,7 @@ export type ProviderKind =
   | 'onomeo'
   | 'llmtr'
   | 'morse'
+  | 'worldrouter'
   | 'ollama'
   | 'lm-studio'
   | 'custom-openai'
@@ -303,6 +304,19 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     defaultModels: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
   },
   {
+    kind: 'worldrouter',
+    apiCompatibility: 'openai-compatible',
+    label: 'WorldRouter',
+    authMode: 'api-key',
+    defaultBaseUrl: 'https://inference-api.worldrouter.ai/v1',
+    enabled: false,
+    defaultModels: [
+      'claude-sonnet-4-6:value-lite',
+      'claude-opus-5-5:value-lite',
+      'deepseek-v4-flash',
+    ],
+  },
+  {
     kind: 'anthropic',
     apiCompatibility: 'anthropic',
     label: 'Anthropic',
@@ -435,6 +449,7 @@ const defaultModelsByKind: Record<ProviderKind, string[]> = {
   onomeo: ['deepseek-v4.1-flash', 'claude-sonnet-5.5', 'gpt-6.2-sol'],
   llmtr: ['qwen/qwen3.8-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'],
   morse: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
+  worldrouter: ['claude-sonnet-4-6:value-lite', 'claude-opus-5-5:value-lite', 'deepseek-v4-flash'],
   ollama: ['llama3.1', 'qwen2.5-coder', 'mistral'],
   'lm-studio': [],
   'custom-openai': [],
@@ -563,6 +578,8 @@ const normalizeProvider = (provider: ProviderEnum | undefined): ProviderKind => 
       return 'llmtr';
     case ProviderEnum.MORSE:
       return 'morse';
+    case ProviderEnum.WORLDROUTER:
+      return 'worldrouter';
     case ProviderEnum.OLLAMA:
       return 'ollama';
     default:
