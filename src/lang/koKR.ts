@@ -1,4 +1,15 @@
 export const koKR = {
+  sshTrust: {
+    title: 'SSH 호스트 키',
+    loading: '지문 읽는 중…',
+    firstUse: '첫 연결 시 지문을 저장합니다.',
+    clear: '지문 지우기',
+    confirm: '{host}:{port}의 지문을 지울까요? 다시 연결하기 전에 새 키를 확인하세요.',
+    readFailed: '지문을 읽을 수 없습니다.',
+    clearFailed: '지문을 지울 수 없습니다.',
+    cancel: '취소',
+    clearing: '지우는 중…',
+  },
   aiPermissions: {
     ultimateOnly: '연결별 AI 설정에는 Ultimate이 필요합니다',
     accessLevel: '접근 수준',

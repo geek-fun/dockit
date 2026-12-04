@@ -2,9 +2,8 @@
 
 use crate::ssh::config::{SshProfile, SshTunnelConfig};
 use crate::ssh::ssh_config::read_ssh_config;
-use crate::ssh::TunnelManager;
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 use uuid::Uuid;
 
@@ -32,10 +31,7 @@ pub async fn list_ssh_profiles(app: AppHandle) -> Result<Vec<SshProfile>, String
 /// Returns the profile ID.
 #[tauri::command]
 pub async fn save_ssh_profile(app: AppHandle, profile: SshProfile) -> Result<SshProfile, String> {
-    crate::entitlement::ensure_local_ultimate(
-        &app.state::<crate::entitlement::EntitlementState>(),
-        "SSH tunnel",
-    )?;
+    crate::entitlement::gate_ssh_tunnel(&app)?;
     let store = app
         .store(".store.dat")
         .map_err(|e| format!("Failed to open store: {}", e))?;
@@ -76,10 +72,7 @@ pub async fn save_ssh_profile(app: AppHandle, profile: SshProfile) -> Result<Ssh
 /// Delete an SSH profile by ID.
 #[tauri::command]
 pub async fn delete_ssh_profile(app: AppHandle, profile_id: String) -> Result<(), String> {
-    crate::entitlement::ensure_local_ultimate(
-        &app.state::<crate::entitlement::EntitlementState>(),
-        "SSH tunnel",
-    )?;
+    crate::entitlement::gate_ssh_tunnel(&app)?;
     let store = app
         .store(".store.dat")
         .map_err(|e| format!("Failed to open store: {}", e))?;
@@ -118,35 +111,23 @@ pub struct TestSshResult {
 pub async fn test_ssh_connection(
     app: tauri::AppHandle,
     config: SshTunnelConfig,
-    remote_host: String,
-    remote_port: u16,
+    #[allow(unused_variables)] remote_host: String,
+    #[allow(unused_variables)] remote_port: u16,
 ) -> TestSshResult {
-    if let Err(raw) = crate::entitlement::ensure_local_ultimate(
-        &app.state::<crate::entitlement::EntitlementState>(),
-        "SSH tunnel",
-    ) {
+    if let Err(raw) = crate::entitlement::gate_ssh_tunnel(&app) {
         return TestSshResult {
             success: false,
             message: raw,
         };
     }
-    let tunnels = TunnelManager::new();
-    let connection_key = format!("test-{}", Uuid::new_v4());
-
-    match tunnels
-        .start_tunnel(&connection_key, &config, &remote_host, remote_port, false)
-        .await
-    {
-        Ok(_port) => {
-            tunnels.stop_tunnel(&connection_key).await;
-            TestSshResult {
-                success: true,
-                message: format!(
-                    "SSH connection to {}@{}:{} successful",
-                    config.username, config.host, config.port
-                ),
-            }
-        }
+    match super::transport::test_route(vec![config.clone()]).await {
+        Ok(()) => TestSshResult {
+            success: true,
+            message: format!(
+                "SSH connection to {}@{}:{} successful",
+                config.username, config.host, config.port
+            ),
+        },
         Err(e) => TestSshResult {
             success: false,
             message: e,
@@ -159,4 +140,48 @@ pub async fn test_ssh_connection(
 pub async fn list_ssh_config_hosts() -> Result<Vec<crate::ssh::config::SshConfigHostEntry>, String>
 {
     read_ssh_config()
+}
+
+#[tauri::command]
+pub fn unpin_ssh_host(host: String, port: u16) -> Result<(), String> {
+    let target = super::ssh_config::resolve_host_address(host, port);
+    super::transport::known_hosts()?
+        .unpin(&target)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn ssh_host_fingerprint(host: String, port: u16) -> Result<Option<String>, String> {
+    let target = super::ssh_config::resolve_host_address(host, port);
+    super::transport::known_hosts()?
+        .fingerprint(&target)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn test_ssh_route(
+    app: AppHandle,
+    route: serde_json::Value,
+) -> Result<TestSshResult, String> {
+    crate::entitlement::gate_ssh_tunnel(&app)?;
+    let config = super::SshConnectionConfig::decode(route)?;
+    let layers = super::transport::saved_layers(&app, config)?;
+    let layers = layers
+        .into_iter()
+        .filter(|layer| layer.enabled())
+        .map(|layer| {
+            let super::TransportLayerConfig::Ssh(config) = layer;
+            config
+        })
+        .collect::<Vec<_>>();
+    match super::transport::test_route(layers).await {
+        Ok(()) => Ok(TestSshResult {
+            success: true,
+            message: "SSH route connected successfully".into(),
+        }),
+        Err(message) => Ok(TestSshResult {
+            success: false,
+            message,
+        }),
+    }
 }

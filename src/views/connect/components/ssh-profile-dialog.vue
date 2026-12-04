@@ -144,6 +144,8 @@
           </div>
         </div>
 
+        <SshHostTrust :host="form.host" :port="form.port" :refresh-key="testResult" />
+
         <!-- Test result -->
         <Alert v-if="testResult" :variant="testResult.success ? 'success' : 'destructive'">
           <AlertDescription>{{ testResult.message }}</AlertDescription>
@@ -163,6 +165,7 @@
 </template>
 
 <script setup lang="ts">
+import SshHostTrust from '@/components/ssh/ssh-host-trust.vue';
 import { ref, reactive } from 'vue';
 import { X, Eye, EyeOff, Folder } from '@lucide/vue';
 import { open } from '@tauri-apps/plugin-dialog';

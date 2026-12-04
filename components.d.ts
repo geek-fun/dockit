@@ -132,6 +132,7 @@ declare module 'vue' {
     Spinner: typeof import('./src/components/ui/spinner/Spinner.vue')['default']
     SplitPane: typeof import('./src/components/ui/split-pane/SplitPane.vue')['default']
     SplitPaneHandle: typeof import('./src/components/ui/split-pane/SplitPaneHandle.vue')['default']
+    SshHostTrust: typeof import('./src/components/ssh/ssh-host-trust.vue')['default']
     SshTunnelSection: typeof import('./src/components/ssh/ssh-tunnel-section.vue')['default']
     Switch: typeof import('./src/components/ui/switch/Switch.vue')['default']
     Table: typeof import('./src/components/ui/table/Table.vue')['default']

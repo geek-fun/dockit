@@ -1218,3 +1218,12 @@ mod tests {
         assert!(settled.last_error.is_none());
     }
 }
+
+pub(crate) fn gate_ssh_tunnel<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    use tauri::Manager;
+    let state = app.state::<EntitlementState>();
+    if !state.session_confirmed() {
+        return Err(entitlement_required_error("SSH tunnel"));
+    }
+    ensure_local_ultimate(&state, "SSH tunnel")
+}
