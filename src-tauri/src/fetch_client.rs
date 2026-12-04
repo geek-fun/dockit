@@ -289,7 +289,14 @@ async fn resolve_url_via_ssh(
     let host = parsed.host_str().unwrap_or("localhost").to_string();
     let port = parsed.port_or_known_default().unwrap_or(9200);
 
-    let endpoint = resolve_ssh_tunnel(app, Some(ssh_config), &host, port, false).await?;
+    let endpoint = resolve_ssh_tunnel(
+        app,
+        Some(ssh_config),
+        &host,
+        port,
+        parsed.scheme() == "http",
+    )
+    .await?;
     let local_port = endpoint.local_port;
     let socks5_proxy = endpoint.socks5_port.map(|p| format!("127.0.0.1:{p}"));
     let tunnel = local_port.map(|local_port| TunnelTarget {

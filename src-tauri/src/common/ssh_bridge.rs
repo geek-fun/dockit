@@ -74,9 +74,12 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
     let original_host = config
         .get("host")
         .and_then(Value::as_str)
-        .filter(|host| host.trim().starts_with("https://") || host.trim().starts_with("http://"))
-        .unwrap_or(&remote_host)
-        .to_owned();
+        .and_then(|host| url::Url::parse(host.trim()).ok())
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .map_or_else(
+            || remote_host.clone(),
+            |url| format!("{}://{remote_host}", url.scheme()),
+        );
 
     // DynamoDB region-only config: derive the AWS default endpoint so the
     // tunnel targets it and downstream clients read the rewritten local
@@ -97,12 +100,6 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
         .filter(|s| s == "http" || s == "https")
         .unwrap_or_else(|| "http".to_string());
 
-    // Force port-forward ONLY for DynamoDB plain-HTTP (local) targets.
-    // The AWS SDK emits origin-form HTTP (not CONNECT) to a proxy, which our
-    // SOCKS5/CONNECT tunnel cannot forward — so route it through a local
-    // port-forward. ES and MongoDB never trigger this (gated by `type`),
-    // so they keep SOCKS5/CONNECT. https DynamoDB (AWS) also keeps
-    // SOCKS5/CONNECT (SigV4 + TLS need the real host).
     let force_port_forward = force_port_forward_for(config);
 
     let mongo = config
@@ -156,29 +153,24 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
     Ok(())
 }
 
-/// Decide whether to force port-forward tunnel mode for a connection.
-///
-/// Only DynamoDB plain-HTTP (local) targets need it: the AWS SDK emits
-/// origin-form HTTP (not CONNECT) to a proxy, which a SOCKS5 proxy cannot
-/// forward, so the client must talk plain HTTP to a local port-forward.
-/// `type == "DYNAMODB"` is the primary gate (ES and MongoDB never force),
-/// and within DynamoDB only `http://` (Local) forces — `https://` (AWS)
-/// keeps SOCKS5/CONNECT so SigV4 signing and TLS see the real host.
-/// Mirrors the `endpoint_is_http` check in `dynamo_client::dynamo_test_connection`.
+/// Use a fixed-target local listener for cleartext HTTP endpoints.
 fn force_port_forward_for(config: &Value) -> bool {
-    let is_dynamodb = config
+    match config
         .get("type")
-        .and_then(|v| v.as_str())
-        .map(|t| t.eq_ignore_ascii_case("DYNAMODB"))
-        .unwrap_or(false);
-    if !is_dynamodb {
-        return false;
+        .and_then(Value::as_str)
+        .map(str::to_ascii_uppercase)
+        .as_deref()
+    {
+        Some("DYNAMODB") => config
+            .get("endpointUrl")
+            .and_then(Value::as_str)
+            .and_then(|endpoint| url::Url::parse(endpoint).ok())
+            .is_some_and(|url| url.scheme() == "http"),
+        Some("ELASTICSEARCH" | "OPENSEARCH" | "EASYSEARCH") => {
+            crate::common::es::build_es_base_url(config).is_ok_and(|url| url.starts_with("http://"))
+        }
+        _ => false,
     }
-    config
-        .get("endpointUrl")
-        .and_then(|v| v.as_str())
-        .map(|u| u.starts_with("http://"))
-        .unwrap_or(false)
 }
 
 /// Inverse of the `socks5Proxy` injection in `resolve_ssh_in_place` —
@@ -551,12 +543,15 @@ mod tests {
     }
 
     #[test]
-    fn test_force_port_forward_for_es_false() {
+    fn search_endpoints_use_local_forward_for_plain_http() {
         assert!(!force_port_forward_for(
             &json!({"type": "ELASTICSEARCH", "host": "es.example.com", "port": 9200, "protocol": "https"})
         ));
-        assert!(!force_port_forward_for(
+        assert!(force_port_forward_for(
             &json!({"type": "OPENSEARCH", "host": "es.example.com", "port": 9200, "protocol": "http"})
+        ));
+        assert!(force_port_forward_for(
+            &json!({"type": "EASYSEARCH", "host": "http://es.example.com", "port": 9200, "protocol": "https"})
         ));
     }
 
