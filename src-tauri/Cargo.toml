@@ -46,8 +46,7 @@ hmac = "0.13"
 sha2 = "0.11"
 async-trait = "0.1"
 sqlparser = "0.64"
-# Pin the shared networking PR until a release includes the net feature.
-data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", rev = "8b6705998ff59610e07c2cbbbde0f62b4d4a1979", features = ["net"] }
+data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", tag = "v0.3.0", features = ["net"] }
 axum = "0.8"
 portpicker = "0.1.1"
 
