@@ -815,6 +815,12 @@ const providerPresets: Record<
     baseUrl: 'https://inference-api.worldrouter.ai/v1',
     apiCompatibility: 'openai-compatible',
   },
+  'impact-relay': {
+    label: 'Impact Relay',
+    authMode: 'api-key',
+    baseUrl: 'https://api.impact-relay.com/v1',
+    apiCompatibility: 'openai-compatible',
+  },
   anthropic: {
     label: 'Anthropic',
     authMode: 'api-key',
@@ -906,6 +912,7 @@ const PROVIDER_ICONS: Record<string, string> = {
   llmtr: 'i-lucide-box',
   morse: 'i-lucide-box',
   worldrouter: 'i-lucide-box',
+  'impact-relay': 'i-lucide-box',
   anthropic: 'i-simple-icons-anthropic',
   gemini: 'i-simple-icons-googlegemini',
   grok: 'i-simple-icons-x',

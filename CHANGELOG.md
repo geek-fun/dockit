@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **WorldRouter provider preset** — WorldRouter (OpenAI compatible, base URL `https://inference-api.worldrouter.ai/v1`) is available as an opt-in AI provider in settings
+- **Impact Relay provider preset** — Impact Relay (OpenAI compatible, base URL `https://api.impact-relay.com/v1`) is available as an opt-in AI provider in settings
 
 ## [2.0.5] - 2026-12-01
 
