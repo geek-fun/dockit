@@ -46,6 +46,7 @@ export type ProviderKind =
   | 'onomeo'
   | 'llmtr'
   | 'morse'
+  | 'impact-relay'
   | 'ollama'
   | 'lm-studio'
   | 'custom-openai'
@@ -303,6 +304,15 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     defaultModels: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
   },
   {
+    kind: 'impact-relay',
+    apiCompatibility: 'openai-compatible',
+    label: 'Impact Relay',
+    authMode: 'api-key',
+    defaultBaseUrl: 'https://api.impact-relay.com/v1',
+    enabled: false,
+    defaultModels: ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
+  },
+  {
     kind: 'anthropic',
     apiCompatibility: 'anthropic',
     label: 'Anthropic',
@@ -435,6 +445,7 @@ const defaultModelsByKind: Record<ProviderKind, string[]> = {
   onomeo: ['deepseek-v4.1-flash', 'claude-sonnet-5.5', 'gpt-6.2-sol'],
   llmtr: ['qwen/qwen3.8-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'],
   morse: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
+  'impact-relay': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
   ollama: ['llama3.1', 'qwen2.5-coder', 'mistral'],
   'lm-studio': [],
   'custom-openai': [],
@@ -563,6 +574,8 @@ const normalizeProvider = (provider: ProviderEnum | undefined): ProviderKind => 
       return 'llmtr';
     case ProviderEnum.MORSE:
       return 'morse';
+    case ProviderEnum.IMPACT_RELAY:
+      return 'impact-relay';
     case ProviderEnum.OLLAMA:
       return 'ollama';
     default:

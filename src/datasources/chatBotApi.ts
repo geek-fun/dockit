@@ -20,6 +20,7 @@ export enum ProviderEnum {
   ONOMEO = 'ONOMEO',
   LLMTR = 'LLMTR',
   MORSE = 'MORSE',
+  IMPACT_RELAY = 'IMPACT_RELAY',
   OLLAMA = 'OLLAMA',
   LM_STUDIO = 'LM_STUDIO',
 }
