@@ -3,14 +3,83 @@
     <!-- Compact header only in overlay drawer mode (chatbot-box.vue) -->
     <div v-if="mode === 'overlay'" class="overlay-header">
       <span class="overlay-title">{{ $t('dataStudio.history.title') }}</span>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        :aria-label="$t('common.close')"
-        @click="emit('close')"
-      >
-        <span aria-hidden="true" class="i-lucide-x h-3.5 w-3.5" />
-      </Button>
+      <div class="flex shrink-0 gap-0.5 items-center">
+        <TooltipProvider disable-hoverable-content>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                ref="overlaySearchToggle"
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                class="text-muted-foreground hover:text-foreground"
+                :class="{ 'bg-accent text-foreground': isSearchOpen }"
+                :aria-label="$t('dataStudio.history.search')"
+                :aria-expanded="isSearchOpen"
+                :aria-controls="isSearchOpen ? resolvedSearchInputId : undefined"
+                @click="toggleOverlaySearch"
+              >
+                <span aria-hidden="true" class="i-lucide-search h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{{ $t('dataStudio.history.search') }}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          :aria-label="$t('dialogOps.close')"
+          @click="emit('close')"
+        >
+          <span aria-hidden="true" class="i-lucide-x h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+
+    <!-- Animated conversation search -->
+    <div
+      class="session-search-collapse shrink-0"
+      :class="{
+        'session-search-collapse--open': isSearchOpen,
+        'mt-2': mode === 'sidebar',
+        'mt-1.5': mode === 'overlay',
+      }"
+      :aria-hidden="!isSearchOpen"
+      :inert="!isSearchOpen || undefined"
+    >
+      <div class="session-search-inner min-h-0 overflow-hidden">
+        <div class="px-2 pb-1.5 pt-0.5">
+          <div class="flex items-center relative">
+            <span
+              aria-hidden="true"
+              class="i-lucide-search text-muted-foreground h-3.5 w-3.5 pointer-events-none left-2.5 absolute"
+            />
+            <Input
+              :id="resolvedSearchInputId"
+              ref="searchInput"
+              v-model="searchQuery"
+              role="searchbox"
+              class="session-search-input text-body pl-7 border-border bg-background h-7 focus-visible:ring-0"
+              :class="searchQuery ? 'pr-7' : 'pr-2'"
+              :placeholder="$t('dataStudio.history.searchPlaceholder')"
+              :aria-label="$t('dataStudio.history.search')"
+              @keydown.esc.prevent="handleSearchEscape"
+            />
+            <Button
+              v-if="searchQuery"
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              class="text-muted-foreground h-5 w-5 right-1 absolute hover:text-foreground"
+              :aria-label="$t('dataStudio.history.clearSearch')"
+              @click="clearSearch"
+            >
+              <span aria-hidden="true" class="i-lucide-x h-3 w-3" />
+            </Button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Primary New Chat action -->
@@ -25,18 +94,32 @@
 
     <!-- Scrollable sections -->
     <div class="session-sections macos-scrollable">
-      <!-- Pinned section (hidden when empty, default expanded) -->
+      <!-- Empty search status -->
+      <p
+        v-if="
+          hasActiveSearch &&
+          partitioned.pinned.length === 0 &&
+          partitioned.recent.length === 0 &&
+          partitioned.archived.length === 0
+        "
+        role="status"
+        class="empty-hint"
+      >
+        {{ $t('dataStudio.history.noSearchResults') }}
+      </p>
+
+      <!-- Pinned section (hidden when empty, default expanded; auto-expanded while searching) -->
       <section v-if="partitioned.pinned.length > 0" class="session-section">
         <button
           type="button"
           class="section-toggle"
-          :aria-expanded="pinnedExpanded"
+          :aria-expanded="hasActiveSearch || pinnedExpanded"
           @click="pinnedExpanded = !pinnedExpanded"
         >
           <span
             aria-hidden="true"
             class="i-lucide-chevron-right h-3 w-3 shrink-0 section-chevron"
-            :class="{ 'section-chevron--open': pinnedExpanded }"
+            :class="{ 'section-chevron--open': hasActiveSearch || pinnedExpanded }"
           />
           <span class="section-label">{{ $t('dataStudio.history.pinned') }}</span>
           <span class="section-count">{{ partitioned.pinned.length }}</span>
@@ -53,7 +136,7 @@
           @after-leave="collapseTransitionHooks.onAfterLeave"
           @leave-cancelled="collapseTransitionHooks.onLeaveCancelled"
         >
-          <div v-if="pinnedExpanded" class="section-collapse-body">
+          <div v-if="hasActiveSearch || pinnedExpanded" class="section-collapse-body">
             <TransitionGroup name="session-row-list" tag="div" class="section-rows">
               <SessionListRow
                 v-for="session in partitioned.pinned"
@@ -80,7 +163,9 @@
 
       <!-- Recent / Active section -->
       <section
-        v-if="partitioned.recent.length > 0 || partitioned.pinned.length === 0"
+        v-if="
+          partitioned.recent.length > 0 || (!hasActiveSearch && partitioned.pinned.length === 0)
+        "
         class="session-section session-section--recent"
       >
         <div v-if="partitioned.recent.length > 0" class="section-heading">
@@ -88,7 +173,9 @@
         </div>
 
         <div
-          v-if="partitioned.pinned.length === 0 && partitioned.recent.length === 0"
+          v-if="
+            !hasActiveSearch && partitioned.pinned.length === 0 && partitioned.recent.length === 0
+          "
           class="empty-hint"
         >
           {{ $t('dataStudio.history.empty') }}
@@ -120,22 +207,23 @@
         </TransitionGroup>
       </section>
 
-      <!-- Archived section (hidden when empty, default collapsed, separated at bottom) -->
+      <!-- Archived section (hidden when empty, default collapsed, separated by whitespace) -->
       <section
         v-if="partitioned.archived.length > 0"
         class="session-section session-section--archived"
+        :class="{ 'session-section--archived-searching': hasActiveSearch }"
       >
         <div class="section-header-row">
           <button
             type="button"
             class="section-toggle"
-            :aria-expanded="archivedExpanded"
+            :aria-expanded="hasActiveSearch || archivedExpanded"
             @click="archivedExpanded = !archivedExpanded"
           >
             <span
               aria-hidden="true"
               class="i-lucide-chevron-right h-3 w-3 shrink-0 section-chevron"
-              :class="{ 'section-chevron--open': archivedExpanded }"
+              :class="{ 'section-chevron--open': hasActiveSearch || archivedExpanded }"
             />
             <span class="section-label">{{ $t('dataStudio.history.archived') }}</span>
             <span class="section-count">{{ partitioned.archived.length }}</span>
@@ -163,7 +251,7 @@
           @after-leave="collapseTransitionHooks.onAfterLeave"
           @leave-cancelled="collapseTransitionHooks.onLeaveCancelled"
         >
-          <div v-if="archivedExpanded" class="section-collapse-body">
+          <div v-if="hasActiveSearch || archivedExpanded" class="section-collapse-body">
             <TransitionGroup name="session-row-list" tag="div" class="section-rows">
               <SessionListRow
                 v-for="session in partitioned.archived"
@@ -191,11 +279,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import {
   collapseTransitionHooks,
+  filterSessions,
   formatSessionFullTimestamp,
   formatSessionRelativeTime,
   getArchiveDeletionTimestamp,
@@ -209,16 +298,22 @@ import { useAppStore } from '@/store';
 import { useDataStudioStore, type AgentSession } from '@/store/dataStudioStore';
 import { useMessageService } from '@/composables';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import SessionListRow from './session-list-row.vue';
 
 const props = withDefaults(
   defineProps<{
     mode?: 'sidebar' | 'overlay';
     activeSessionId?: string;
+    searchOpen?: boolean;
+    searchInputId?: string;
   }>(),
   {
     mode: 'sidebar',
     activeSessionId: undefined,
+    searchOpen: false,
+    searchInputId: undefined,
   },
 );
 
@@ -228,13 +323,15 @@ const emit = defineEmits<{
   'new-session': [];
   close: [];
   'open-settings': [];
+  'update:searchOpen': [open: boolean];
+  'focus-search-toggle': [];
 }>();
 
 const { t, locale } = useI18n();
 const appStore = useAppStore();
 const { chatConfig } = storeToRefs(appStore);
 const dataStudioStore = useDataStudioStore();
-const { sessions } = storeToRefs(dataStudioStore);
+const { sessions, sidebarSearchQuery } = storeToRefs(dataStudioStore);
 const message = useMessageService();
 
 const pinnedExpanded = ref(true);
@@ -253,11 +350,74 @@ onBeforeUnmount(() => {
   if (tickTimer) clearInterval(tickTimer);
 });
 
+const overlaySearchOpen = ref(false);
+const isSearchOpen = computed({
+  get: () => (props.mode === 'sidebar' ? props.searchOpen : overlaySearchOpen.value),
+  set: (value: boolean) => {
+    if (props.mode === 'sidebar') emit('update:searchOpen', value);
+    else overlaySearchOpen.value = value;
+  },
+});
+const overlaySearchQuery = ref('');
+const searchQuery = computed({
+  get: () => (props.mode === 'sidebar' ? sidebarSearchQuery.value : overlaySearchQuery.value),
+  set: (value: string | number) => {
+    const next = String(value);
+    if (props.mode === 'sidebar') sidebarSearchQuery.value = next;
+    else overlaySearchQuery.value = next;
+  },
+});
+const hasActiveSearch = computed(() => searchQuery.value.trim().length > 0);
+const resolvedSearchInputId = computed(
+  () => props.searchInputId ?? `session-history-search-${props.mode}`,
+);
+const overlaySearchToggle = ref<InstanceType<typeof Button> | null>(null);
+const searchInput = ref<InstanceType<typeof Input> | null>(null);
+
+const focusSearch = (): void => {
+  void nextTick(() =>
+    (searchInput.value?.$el as HTMLInputElement | undefined)?.focus({ preventScroll: true }),
+  );
+};
+
+watch(isSearchOpen, open => {
+  if (open) focusSearch();
+  else searchQuery.value = '';
+});
+
+const toggleOverlaySearch = (): void => {
+  isSearchOpen.value = !isSearchOpen.value;
+};
+
+const clearSearch = (): void => {
+  searchQuery.value = '';
+  focusSearch();
+};
+
+const handleSearchEscape = (): void => {
+  if (searchQuery.value) {
+    searchQuery.value = '';
+    return;
+  }
+  isSearchOpen.value = false;
+  if (props.mode === 'sidebar') emit('focus-search-toggle');
+  else
+    void nextTick(() => (overlaySearchToggle.value?.$el as HTMLButtonElement | undefined)?.focus());
+};
+
+defineExpose({ focusSearch });
+
 const resolvedActiveSessionId = computed(
   () => props.activeSessionId ?? dataStudioStore.activeSessionId,
 );
 
-const partitioned = computed(() => partitionSessions(sessions.value));
+const getDisplayTitle = (session: AgentSession): string =>
+  resolveSessionDisplayTitle(session, t('dataStudio.history.newChat'));
+
+const visibleSessions = computed(() =>
+  filterSessions(sessions.value, searchQuery.value, getDisplayTitle),
+);
+const partitioned = computed(() => partitionSessions(visibleSessions.value));
 const retentionDays = computed(() => chatConfig.value.archiveRetentionDays);
 
 const timeLabels = computed<SessionTimeLabels>(() => ({
@@ -271,9 +431,6 @@ const retentionPolicyCaption = computed(() =>
     ? t('dataStudio.history.archiveRetentionCaption', { days: retentionDays.value })
     : t('dataStudio.history.archiveRetentionDisabledCaption'),
 );
-
-const getDisplayTitle = (session: AgentSession): string =>
-  resolveSessionDisplayTitle(session, t('dataStudio.history.newChat'));
 
 const formatRelativeTime = (timestampMs: number): string =>
   formatSessionRelativeTime(timestampMs, nowTick.value, String(locale.value), timeLabels.value);
@@ -353,6 +510,9 @@ const handleCommitRename = async (session: AgentSession, rawValue: string) => {
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
+
+.history-panel--overlay {
   background: hsl(var(--background));
 }
 
@@ -373,8 +533,50 @@ const handleCommitRename = async (session: AgentSession, rawValue: string) => {
 }
 
 .sidebar-top-action {
-  padding: 8px 8px 6px;
+  padding: 0 8px 6px;
   flex-shrink: 0;
+}
+
+.session-search-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 180ms cubic-bezier(0.32, 0, 0.24, 1),
+    opacity 130ms ease-out;
+}
+
+.session-search-collapse--open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.32, 0, 0.24, 1),
+    opacity 180ms ease-out 30ms;
+}
+
+.session-search-inner {
+  transform: translateY(-4px);
+  transition: transform 180ms cubic-bezier(0.32, 0, 0.24, 1);
+}
+
+.session-search-collapse--open .session-search-inner {
+  transform: translateY(0);
+  transition: transform 220ms cubic-bezier(0.32, 0, 0.24, 1);
+}
+
+.session-search-input {
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.session-search-input:hover {
+  border-color: hsl(var(--foreground) / 0.28);
+}
+
+.session-search-input:focus-visible {
+  border-color: hsl(var(--ring));
+  box-shadow: 0 0 0 1.5px hsl(var(--ring) / 0.14);
 }
 
 .new-chat-btn {
@@ -460,7 +662,10 @@ const handleCommitRename = async (session: AgentSession, rawValue: string) => {
 .session-section--archived {
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid hsl(var(--border));
+}
+
+.session-section--archived-searching {
+  margin-top: 0;
 }
 
 .section-toggle {
@@ -608,6 +813,15 @@ const handleCommitRename = async (session: AgentSession, rawValue: string) => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .session-search-collapse,
+  .session-search-collapse--open,
+  .session-search-inner,
+  .session-search-collapse--open .session-search-inner,
+  .session-search-input {
+    transition: none;
+    transform: none;
+  }
+
   .new-chat-btn,
   .new-chat-icon,
   .section-chevron,

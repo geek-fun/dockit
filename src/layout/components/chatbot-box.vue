@@ -1,17 +1,23 @@
 <template>
-  <div id="assistant-pane" class="chatbox-resizable" :style="{ width: `${currentWidth}px` }">
-    <SplitPaneHandle
-      v-model:value="currentWidth"
-      class="assistant-resize-handle"
-      axis="x"
-      :label="$t('dialogOps.resizeAssistantPane')"
-      controls="assistant-pane"
-      :min="MIN_WIDTH"
-      :max="MAX_WIDTH"
-      :step="24"
-      unit="px"
-      reverse
-    />
+  <div id="assistant-pane" class="chatbox-resizable">
+    <!-- Header actions render in AppUtilityPane's title row -->
+    <Teleport to="#app-pane-header-actions" defer>
+      <button
+        class="header-icon-btn"
+        :title="$t('dataStudio.history.newChat')"
+        @click="handleNewSession"
+      >
+        <span class="i-carbon-add h-4 w-4" />
+      </button>
+      <button
+        class="header-icon-btn"
+        :class="{ 'header-icon-btn--active': historyPanelOpen }"
+        :title="$t('dataStudio.history.title')"
+        @click="historyPanelOpen = !historyPanelOpen"
+      >
+        <span class="i-carbon-time h-4 w-4" />
+      </button>
+    </Teleport>
 
     <PaidGate feature="ai" compact class="h-full w-full">
       <!-- Session history slide-over -->
@@ -78,28 +84,7 @@
           @confirm-tool-call="handleConfirmation"
           @model-change="onModelChange"
           @model-picker-open="syncAllProviderModels"
-        >
-          <template #header>
-            <div class="header-title">{{ $t('aside.chatBot') }}</div>
-            <div class="header-actions">
-              <button
-                class="header-icon-btn"
-                :title="$t('dataStudio.history.newChat')"
-                @click="handleNewSession"
-              >
-                <span class="i-carbon-add h-4 w-4" />
-              </button>
-              <button
-                class="header-icon-btn"
-                :class="{ 'header-icon-btn--active': historyPanelOpen }"
-                :title="$t('dataStudio.history.title')"
-                @click="historyPanelOpen = !historyPanelOpen"
-              >
-                <span class="i-carbon-time h-4 w-4" />
-              </button>
-            </div>
-          </template>
-        </ChatPanel>
+        />
       </div>
 
       <DeleteSessionDialog
@@ -114,7 +99,6 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue';
-import { SplitPaneHandle } from '@/components/ui/split-pane';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { collapseTransitionHooks, resolveSessionDisplayTitle } from '@/common';
@@ -127,10 +111,6 @@ import SessionHistoryPanel from '@/views/data-studio/components/session-history-
 import { PaidGate } from '@/components/upgrade';
 import { useAppStore } from '@/store';
 import { useDataStudioStore } from '@/store/dataStudioStore';
-
-const MIN_WIDTH = 320;
-const MAX_WIDTH = 600;
-const DEFAULT_WIDTH = 420;
 
 const router = useRouter();
 const lang = useLang();
@@ -163,7 +143,6 @@ const handleConfirmation = (
   rawHandleConfirmation(msgId, event.toolCallId, event.action);
 };
 
-const currentWidth = ref(DEFAULT_WIDTH);
 const historyPanelOpen = ref(false);
 const pendingDeleteSessionId = ref<string | null>(null);
 
@@ -241,17 +220,12 @@ onMounted(async () => {
 <style scoped>
 .chatbox-resizable {
   height: 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid hsl(var(--border));
+  background-color: hsl(var(--background));
   position: relative;
-}
-
-.chatbox-resizable > .assistant-resize-handle {
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  z-index: 30;
+  overflow: hidden;
 }
 
 .chatbox-history-overlay {
@@ -331,17 +305,6 @@ onMounted(async () => {
   .history-slide-leave-active {
     transition-duration: 0.01ms !important;
   }
-}
-
-.header-title {
-  font-size: var(--font-size-title);
-  font-weight: bold;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
 }
 
 .header-icon-btn {

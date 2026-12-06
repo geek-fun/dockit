@@ -809,6 +809,12 @@ const providerPresets: Record<
     baseUrl: 'https://inference.trymorse.ai/v1',
     apiCompatibility: 'openai-compatible',
   },
+  worldrouter: {
+    label: 'WorldRouter',
+    authMode: 'api-key',
+    baseUrl: 'https://inference-api.worldrouter.ai/v1',
+    apiCompatibility: 'openai-compatible',
+  },
   'impact-relay': {
     label: 'Impact Relay',
     authMode: 'api-key',
@@ -905,6 +911,7 @@ const PROVIDER_ICONS: Record<string, string> = {
   onomeo: 'i-lucide-box',
   llmtr: 'i-lucide-box',
   morse: 'i-lucide-box',
+  worldrouter: 'i-lucide-box',
   'impact-relay': 'i-lucide-box',
   anthropic: 'i-simple-icons-anthropic',
   gemini: 'i-simple-icons-googlegemini',

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onDeactivated, ref } from 'vue';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -27,7 +27,10 @@ const props = withDefaults(
   },
 );
 
-const emit = defineEmits<{ 'update:value': [value: number] }>();
+const emit = defineEmits<{
+  'update:value': [value: number];
+  dragging: [active: boolean];
+}>();
 const drag = ref<{ pointer: number; origin: number; value: number; scale: number }>();
 const positionOf = (event: PointerEvent) => (props.axis === 'x' ? event.clientX : event.clientY);
 
@@ -47,6 +50,7 @@ const startDrag = (event: PointerEvent) => {
     value: props.value,
     scale: (props.valuePerPixel?.() ?? 1) * (props.reverse ? -1 : 1),
   };
+  emit('dragging', true);
   event.preventDefault();
 };
 
@@ -57,8 +61,18 @@ const moveDrag = (event: PointerEvent) => {
 };
 
 const endDrag = (event: PointerEvent) => {
-  if (drag.value?.pointer === event.pointerId) drag.value = undefined;
+  if (drag.value?.pointer === event.pointerId) {
+    drag.value = undefined;
+    emit('dragging', false);
+  }
 };
+
+onDeactivated(() => {
+  if (drag.value) {
+    drag.value = undefined;
+    emit('dragging', false);
+  }
+});
 
 const handleKey = (event: KeyboardEvent) => {
   const forward = props.axis === 'x' ? 'ArrowRight' : 'ArrowDown';
@@ -182,5 +196,19 @@ const handleKey = (event: KeyboardEvent) => {
   position: absolute;
   inset: 50% auto auto 50%;
   transform: translate(-50%, -50%);
+  opacity: 0.35;
+  transition: opacity 150ms ease;
+}
+
+.split-pane-handle:hover .split-pane-menu,
+.split-pane-handle:focus-within .split-pane-menu,
+.split-pane-menu[data-state='open'] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .split-pane-menu {
+    transition: none;
+  }
 }
 </style>

@@ -5,6 +5,7 @@
   "permissions": [
     "os:default",
     "core:default",
+    "core:window:allow-start-dragging",
     "store:default",
     "shell:default",
     "dialog:default",

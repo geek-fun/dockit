@@ -17,6 +17,7 @@ const router = createRouter({
           name: 'Connect',
           path: '/connect/:filePath?',
           meta: {
+            titleKey: 'aside.connect',
             keepAlive: true,
           },
           component: () => import('../views/connect/index.vue'),
@@ -25,6 +26,7 @@ const router = createRouter({
           name: 'Manage',
           path: '/manage',
           meta: {
+            titleKey: 'aside.manage',
             keepAlive: false,
           },
           component: () => import('../views/manage/index.vue'),
@@ -33,6 +35,7 @@ const router = createRouter({
           name: 'History',
           path: '/history',
           meta: {
+            titleKey: 'aside.history',
             keepAlive: false,
           },
           component: () => import('../views/history/index.vue'),
@@ -41,6 +44,7 @@ const router = createRouter({
           name: 'Setting',
           path: '/setting',
           meta: {
+            titleKey: 'aside.setting',
             keepAlive: false,
           },
           component: () => import('../views/setting/index.vue'),
@@ -49,6 +53,7 @@ const router = createRouter({
           name: 'File',
           path: '/file',
           meta: {
+            titleKey: 'aside.file',
             keepAlive: false,
           },
           component: () => import('../views/file/index.vue'),
@@ -57,6 +62,7 @@ const router = createRouter({
           name: 'ImportExport',
           path: '/import-export',
           meta: {
+            titleKey: 'aside.importExport',
             keepAlive: true,
           },
           component: () => import('../views/import-export/index.vue'),
@@ -65,6 +71,7 @@ const router = createRouter({
           name: 'DataStudio',
           path: '/data-studio',
           meta: {
+            titleKey: 'aside.dataStudio',
             keepAlive: false,
           },
           component: () => import('../views/data-studio/index.vue'),
