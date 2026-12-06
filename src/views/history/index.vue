@@ -1,25 +1,31 @@
 <template>
   <div class="history-container">
     <div class="history-container-list">
-      <div v-if="entries.length > 0" class="history-list-header">
-        <span class="history-list-title">{{ $t('history.title') }}</span>
-        <Button
-          variant="ghost"
-          size="xs"
-          :aria-label="$t('history.clearAll')"
-          @click="handleClearAll"
-        >
-          <span class="i-carbon-trash-can h-4 w-4" />
-        </Button>
-      </div>
       <div v-if="entries.length > 0" class="history-search-bar">
         <SearchInput
           v-model="searchQuery"
           :placeholder="$t('history.searchPlaceholder')"
           :aria-label="$t('history.searchPlaceholder')"
-          class="w-full"
+          class="flex-1 min-w-0"
           input-class="h-7 text-xs"
         />
+        <TooltipProvider :delay-duration="300" disable-hoverable-content>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                class="text-muted-foreground shrink-0 hover:text-destructive-text"
+                :aria-label="$t('history.clearAll')"
+                @click="handleClearAll"
+              >
+                <span aria-hidden="true" class="i-carbon-trash-can h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{{ $t('history.clearAll') }}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
       <ScrollArea v-if="entries.length > 0" class="history-scroll-area">
         <div role="list" class="history-list">
@@ -206,6 +212,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SearchInput } from '@/components/ui/search-input';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import dynamoDBIcon from '../../assets/svg/dynamoDB.svg';
 import elasticsearchIcon from '../../assets/svg/elasticsearch.svg';
 import opensearchIcon from '../../assets/svg/db-opensearch.svg';
@@ -454,22 +461,11 @@ const handleClearAll = () => {
   }
 }
 
-.history-list-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-bottom: 1px solid hsl(var(--border));
-}
-
-.history-list-title {
-  font-size: var(--font-size-form);
-  font-weight: 600;
-  color: hsl(var(--foreground));
-}
-
 .history-search-bar {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 8px;
   border-bottom: 1px solid hsl(var(--border));
 }

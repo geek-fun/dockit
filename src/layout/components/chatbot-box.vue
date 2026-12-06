@@ -1,19 +1,6 @@
 <template>
-  <div id="assistant-pane" class="chatbox-resizable" :style="{ width: `${currentWidth}px` }">
-    <SplitPaneHandle
-      v-model:value="currentWidth"
-      class="assistant-resize-handle"
-      axis="x"
-      :label="$t('dialogOps.resizeAssistantPane')"
-      controls="assistant-pane"
-      :min="MIN_WIDTH"
-      :max="MAX_WIDTH"
-      :step="24"
-      unit="px"
-      reverse
-    />
-
-    <!-- Header actions render in the window bar above the pane -->
+  <div id="assistant-pane" class="chatbox-resizable">
+    <!-- Header actions render in AppUtilityPane's title row -->
     <Teleport to="#app-pane-header-actions" defer>
       <button
         class="header-icon-btn"
@@ -112,7 +99,6 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue';
-import { SplitPaneHandle } from '@/components/ui/split-pane';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { collapseTransitionHooks, resolveSessionDisplayTitle } from '@/common';
@@ -125,10 +111,6 @@ import SessionHistoryPanel from '@/views/data-studio/components/session-history-
 import { PaidGate } from '@/components/upgrade';
 import { useAppStore } from '@/store';
 import { useDataStudioStore } from '@/store/dataStudioStore';
-
-const MIN_WIDTH = 320;
-const MAX_WIDTH = 600;
-const DEFAULT_WIDTH = 420;
 
 const router = useRouter();
 const lang = useLang();
@@ -161,7 +143,6 @@ const handleConfirmation = (
   rawHandleConfirmation(msgId, event.toolCallId, event.action);
 };
 
-const currentWidth = ref(DEFAULT_WIDTH);
 const historyPanelOpen = ref(false);
 const pendingDeleteSessionId = ref<string | null>(null);
 
@@ -238,24 +219,13 @@ onMounted(async () => {
 
 <style scoped>
 .chatbox-resizable {
-  height: calc(100% - var(--workspace-rail-inset-top, 0px));
-  margin-top: var(--workspace-rail-inset-top, 0px);
-  margin-left: 8px;
+  height: 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  border-width: 1px 0 1px 1px;
-  border-style: solid;
-  border-color: var(--workspace-divider);
-  border-radius: var(--radius) 0 0 var(--radius);
   background-color: hsl(var(--background));
   position: relative;
-}
-
-.chatbox-resizable > .assistant-resize-handle {
-  position: absolute;
-  inset-block: 0;
-  left: 0;
-  z-index: 30;
+  overflow: hidden;
 }
 
 .chatbox-history-overlay {
