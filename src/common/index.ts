@@ -29,6 +29,7 @@ export * from './sessionLifecycle';
 export * from './sessionTitle';
 export * from './sessionTime';
 export * from './sessionList';
+export * from './sessionNavigation';
 export * from './collapseTransition';
 export * from './toolCallPresentation';
 export * from './codeHighlight';

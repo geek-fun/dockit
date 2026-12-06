@@ -6,6 +6,7 @@
   :root {
     /* Light Mode */
     --background: 0 0% 100%;
+    --chrome: 0 0% 98%;
     --foreground: 0 0% 3.9%;
     --card: 0 0% 100%;
     --card-foreground: 0 0% 3.9%;
@@ -109,6 +110,7 @@
   /* Dark Mode - Modern design with better contrast */
   [theme='dark'] {
     --background: 222 14% 10%;
+    --chrome: 220 12% 14%;
     --foreground: 210 20% 95%;
     --card: 222 14% 12%;
     --card-foreground: 210 20% 95%;
@@ -214,9 +216,30 @@
     font-size: var(--font-size-form);
   }
 
-  button:not(:disabled),
-  [role='button']:not(:disabled) {
+  [data-tauri-drag-region] {
+    -webkit-app-region: drag;
+  }
+
+  button,
+  [role='button'],
+  [role='tab'],
+  [role='separator'],
+  input,
+  textarea,
+  select,
+  a {
+    -webkit-app-region: no-drag;
+  }
+
+  :where(
+    button:not(:disabled):not([aria-disabled='true']):not([role='separator']),
+    [role='button']:not(:disabled):not([aria-disabled='true'])
+  ) {
     cursor: pointer;
+  }
+
+  :where(button[aria-disabled='true'], [role='button'][aria-disabled='true']) {
+    cursor: not-allowed;
   }
 
   /* macOS scrollable container utility */

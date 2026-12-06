@@ -29,6 +29,34 @@ export const partitionSessions = <T extends SessionListItem>(
   archived: sessions.filter(s => s.archived_at != null).sort(compareArchived),
 });
 
+export type SearchableSessionItem = SessionListItem & {
+  messages?: ReadonlyArray<{ content: string }>;
+  sources?: ReadonlyArray<{ alias: string; detached?: boolean }>;
+};
+
+export const filterSessions = <T extends SearchableSessionItem>(
+  sessions: ReadonlyArray<T>,
+  query: string,
+  resolveTitle: (session: T) => string,
+): T[] => {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...sessions];
+
+  return sessions.filter(session => {
+    if (resolveTitle(session).toLowerCase().includes(needle)) return true;
+    if (
+      session.sources?.some(
+        source => !source.detached && source.alias.toLowerCase().includes(needle),
+      )
+    ) {
+      return true;
+    }
+    return Boolean(
+      session.messages?.some(message => message.content.toLowerCase().includes(needle)),
+    );
+  });
+};
+
 export const pickNextActiveSessionId = <T extends SessionListItem>(
   sessions: ReadonlyArray<T>,
   excludeId?: string,
