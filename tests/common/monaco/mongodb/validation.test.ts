@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest';
 import { MarkerSeverity } from 'monaco-editor';
 import {
   validateBalancedBrackets,
@@ -5,9 +6,9 @@ import {
   validateMethodChains,
 } from '../../../../src/common/monaco/mongodb/validation';
 
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   editor: {
-    setModelMarkers: jest.fn(),
+    setModelMarkers: vi.fn(),
   },
   MarkerSeverity: {
     Error: 8,

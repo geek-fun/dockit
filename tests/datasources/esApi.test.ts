@@ -1,3 +1,5 @@
+import type { MockedFunction } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   parseVersionParts,
   normalizeComposableTemplateBody,
@@ -8,7 +10,7 @@ import {
 } from '../../src/datasources/esApi.ts';
 import { jsonify, CustomError } from '../../src/common';
 
-jest.mock('../../src/store', () => ({
+vi.mock('../../src/store', () => ({
   DatabaseType: {
     ELASTICSEARCH: 'ELASTICSEARCH',
     OPENSEARCH: 'OPENSEARCH',
@@ -18,14 +20,14 @@ jest.mock('../../src/store', () => ({
   },
 }));
 
-jest.mock('../../src/datasources', () => ({}));
-jest.mock('../../src/datasources/fetchApi.ts', () => ({
-  loadHttpClient: jest.fn(() => ({
-    get: jest.fn(),
+vi.mock('../../src/datasources', () => ({}));
+vi.mock('../../src/datasources/fetchApi.ts', () => ({
+  loadHttpClient: vi.fn(() => ({
+    get: vi.fn(),
   })),
 }));
 
-jest.mock('../../src/lang', () => ({
+vi.mock('../../src/lang', () => ({
   lang: {
     globalInjection: true,
     locale: 'enUS',
@@ -33,11 +35,11 @@ jest.mock('../../src/lang', () => ({
     messages: {},
     t: (k: string) => k,
   },
-  useLang: jest.fn(),
+  useLang: vi.fn(),
 }));
 
-jest.mock('../../src/datasources/capabilityInvoker.ts', () => ({
-  invokeCapability: jest.fn(),
+vi.mock('../../src/datasources/capabilityInvoker.ts', () => ({
+  invokeCapability: vi.fn(),
   parseCapabilityResponse: <T>(raw: string): T => {
     const parsed = JSON.parse(raw);
     if (typeof parsed === 'object' && parsed !== null && typeof parsed.status === 'number') {
@@ -49,7 +51,7 @@ jest.mock('../../src/datasources/capabilityInvoker.ts', () => ({
 }));
 
 import { invokeCapability } from '../../src/datasources/capabilityInvoker.ts';
-const mockedInvokeCapability = invokeCapability as jest.MockedFunction<typeof invokeCapability>;
+const mockedInvokeCapability = invokeCapability as MockedFunction<typeof invokeCapability>;
 
 describe('parseVersionParts', () => {
   it('should parse standard version string', () => {
@@ -315,13 +317,13 @@ describe('esApi.catIndices', () => {
   });
 });
 
-describe('esApi.createIndex', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.createIndex', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
 
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('creates index successfully with minimal params', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPut = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     await esApi.createIndex(baseConn, { indexName: 'my-index' });
@@ -329,7 +331,7 @@ describe('esApi.createIndex', () => {
   });
 
   it('includes shards/replicas in payload', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPut = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     await esApi.createIndex(baseConn, { indexName: 'idx', shards: 3, replicas: 1 });
@@ -339,7 +341,7 @@ describe('esApi.createIndex', () => {
   });
 
   it('throws CustomError when response status >= 300', async () => {
-    const mockPut = jest.fn().mockResolvedValue({
+    const mockPut = vi.fn().mockResolvedValue({
       status: 400,
       error: { type: 'index_already_exists_exception', reason: 'already exists' },
     });
@@ -351,7 +353,7 @@ describe('esApi.createIndex', () => {
   });
 
   it('wraps unexpected thrown error as CustomError', async () => {
-    const mockPut = jest.fn().mockRejectedValue(new Error('network error'));
+    const mockPut = vi.fn().mockRejectedValue(new Error('network error'));
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     await expect(esApi.createIndex(baseConn, { indexName: 'idx' })).rejects.toBeInstanceOf(
@@ -360,12 +362,12 @@ describe('esApi.createIndex', () => {
   });
 });
 
-describe('esApi.createAlias', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.createAlias', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('creates alias successfully', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPost = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await esApi.createAlias(baseConn, {
@@ -383,7 +385,7 @@ describe('esApi.createAlias', () => {
   });
 
   it('throws on error response', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       status: 404,
       error: { type: 'index_not_found_exception', reason: 'no such index' },
     });
@@ -433,12 +435,12 @@ describe('esApi.deleteIndex', () => {
   });
 });
 
-describe('esApi.closeIndex', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.closeIndex', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('closes index successfully', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPost = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await esApi.closeIndex(baseConn, 'my-index');
@@ -446,7 +448,7 @@ describe('esApi.closeIndex', () => {
   });
 
   it('throws on error response', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       status: 500,
       error: { type: 'error', reason: 'server error' },
     });
@@ -456,12 +458,12 @@ describe('esApi.closeIndex', () => {
   });
 });
 
-describe('esApi.openIndex', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.openIndex', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('opens index successfully', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPost = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await esApi.openIndex(baseConn, 'my-index');
@@ -469,7 +471,7 @@ describe('esApi.openIndex', () => {
   });
 
   it('throws when network error occurs', async () => {
-    const mockPost = jest.fn().mockRejectedValue(new Error('timeout'));
+    const mockPost = vi.fn().mockRejectedValue(new Error('timeout'));
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await expect(esApi.openIndex(baseConn, 'my-index')).rejects.toBeInstanceOf(CustomError);
@@ -505,12 +507,12 @@ describe('esApi.removeAlias', () => {
   });
 });
 
-describe('esApi.switchAlias', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.switchAlias', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('switches alias successfully', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPost = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await esApi.switchAlias(baseConn, {
@@ -525,7 +527,7 @@ describe('esApi.switchAlias', () => {
   });
 
   it('throws on error response', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       status: 500,
       error: { type: 'error', reason: 'server error' },
     });
@@ -569,8 +571,8 @@ describe('esApi.catAliases', () => {
   });
 });
 
-describe('esApi.catNodes', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.catNodes', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('returns sorted nodes with roles', async () => {
@@ -616,7 +618,7 @@ describe('esApi.catNodes', () => {
         master: '-',
       },
     };
-    const mockGet = jest.fn().mockResolvedValue(nodesResponse);
+    const mockGet = vi.fn().mockResolvedValue(nodesResponse);
     loadHttpClient.mockReturnValue({ get: mockGet });
 
     const result = await esApi.catNodes(baseConn);
@@ -627,18 +629,18 @@ describe('esApi.catNodes', () => {
   });
 
   it('throws CustomError on failure', async () => {
-    const mockGet = jest.fn().mockRejectedValue(new Error('network error'));
+    const mockGet = vi.fn().mockRejectedValue(new Error('network error'));
     loadHttpClient.mockReturnValue({ get: mockGet });
 
     await expect(esApi.catNodes(baseConn)).rejects.toBeInstanceOf(CustomError);
   });
 });
 
-describe('esApi.createTemplate', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.createTemplate', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
 
   it('creates composable index template for ES 8.x', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPut = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     const conn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
@@ -657,7 +659,7 @@ describe('esApi.createTemplate', () => {
   });
 
   it('creates legacy template for ES 7.7', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPut = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     const conn = { type: 'ELASTICSEARCH', version: '7.7.0' } as never;
@@ -676,7 +678,7 @@ describe('esApi.createTemplate', () => {
   });
 
   it('throws when creating component template in legacy mode', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPut = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     const conn = { type: 'ELASTICSEARCH', version: '7.7.0' } as never;
@@ -691,7 +693,7 @@ describe('esApi.createTemplate', () => {
   });
 
   it('creates component template for ES 8.x', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ status: 200 });
+    const mockPut = vi.fn().mockResolvedValue({ status: 200 });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     const conn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
@@ -710,11 +712,11 @@ describe('esApi.createTemplate', () => {
   });
 });
 
-describe('esApi.listTemplates', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.listTemplates', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
 
   it('returns legacy templates for ES 7.7', async () => {
-    const mockGet = jest.fn().mockResolvedValue({
+    const mockGet = vi.fn().mockResolvedValue({
       'my-template': {
         order: 5,
         index_patterns: ['log-*'],
@@ -736,7 +738,7 @@ describe('esApi.listTemplates', () => {
   });
 
   it('returns composable templates for ES 8.x', async () => {
-    const mockGet = jest
+    const mockGet = vi
       .fn()
       .mockResolvedValueOnce({
         index_templates: [
@@ -781,8 +783,8 @@ describe('esApi.listTemplates', () => {
   });
 });
 
-describe('esApi.allocationExplain', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.allocationExplain', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('returns allocation explain response', async () => {
@@ -794,7 +796,7 @@ describe('esApi.allocationExplain', () => {
       can_allocate: 'yes',
       node_allocation_decisions: [],
     };
-    const mockPost = jest.fn().mockResolvedValue(explainData);
+    const mockPost = vi.fn().mockResolvedValue(explainData);
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     const result = await esApi.allocationExplain(baseConn, {
@@ -813,7 +815,7 @@ describe('esApi.allocationExplain', () => {
   });
 
   it('throws CustomError on failure', async () => {
-    const mockPost = jest.fn().mockRejectedValue(new Error('cluster error'));
+    const mockPost = vi.fn().mockRejectedValue(new Error('cluster error'));
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await expect(
@@ -822,8 +824,8 @@ describe('esApi.allocationExplain', () => {
   });
 });
 
-describe('esApi.catShards', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.catShards', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('groups shards by index', async () => {
@@ -832,7 +834,7 @@ describe('esApi.catShards', () => {
       { index: 'idx-a', shard: '1', prirep: 'r', state: 'STARTED', docs: '10', store: '1024' },
       { index: 'idx-b', shard: '0', prirep: 'p', state: 'STARTED', docs: '5', store: '512' },
     ];
-    const mockGet = jest.fn().mockResolvedValue(shardsData);
+    const mockGet = vi.fn().mockResolvedValue(shardsData);
     loadHttpClient.mockReturnValue({ get: mockGet });
 
     const result = await esApi.catShards(baseConn);
@@ -842,20 +844,20 @@ describe('esApi.catShards', () => {
   });
 
   it('throws CustomError on failure', async () => {
-    const mockGet = jest.fn().mockRejectedValue(new Error('network error'));
+    const mockGet = vi.fn().mockRejectedValue(new Error('network error'));
     loadHttpClient.mockReturnValue({ get: mockGet });
 
     await expect(esApi.catShards(baseConn)).rejects.toBeInstanceOf(CustomError);
   });
 });
 
-describe('esApi.getIndexMapping', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.getIndexMapping', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('fetches mapping for an index', async () => {
     const mapping = { 'my-index': { mappings: { properties: { title: { type: 'text' } } } } };
-    const mockGet = jest.fn().mockResolvedValue(mapping);
+    const mockGet = vi.fn().mockResolvedValue(mapping);
     loadHttpClient.mockReturnValue({ get: mockGet });
 
     await expect(esApi.getIndexMapping(baseConn, 'my-index')).resolves.toEqual(mapping);
@@ -863,7 +865,7 @@ describe('esApi.getIndexMapping', () => {
   });
 
   it('rethrows CustomError unchanged', async () => {
-    const mockGet = jest.fn().mockRejectedValue(new CustomError(403, 'forbidden'));
+    const mockGet = vi.fn().mockRejectedValue(new CustomError(403, 'forbidden'));
     loadHttpClient.mockReturnValue({ get: mockGet });
 
     await expect(esApi.getIndexMapping(baseConn, 'my-index')).rejects.toMatchObject({
@@ -873,7 +875,7 @@ describe('esApi.getIndexMapping', () => {
   });
 
   it('wraps generic Error as CustomError 500', async () => {
-    const mockGet = jest.fn().mockRejectedValue(new Error('network down'));
+    const mockGet = vi.fn().mockRejectedValue(new Error('network down'));
     loadHttpClient.mockReturnValue({ get: mockGet });
 
     await expect(esApi.getIndexMapping(baseConn, 'my-index')).rejects.toMatchObject({
@@ -883,12 +885,12 @@ describe('esApi.getIndexMapping', () => {
   });
 });
 
-describe('esApi.searchIndexDocuments', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.searchIndexDocuments', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('posts search body with size, sort, and track_total_hits', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       hits: {
         total: { value: 1 },
         hits: [{ _id: '1', _index: 'idx', _source: { a: 1 }, sort: [0] }],
@@ -911,7 +913,7 @@ describe('esApi.searchIndexDocuments', () => {
   });
 
   it('includes search_after and query when provided', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ hits: { total: 0, hits: [] } });
+    const mockPost = vi.fn().mockResolvedValue({ hits: { total: 0, hits: [] } });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await esApi.searchIndexDocuments(baseConn, {
@@ -927,7 +929,7 @@ describe('esApi.searchIndexDocuments', () => {
   });
 
   it('omits search_after when empty', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ hits: { total: 0, hits: [] } });
+    const mockPost = vi.fn().mockResolvedValue({ hits: { total: 0, hits: [] } });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await esApi.searchIndexDocuments(baseConn, {
@@ -941,7 +943,7 @@ describe('esApi.searchIndexDocuments', () => {
   });
 
   it('maps hit defaults and numeric total', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       hits: {
         total: 2,
         hits: [{}, { _id: 'b', _source: { x: 1 }, sort: [1] }],
@@ -963,7 +965,7 @@ describe('esApi.searchIndexDocuments', () => {
   });
 
   it('falls back total to hits.length when total missing', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       hits: {
         hits: [{ _id: 'a', sort: [0] }],
       },
@@ -975,7 +977,7 @@ describe('esApi.searchIndexDocuments', () => {
   });
 
   it('returns nextSearchAfter when page is full and last hit has sort', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       hits: {
         total: { value: 100 },
         hits: [
@@ -991,7 +993,7 @@ describe('esApi.searchIndexDocuments', () => {
   });
 
   it('throws CustomError when response status >= 300', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       status: 400,
       error: { type: 'search_phase_execution_exception', reason: 'all shards failed' },
     });
@@ -1006,7 +1008,7 @@ describe('esApi.searchIndexDocuments', () => {
   });
 
   it('wraps unexpected thrown error as CustomError', async () => {
-    const mockPost = jest.fn().mockRejectedValue(new Error('timeout'));
+    const mockPost = vi.fn().mockRejectedValue(new Error('timeout'));
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await expect(
@@ -1015,12 +1017,12 @@ describe('esApi.searchIndexDocuments', () => {
   });
 });
 
-describe('esApi.aggregateFieldValues', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi.aggregateFieldValues', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('requests terms aggregation with default size 50', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       aggregations: {
         field_values: {
           buckets: [
@@ -1054,9 +1056,7 @@ describe('esApi.aggregateFieldValues', () => {
   });
 
   it('supports custom size and query', async () => {
-    const mockPost = jest
-      .fn()
-      .mockResolvedValue({ aggregations: { field_values: { buckets: [] } } });
+    const mockPost = vi.fn().mockResolvedValue({ aggregations: { field_values: { buckets: [] } } });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await esApi.aggregateFieldValues(baseConn, {
@@ -1072,7 +1072,7 @@ describe('esApi.aggregateFieldValues', () => {
   });
 
   it('returns empty array when buckets missing', async () => {
-    const mockPost = jest.fn().mockResolvedValue({});
+    const mockPost = vi.fn().mockResolvedValue({});
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await expect(
@@ -1081,7 +1081,7 @@ describe('esApi.aggregateFieldValues', () => {
   });
 
   it('throws CustomError when response status >= 300', async () => {
-    const mockPost = jest.fn().mockResolvedValue({
+    const mockPost = vi.fn().mockResolvedValue({
       status: 500,
       error: { type: 'error', reason: 'Failed to fetch API' },
     });
@@ -1093,7 +1093,7 @@ describe('esApi.aggregateFieldValues', () => {
   });
 
   it('wraps unexpected thrown error as CustomError', async () => {
-    const mockPost = jest.fn().mockRejectedValue(new Error('boom'));
+    const mockPost = vi.fn().mockRejectedValue(new Error('boom'));
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await expect(
@@ -1102,12 +1102,12 @@ describe('esApi.aggregateFieldValues', () => {
   });
 });
 
-describe('esApi document CRUD', () => {
-  const { loadHttpClient } = require('../../src/datasources/fetchApi.ts');
+describe('esApi document CRUD', async () => {
+  const { loadHttpClient } = await import('../../src/datasources/fetchApi.ts');
   const baseConn = { type: 'ELASTICSEARCH', version: '8.0.0' } as never;
 
   it('indexDocument POSTs to _doc without id for auto-generated ids', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ _id: 'auto1' });
+    const mockPost = vi.fn().mockResolvedValue({ _id: 'auto1' });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     const result = await esApi.indexDocument(baseConn, {
@@ -1119,7 +1119,7 @@ describe('esApi document CRUD', () => {
   });
 
   it('indexDocument PUTs to _doc/{id} when id is provided', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ _id: 'doc1' });
+    const mockPut = vi.fn().mockResolvedValue({ _id: 'doc1' });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     await esApi.indexDocument(baseConn, { index: 'idx', id: 'doc1', body: '{"a":1}' });
@@ -1127,7 +1127,7 @@ describe('esApi document CRUD', () => {
   });
 
   it('indexDocument wraps thrown errors as CustomError', async () => {
-    const mockPost = jest.fn().mockRejectedValue(new Error('boom'));
+    const mockPost = vi.fn().mockRejectedValue(new Error('boom'));
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     await expect(esApi.indexDocument(baseConn, { index: 'idx', body: '{}' })).rejects.toMatchObject(
@@ -1136,7 +1136,7 @@ describe('esApi document CRUD', () => {
   });
 
   it('updateDocument POSTs to _update/{id}', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ _id: 'doc1' });
+    const mockPost = vi.fn().mockResolvedValue({ _id: 'doc1' });
     loadHttpClient.mockReturnValue({ post: mockPost });
 
     const result = await esApi.updateDocument(baseConn, {
@@ -1149,7 +1149,7 @@ describe('esApi document CRUD', () => {
   });
 
   it('deleteDocument DELETEs to _doc/{id}', async () => {
-    const mockDelete = jest.fn().mockResolvedValue({ _id: 'doc1' });
+    const mockDelete = vi.fn().mockResolvedValue({ _id: 'doc1' });
     loadHttpClient.mockReturnValue({ delete: mockDelete });
 
     const result = await esApi.deleteDocument(baseConn, { index: 'idx', id: 'doc1' });
@@ -1158,7 +1158,7 @@ describe('esApi document CRUD', () => {
   });
 
   it('deleteDocument wraps thrown errors as CustomError', async () => {
-    const mockDelete = jest.fn().mockRejectedValue(new Error('nope'));
+    const mockDelete = vi.fn().mockRejectedValue(new Error('nope'));
     loadHttpClient.mockReturnValue({ delete: mockDelete });
 
     await expect(
@@ -1167,7 +1167,7 @@ describe('esApi document CRUD', () => {
   });
 
   it('indexDocument URL-encodes ids containing path-special characters', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ _id: 'a/b' });
+    const mockPut = vi.fn().mockResolvedValue({ _id: 'a/b' });
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     await esApi.indexDocument(baseConn, { index: 'idx', id: 'a/b?x=1', body: '{"a":1}' });
@@ -1175,19 +1175,19 @@ describe('esApi document CRUD', () => {
   });
 
   it('updateDocument and deleteDocument URL-encode ids containing special characters', async () => {
-    const mockPost = jest.fn().mockResolvedValue({ _id: 'a#b' });
+    const mockPost = vi.fn().mockResolvedValue({ _id: 'a#b' });
     loadHttpClient.mockReturnValue({ post: mockPost });
     await esApi.updateDocument(baseConn, { index: 'idx', id: 'a#b', body: '{"doc":{}}' });
     expect(mockPost).toHaveBeenCalledWith('/idx/_update/a%23b', 'refresh=true', '{"doc":{}}');
 
-    const mockDelete = jest.fn().mockResolvedValue({ _id: 'a/b' });
+    const mockDelete = vi.fn().mockResolvedValue({ _id: 'a/b' });
     loadHttpClient.mockReturnValue({ delete: mockDelete });
     await esApi.deleteDocument(baseConn, { index: 'idx', id: 'a/b' });
     expect(mockDelete).toHaveBeenCalledWith('/idx/_doc/a%2Fb', 'refresh=true');
   });
 
   it('indexDocument wraps malformed JSON body as CustomError', async () => {
-    const mockPut = jest.fn();
+    const mockPut = vi.fn();
     loadHttpClient.mockReturnValue({ put: mockPut });
 
     await expect(
@@ -1197,9 +1197,9 @@ describe('esApi document CRUD', () => {
   });
 
   it('all writes pass refresh=true so subsequent searches see the change', async () => {
-    const mockPut = jest.fn().mockResolvedValue({ _id: '1' });
-    const mockPost = jest.fn().mockResolvedValue({ _id: '1' });
-    const mockDelete = jest.fn().mockResolvedValue({ _id: '1' });
+    const mockPut = vi.fn().mockResolvedValue({ _id: '1' });
+    const mockPost = vi.fn().mockResolvedValue({ _id: '1' });
+    const mockDelete = vi.fn().mockResolvedValue({ _id: '1' });
 
     loadHttpClient.mockReturnValue({ put: mockPut });
     await esApi.indexDocument(baseConn, { index: 'idx', id: '1', body: '{}' });

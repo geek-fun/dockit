@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { deriveSessionPhase, sessionPhaseFromTokens } from '../../src/common/sessionPhase';
 import { parseJwtExpMs } from '../../src/common/sessionExpiry';
 

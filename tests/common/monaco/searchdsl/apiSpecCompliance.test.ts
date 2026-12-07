@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as monaco from 'monaco-editor';
 import {
   grammarCompletionProvider,
@@ -7,7 +8,7 @@ import {
 } from '../../../../src/common/monaco/searchdsl/completionProvider';
 import { apiSpecProvider } from '../../../../src/common/monaco/searchdsl/apiSpec';
 
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   Range: class Range {
     startLineNumber: number;
     startColumn: number;

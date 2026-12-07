@@ -1,36 +1,37 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia, storeToRefs } from 'pinia';
 
-jest.mock('@tauri-apps/api/core', () => ({ invoke: jest.fn() }));
-jest.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
-jest.mock('../src/common', () => ({
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
+vi.mock('../src/common', () => ({
   CustomError: class CustomError extends Error {},
-  debug: jest.fn(),
+  debug: vi.fn(),
 }));
-jest.mock('../src/common/monaco', () => ({
+vi.mock('../src/common/monaco', () => ({
   SearchAction: {},
-  transformToCurl: jest.fn(),
-  configureDynamicOptions: jest.fn(),
+  transformToCurl: vi.fn(),
+  configureDynamicOptions: vi.fn(),
 }));
-jest.mock('../src/datasources', () => ({
+vi.mock('../src/datasources', () => ({
   ClusterAlias: {},
   ClusterIndex: {},
   ClusterNode: {},
   ClusterShard: {},
   ClusterTemplate: {},
   TemplateApiMode: { COMPOSABLE: 'COMPOSABLE', INDEX_TEMPLATE: 'INDEX_TEMPLATE' },
-  getTemplateApiMode: jest.fn(() => 'COMPOSABLE'),
+  getTemplateApiMode: vi.fn(() => 'COMPOSABLE'),
   esApi: {},
   dynamoApi: {},
-  loadHttpClient: jest.fn(),
+  loadHttpClient: vi.fn(),
 }));
 
-// clusterManageStore pins `storage: localStorage` at module scope; jest runs in `node`.
+// clusterManageStore pins `storage: localStorage` at module scope; vitest runs in `node`.
 Object.defineProperty(globalThis, 'localStorage', {
   configurable: true,
   value: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
 });
 
-const { useClusterManageStore } = require('../src/store/clusterManageStore');
+const { useClusterManageStore } = await import('../src/store/clusterManageStore');
 
 describe('clusterManageStore list filters', () => {
   beforeEach(() => {

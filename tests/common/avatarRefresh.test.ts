@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AVATAR_REFRESH_RETRY_LIMIT,
   AVATAR_RENEW_MIN_DELAY_SEC,
@@ -26,12 +27,12 @@ type Fixture = {
 const fixture = (url = '', expiresAtSec = 0): Fixture => {
   const snapshot = { url, expiresAtSec };
   const ports: AvatarRefreshPorts = {
-    read: jest.fn(() => snapshot),
-    apply: jest.fn((nextUrl, nextExpires) => {
+    read: vi.fn(() => snapshot),
+    apply: vi.fn((nextUrl, nextExpires) => {
       snapshot.url = nextUrl;
       snapshot.expiresAtSec = nextExpires;
     }),
-    fetch: jest.fn(async () => ({ avatarUrl: FRESH_URL, expiresAtSec: FRESH_EXPIRES_SEC })),
+    fetch: vi.fn(async () => ({ avatarUrl: FRESH_URL, expiresAtSec: FRESH_EXPIRES_SEC })),
   };
   configureAvatarRefresh(ports);
   return { ports, read: snapshot };
@@ -48,13 +49,13 @@ const pendingAvatarResponse = () => {
 
 describe('avatarRefresh', () => {
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(NOW_SEC * 1000);
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW_SEC * 1000);
   });
 
   afterEach(() => {
     configureAvatarRefresh(null);
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   describe('ensureFreshAvatar', () => {
@@ -70,7 +71,7 @@ describe('avatarRefresh', () => {
       const { ports } = fixture(freshUrl, NOW_SEC + MARGIN_SEC + 3600);
       await ensureFreshAvatar();
       // the timer targets expiry − margin: (NOW + 5400) − 1800 − NOW = 3600s
-      jest.advanceTimersByTime(3600 * 1000);
+      vi.advanceTimersByTime(3600 * 1000);
       expect(ports.fetch).toHaveBeenCalledTimes(1);
     });
 
@@ -101,8 +102,7 @@ describe('avatarRefresh', () => {
       const { ports, read } = fixture();
       const previousResponse = pendingAvatarResponse();
       const currentResponse = pendingAvatarResponse();
-      jest
-        .mocked(ports.fetch)
+      vi.mocked(ports.fetch)
         .mockReturnValueOnce(previousResponse.promise)
         .mockReturnValueOnce(currentResponse.promise);
       const previous = refreshAvatar();
@@ -115,7 +115,7 @@ describe('avatarRefresh', () => {
       });
       await expect(previous).resolves.toEqual({ ok: false, url: '', changed: false });
       expect(ports.apply).not.toHaveBeenCalled();
-      expect(jest.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
       expect(refreshAvatar()).toBe(current);
       expect(ports.fetch).toHaveBeenCalledTimes(2);
 
@@ -127,9 +127,9 @@ describe('avatarRefresh', () => {
     it('discards a response arriving after logout and skips anonymous requests', async () => {
       const { ports } = fixture();
       const response = pendingAvatarResponse();
-      jest.mocked(ports.fetch).mockReturnValueOnce(response.promise);
+      vi.mocked(ports.fetch).mockReturnValueOnce(response.promise);
       const pending = refreshAvatar();
-      jest.mocked(ports.read).mockReturnValue(null);
+      vi.mocked(ports.read).mockReturnValue(null);
       configureAvatarRefresh(ports);
       response.resolve({ avatarUrl: FRESH_URL, expiresAtSec: FRESH_EXPIRES_SEC });
 
@@ -138,12 +138,12 @@ describe('avatarRefresh', () => {
       await expect(refreshAvatar()).resolves.toMatchObject({ ok: false });
       expect(ports.fetch).toHaveBeenCalledTimes(1);
       expect(ports.apply).not.toHaveBeenCalled();
-      expect(jest.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it('keeps the previous URL when the fetch fails', async () => {
       const { ports } = fixture('https://oss/stale.webp?Expires=1', 0);
-      jest.mocked(ports.fetch).mockRejectedValueOnce(new Error('network down'));
+      vi.mocked(ports.fetch).mockRejectedValueOnce(new Error('network down'));
       const result = await refreshAvatar();
       expect(result).toEqual({
         ok: false,
@@ -155,7 +155,7 @@ describe('avatarRefresh', () => {
 
     it('treats an empty URL from the console as a failure', async () => {
       const { ports } = fixture('https://oss/stale.webp?Expires=1', 0);
-      jest.mocked(ports.fetch).mockResolvedValueOnce({ avatarUrl: '', expiresAtSec: null });
+      vi.mocked(ports.fetch).mockResolvedValueOnce({ avatarUrl: '', expiresAtSec: null });
       const result = await refreshAvatar();
       expect(result.ok).toBe(false);
       expect(ports.apply).not.toHaveBeenCalled();
@@ -163,7 +163,7 @@ describe('avatarRefresh', () => {
 
     it('reports an unchanged URL without treating it as a failure', async () => {
       const { ports } = fixture('https://oss/same.webp?Expires=1', 0);
-      jest.mocked(ports.fetch).mockResolvedValueOnce({
+      vi.mocked(ports.fetch).mockResolvedValueOnce({
         avatarUrl: 'https://oss/same.webp?Expires=1',
         expiresAtSec: NOW_SEC + 3600,
       });
@@ -184,14 +184,14 @@ describe('avatarRefresh', () => {
       const { ports } = fixture('https://oss/stale.webp?Expires=1', 0);
       await refreshAvatar();
       expect(ports.fetch).toHaveBeenCalledTimes(1);
-      jest.advanceTimersByTime(3600 * 1000 - MARGIN_SEC * 1000);
+      vi.advanceTimersByTime(3600 * 1000 - MARGIN_SEC * 1000);
       expect(ports.fetch).toHaveBeenCalledTimes(2);
     });
 
     it('arms the timer from the signature when the console omits the expiry', async () => {
       const { ports, read } = fixture('https://oss/stale.webp?Expires=1', 0);
       const expiresAt = NOW_SEC + 3600;
-      jest.mocked(ports.fetch).mockResolvedValueOnce({
+      vi.mocked(ports.fetch).mockResolvedValueOnce({
         avatarUrl: `https://oss/fresh.webp?Expires=${expiresAt}`,
         expiresAtSec: null,
       });
@@ -201,47 +201,48 @@ describe('avatarRefresh', () => {
         expiresAt,
       );
       expect(read.expiresAtSec).toBe(expiresAt);
-      jest.advanceTimersByTime((3600 - MARGIN_SEC) * 1000);
+      vi.advanceTimersByTime((3600 - MARGIN_SEC) * 1000);
       expect(ports.fetch).toHaveBeenCalledTimes(2);
     });
 
     it('floors the next attempt when the signature is already inside the margin', async () => {
       const { ports } = fixture('https://oss/stale.webp?Expires=1', 0);
-      jest.mocked(ports.fetch).mockResolvedValueOnce({
+      vi.mocked(ports.fetch).mockResolvedValueOnce({
         avatarUrl: `https://oss/short.webp?Expires=${NOW_SEC + 600}`,
         expiresAtSec: NOW_SEC + 600,
       });
       await refreshAvatar();
-      jest.advanceTimersByTime(0);
+      vi.advanceTimersByTime(0);
       expect(ports.fetch).toHaveBeenCalledTimes(1);
-      jest.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000 - 1);
+      vi.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000 - 1);
       expect(ports.fetch).toHaveBeenCalledTimes(1);
-      jest.advanceTimersByTime(1);
+      vi.advanceTimersByTime(1);
       expect(ports.fetch).toHaveBeenCalledTimes(2);
     });
 
     it('retries a failed renewal a bounded number of times', async () => {
       const { ports } = fixture('https://oss/stale.webp?Expires=1', NOW_SEC - 100);
-      jest.mocked(ports.fetch).mockRejectedValue(new Error('offline'));
+      vi.mocked(ports.fetch).mockRejectedValue(new Error('offline'));
       await ensureFreshAvatar();
       expect(ports.fetch).toHaveBeenCalledTimes(1);
       for (let attempt = 2; attempt <= AVATAR_REFRESH_RETRY_LIMIT; attempt++) {
-        jest.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000);
+        vi.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000);
         await flushMicrotasks();
         expect(ports.fetch).toHaveBeenCalledTimes(attempt);
       }
-      jest.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000);
+      vi.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000);
       await flushMicrotasks();
       expect(ports.fetch).toHaveBeenCalledTimes(AVATAR_REFRESH_RETRY_LIMIT);
     });
 
     it('never schedules for an unknown expiry', async () => {
       const { ports } = fixture();
-      jest
-        .mocked(ports.fetch)
-        .mockResolvedValueOnce({ avatarUrl: 'https://oss/fresh.webp', expiresAtSec: null });
+      vi.mocked(ports.fetch).mockResolvedValueOnce({
+        avatarUrl: 'https://oss/fresh.webp',
+        expiresAtSec: null,
+      });
       await refreshAvatar();
-      jest.advanceTimersByTime(30 * 24 * 3600 * 1000);
+      vi.advanceTimersByTime(30 * 24 * 3600 * 1000);
       expect(ports.fetch).toHaveBeenCalledTimes(1);
     });
 
@@ -249,19 +250,19 @@ describe('avatarRefresh', () => {
       const { ports } = fixture('https://oss/stale.webp?Expires=1', 0);
       await refreshAvatar();
       configureAvatarRefresh(null);
-      jest.advanceTimersByTime(30 * 24 * 3600 * 1000);
+      vi.advanceTimersByTime(30 * 24 * 3600 * 1000);
       expect(ports.fetch).toHaveBeenCalledTimes(1);
     });
 
     it('cancels a pending retry when a new session uses the same ports', async () => {
       const { ports } = fixture('https://oss/stale.webp?Expires=1', 0);
-      jest.mocked(ports.fetch).mockRejectedValueOnce(new Error('offline'));
+      vi.mocked(ports.fetch).mockRejectedValueOnce(new Error('offline'));
       await refreshAvatar();
-      expect(jest.getTimerCount()).toBe(1);
+      expect(vi.getTimerCount()).toBe(1);
 
       configureAvatarRefresh(ports);
-      expect(jest.getTimerCount()).toBe(0);
-      jest.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000);
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(AVATAR_RENEW_MIN_DELAY_SEC * 1000);
       expect(ports.fetch).toHaveBeenCalledTimes(1);
     });
   });

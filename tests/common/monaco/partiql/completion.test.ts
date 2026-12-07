@@ -1,5 +1,7 @@
 // Mock monaco-editor before importing monacoUtils
-jest.mock('monaco-editor', () => ({
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {},
   languages: {},
@@ -15,7 +17,7 @@ import {
 } from '../../../../src/common/monaco/monacoUtils';
 
 // Note: partiqlCompletionProvider is not tested directly because it requires monaco-editor
-// which doesn't work in Jest's Node environment. The completion provider will be tested
+// which doesn't work in Vitest's Node environment. The completion provider will be tested
 // through integration tests in the browser environment.
 
 describe('PartiQL Completion', () => {

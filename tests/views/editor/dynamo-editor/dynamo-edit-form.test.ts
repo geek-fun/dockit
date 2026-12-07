@@ -1,3 +1,4 @@
+import { expect, it, vi } from 'vitest';
 import {
   buildDynamoEditForm,
   changedDynamoAttributes,
@@ -5,8 +6,8 @@ import {
   formatDynamoCell,
 } from '../../../../src/views/editor/dynamo-editor/utils';
 
-jest.mock('@tauri-apps/plugin-dialog', () => ({ open: jest.fn() }));
-jest.mock('@tauri-apps/plugin-fs', () => ({ readFile: jest.fn() }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
+vi.mock('@tauri-apps/plugin-fs', () => ({ readFile: vi.fn() }));
 
 const item = {
   pk: 'a',

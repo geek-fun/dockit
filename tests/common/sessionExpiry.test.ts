@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { parseJwtExpMs, shouldRotateToken } from '../../src/common/sessionExpiry';
 
 const b64url = (obj: unknown) =>

@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { editor, Position } from 'monaco-editor';
 import {
   analyzeMongoContext,
@@ -6,7 +7,7 @@ import {
 } from '../../../../src/common/monaco/mongodb/completion';
 import { setMongoDynamicOptions } from '../../../../src/common/monaco/mongodb/index';
 
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {},
   languages: {
@@ -73,16 +74,16 @@ const createMockModel = (textBefore: string, uri = 'test-model-uri'): editor.ITe
   const startColumn = endColumn - word.length;
 
   return {
-    getValueInRange: jest.fn().mockReturnValue(textBefore),
-    getWordUntilPosition: jest.fn().mockReturnValue({
+    getValueInRange: vi.fn().mockReturnValue(textBefore),
+    getWordUntilPosition: vi.fn().mockReturnValue({
       word,
       startColumn,
       endColumn,
     }),
-    getValue: jest.fn().mockReturnValue(textBefore),
-    getLineContent: jest.fn((lineNum: number) => lines[lineNum - 1] ?? ''),
-    getLineCount: jest.fn().mockReturnValue(lines.length),
-    getLineMaxColumn: jest.fn((lineNum: number) => (lines[lineNum - 1]?.length ?? 0) + 1),
+    getValue: vi.fn().mockReturnValue(textBefore),
+    getLineContent: vi.fn((lineNum: number) => lines[lineNum - 1] ?? ''),
+    getLineCount: vi.fn().mockReturnValue(lines.length),
+    getLineMaxColumn: vi.fn((lineNum: number) => (lines[lineNum - 1]?.length ?? 0) + 1),
     uri: { toString: () => uri },
   } as unknown as editor.ITextModel;
 };

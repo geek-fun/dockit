@@ -1,7 +1,11 @@
+import { beforeEach, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useDataStudioStore } from '@/store/dataStudioStore';
-const mockLoadMessages = jest.fn();
-jest.mock('@/datasources/agentApi', () => ({
+
+const { mockLoadMessages } = vi.hoisted(() => ({
+  mockLoadMessages: vi.fn(),
+}));
+vi.mock('@/datasources/agentApi', () => ({
   loadSessionMessages: (...args: unknown[]) => mockLoadMessages(...args),
 }));
 const denial = {
@@ -26,7 +30,7 @@ const backend = (tool_calls?: unknown[]) => ({
 });
 beforeEach(() => {
   setActivePinia(createPinia());
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 it('restores authoritative tool outcomes and correlates results', async () => {
   const store = useDataStudioStore();

@@ -1,28 +1,30 @@
+import type { Mock } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useDbDataStore } from '../src/store/dbDataStore';
 import { useConnectionStore, findTable } from '../src/store/connectionStore';
 import { dynamoApi } from '../src/datasources';
 import type { DynamoDBConnection } from '../src/store';
 
-jest.mock('../src/store/connectionStore', () => ({
-  useConnectionStore: jest.fn(),
-  findTable: jest.fn(),
+vi.mock('../src/store/connectionStore', () => ({
+  useConnectionStore: vi.fn(),
+  findTable: vi.fn(),
 }));
-jest.mock('../src/datasources', () => ({ dynamoApi: { executeStatement: jest.fn() } }));
+vi.mock('../src/datasources', () => ({ dynamoApi: { executeStatement: vi.fn() } }));
 const connection = { id: 1, type: 'DYNAMODB' } as DynamoDBConnection;
-const queryTable = jest.fn();
-const deleteItem = jest.fn();
+const queryTable = vi.fn();
+const deleteItem = vi.fn();
 beforeEach(() => {
   setActivePinia(createPinia());
-  jest.clearAllMocks();
-  (useConnectionStore as unknown as jest.Mock).mockReturnValue({
+  vi.clearAllMocks();
+  (useConnectionStore as unknown as Mock).mockReturnValue({
     queryTable,
     deleteItem,
     getDynamoIndexOrTableOption: () => [
       { label: 'Table - qa', value: 'qa', partitionKeyName: 'id' },
     ],
   });
-  (findTable as jest.Mock).mockReturnValue({ partitionKey: { name: 'id' } });
+  (findTable as Mock).mockReturnValue({ partitionKey: { name: 'id' } });
 });
 
 it('keeps per-item type metadata alongside Query UI result rows', async () => {
@@ -81,7 +83,7 @@ it('keeps the current Query UI page and size when a page-size request fails', as
 });
 
 it('appends PartiQL type metadata in row order and clears it for a fresh query', async () => {
-  const execute = dynamoApi.executeStatement as jest.Mock;
+  const execute = dynamoApi.executeStatement as Mock;
   execute.mockResolvedValueOnce({
     items: [{ id: 1, tags: ['a'] }],
     attribute_types: [{ id: 'N', tags: 'SS' }],
@@ -110,8 +112,8 @@ it.each([
   [false, true],
   [true, false],
   [false, false],
-])('aligns paginated rows when metadata exists on pages %p and %p', async (first, second) => {
-  const execute = dynamoApi.executeStatement as jest.Mock;
+])('aligns paginated rows when metadata exists on pages %j and %j', async (first, second) => {
+  const execute = dynamoApi.executeStatement as Mock;
   execute.mockResolvedValueOnce({
     items: [{ id: 1, tags: ['a'] }],
     ...(first ? { attribute_types: [{ id: 'N', tags: 'SS' }] } : {}),
@@ -136,7 +138,7 @@ it.each([
 });
 
 it('replaces rather than appends rows and metadata during next-page navigation', async () => {
-  const execute = dynamoApi.executeStatement as jest.Mock;
+  const execute = dynamoApi.executeStatement as Mock;
   execute.mockResolvedValueOnce({
     items: [{ id: 1 }],
     attribute_types: [{ id: 'N' }],
@@ -163,7 +165,7 @@ it('replaces rather than appends rows and metadata during next-page navigation',
 });
 
 it('retains the PartiQL result and next token when cursor navigation fails', async () => {
-  const execute = dynamoApi.executeStatement as jest.Mock;
+  const execute = dynamoApi.executeStatement as Mock;
   execute
     .mockResolvedValueOnce({ items: [{ id: 1 }], count: 1, next_token: 'next' })
     .mockRejectedValueOnce(new Error('temporarily unavailable'));
@@ -219,7 +221,7 @@ it('keeps per-row type metadata aligned after a query row is deleted', async () 
 });
 
 it('keeps PartiQL type metadata aligned and counts rows after a delete', async () => {
-  const execute = dynamoApi.executeStatement as jest.Mock;
+  const execute = dynamoApi.executeStatement as Mock;
   execute.mockResolvedValue({
     items: [
       { id: 1, binary: 'YQ==' },

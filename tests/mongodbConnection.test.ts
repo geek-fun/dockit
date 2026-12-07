@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest';
 import { DatabaseType } from '../src/store/connectionStore';
 import type {
   MongoDBConnection,
@@ -5,20 +6,20 @@ import type {
   MongoDBCollection,
 } from '../src/store/connectionStore';
 
-jest.mock('../src/lang', () => ({ lang: { t: (k: string) => k } }));
-jest.mock('pinia', () => ({ defineStore: () => () => ({}) }));
-jest.mock('../src/datasources', () => ({}));
-jest.mock('../src/store/tabStore.ts', () => ({}));
-jest.mock('../src/common', () => ({
-  buildAuthHeader: jest.fn(),
-  buildURL: jest.fn(),
+vi.mock('../src/lang', () => ({ lang: { t: (k: string) => k } }));
+vi.mock('pinia', () => ({ defineStore: () => () => ({}) }));
+vi.mock('../src/datasources', () => ({}));
+vi.mock('../src/store/tabStore.ts', () => ({}));
+vi.mock('../src/common', () => ({
+  buildAuthHeader: vi.fn(),
+  buildURL: vi.fn(),
   CustomError: class CustomError extends Error {},
-  pureObject: jest.fn(),
+  pureObject: vi.fn(),
 }));
-jest.mock('../src/common/monaco', () => ({
+vi.mock('../src/common/monaco', () => ({
   SearchAction: {},
-  transformToCurl: jest.fn(),
-  configureDynamicOptions: jest.fn(),
+  transformToCurl: vi.fn(),
+  configureDynamicOptions: vi.fn(),
 }));
 
 describe('MongoDBAuth', () => {

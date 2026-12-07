@@ -1,17 +1,24 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 
-let mockInvoke = jest.fn();
+let mockInvoke = vi.fn();
 
-jest.mock('@tauri-apps/api/core', () => ({
+vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
-const mockSetToken = jest.fn();
-const mockSetRefreshToken = jest.fn();
-const mockResetToken = jest.fn();
+const { mockSetToken } = vi.hoisted(() => ({
+  mockSetToken: vi.fn(),
+}));
+const { mockSetRefreshToken } = vi.hoisted(() => ({
+  mockSetRefreshToken: vi.fn(),
+}));
+const { mockResetToken } = vi.hoisted(() => ({
+  mockResetToken: vi.fn(),
+}));
 let mockLoggedIn = true;
 
-jest.mock('../src/store/userStore', () => ({
+vi.mock('../src/store/userStore', () => ({
   useUserStore: () => ({
     get isLoggedIn() {
       return mockLoggedIn;
@@ -59,8 +66,8 @@ describe('entitlementStore', () => {
     setActivePinia(createPinia());
     // the userStore token mutators are file-level fns shared by the mock —
     // keep each case's assertions independent of previous call records
-    jest.clearAllMocks();
-    mockInvoke = jest.fn();
+    vi.clearAllMocks();
+    mockInvoke = vi.fn();
     // void-commands (revoke/clear) default to a resolved promise;
     // each test overrides per invocation name/value.
     mockInvoke.mockResolvedValue(undefined);
@@ -225,14 +232,14 @@ describe('entitlementStore', () => {
     });
 
     it('retries a transient failure and succeeds', async () => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
       mockInvoke
         .mockRejectedValueOnce('network error: timeout')
         .mockResolvedValueOnce(view({ ultimateActive: true, localUltimate: true }));
       const store = useEntitlementStore();
 
       const pending = store.refreshEntitlement(false);
-      await jest.runAllTimersAsync();
+      await vi.runAllTimersAsync();
       await pending;
 
       expect(mockInvoke).toHaveBeenCalledTimes(2);
@@ -241,12 +248,12 @@ describe('entitlementStore', () => {
     });
 
     it('lands on Unknown after persistent non-entitlement failures', async () => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
       mockInvoke.mockRejectedValue('network error: timeout');
       const store = useEntitlementStore();
 
       const pending = store.refreshEntitlement(false);
-      await jest.runAllTimersAsync();
+      await vi.runAllTimersAsync();
       await pending;
 
       expect(mockInvoke).toHaveBeenCalledTimes(4); // 1 attempt + 3 retries
@@ -261,10 +268,10 @@ describe('entitlementStore', () => {
       const store = useEntitlementStore();
       await store.hydrate();
 
-      jest.useFakeTimers();
+      vi.useFakeTimers();
       mockInvoke.mockRejectedValue('network error: timeout');
       const pending = store.refreshEntitlement(false);
-      await jest.runAllTimersAsync();
+      await vi.runAllTimersAsync();
       await pending;
 
       // offline contract: the last success stays on screen
@@ -277,7 +284,7 @@ describe('entitlementStore', () => {
       // Rust answers Ok with a degraded view when the lease is gone and the
       // bearer can no longer serve — the store must not leave a half-dead
       // session behind.
-      mockInvoke.mockImplementation((name: string) => {
+      mockInvoke.mockImplementation(function (name: string) {
         if (name === 'refresh_entitlement') {
           return Promise.resolve(view({ lastError: 'session expired', sessionPhase: 'expired' }));
         }
@@ -295,12 +302,12 @@ describe('entitlementStore', () => {
     });
 
     it('resolves with Unknown for a definitive entitlement answer', async () => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
       mockInvoke.mockRejectedValue(rejected(ENTITLEMENT_ERROR_TYPE, 'requires Ultimate'));
       const store = useEntitlementStore();
 
       const pending = store.refreshEntitlement(false);
-      await jest.runAllTimersAsync();
+      await vi.runAllTimersAsync();
       await pending;
 
       expect(store.planState).toBe('unknown');
@@ -310,7 +317,7 @@ describe('entitlementStore', () => {
 
   describe('attemptSessionRecovery', () => {
     it('rotates the lease first, then a successful refresh recovers', async () => {
-      mockInvoke.mockImplementation((name: string) => {
+      mockInvoke.mockImplementation(function (name: string) {
         if (name === 'rotate_session_now') {
           return Promise.resolve({ access_token: 'token-2', refresh_token: 'lease-2' });
         }
@@ -330,7 +337,7 @@ describe('entitlementStore', () => {
     });
 
     it('graces the first rejected rotation, resolves on the second — without re-checking', async () => {
-      mockInvoke.mockImplementation((name: string) => {
+      mockInvoke.mockImplementation(function (name: string) {
         if (name === 'rotate_session_now') {
           return Promise.reject(rejected(SESSION_REJECTED_ERROR_TYPE, 'reuse detected'));
         }
@@ -356,7 +363,7 @@ describe('entitlementStore', () => {
     });
 
     it('treats a transient rotation failure as recoverable — falls back to the existing bearer', async () => {
-      mockInvoke.mockImplementation((name: string) => {
+      mockInvoke.mockImplementation(function (name: string) {
         if (name === 'rotate_session_now') {
           return Promise.reject('network error: timeout');
         }
@@ -379,7 +386,7 @@ describe('entitlementStore', () => {
     });
 
     it('resolves an expired re-verification answer to a definite loss', async () => {
-      mockInvoke.mockImplementation((name: string) => {
+      mockInvoke.mockImplementation(function (name: string) {
         if (name === 'refresh_entitlement') {
           return Promise.resolve(view({ lastError: 'session expired', sessionPhase: 'expired' }));
         }

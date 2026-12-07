@@ -1,5 +1,7 @@
 // Mock monaco-editor before importing monacoUtils
-jest.mock('monaco-editor', () => ({
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {},
   languages: {},

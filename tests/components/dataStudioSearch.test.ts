@@ -1,12 +1,17 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPinia, setActivePinia, storeToRefs } from 'pinia';
 import { useDataStudioStore } from '@/store/dataStudioStore';
 
-const mockLoadSessions = jest.fn();
-const mockLoadMessages = jest.fn();
+const { mockLoadSessions } = vi.hoisted(() => ({
+  mockLoadSessions: vi.fn(),
+}));
+const { mockLoadMessages } = vi.hoisted(() => ({
+  mockLoadMessages: vi.fn(),
+}));
 
-jest.mock('@/datasources/agentApi', () => ({
+vi.mock('@/datasources/agentApi', () => ({
   loadAgentSessions: (...args: unknown[]) => mockLoadSessions(...args),
   loadSessionMessages: (...args: unknown[]) => mockLoadMessages(...args),
 }));
@@ -31,7 +36,7 @@ const historyPanelScript = historyPanelSfc.slice(
 describe('data studio sidebar search persistence', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockLoadSessions.mockResolvedValue([]);
     mockLoadMessages.mockResolvedValue([]);
   });

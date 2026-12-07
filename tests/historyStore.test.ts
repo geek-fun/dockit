@@ -1,15 +1,16 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia, storeToRefs } from 'pinia';
 import { useHistoryStore } from '../src/store/historyStore';
 import { DatabaseType } from '../src/store/connectionStore';
 
-let mockInvoke = jest.fn();
+let mockInvoke = vi.fn();
 const mockStore = new Map<string, unknown>();
 
-jest.mock('@tauri-apps/api/core', () => ({
+vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
-jest.mock('../src/datasources', () => ({
+vi.mock('../src/datasources', () => ({
   storeApi: {
     get: async <T>(key: string, defaultValue: T): Promise<T> =>
       (mockStore.get(key) as T) ?? defaultValue,
@@ -19,17 +20,17 @@ jest.mock('../src/datasources', () => ({
   },
 }));
 
-jest.mock('../src/common', () => ({
+vi.mock('../src/common', () => ({
   pureObject: (obj: unknown) => JSON.parse(JSON.stringify(obj)),
 }));
 
-jest.mock('../src/common/monaco', () => ({
+vi.mock('../src/common/monaco', () => ({
   SearchAction: {},
-  transformToCurl: jest.fn(),
-  configureDynamicOptions: jest.fn(),
+  transformToCurl: vi.fn(),
+  configureDynamicOptions: vi.fn(),
 }));
 
-jest.mock('../src/store/appStore', () => ({
+vi.mock('../src/store/appStore', () => ({
   useAppStore: () => ({
     historyConfig: { historyCap: 100 },
   }),
@@ -58,8 +59,8 @@ describe('historyStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     mockStore.clear();
-    jest.clearAllMocks();
-    mockInvoke.mockImplementation((cmd: string) => {
+    vi.clearAllMocks();
+    mockInvoke.mockImplementation(function (cmd: string) {
       if (cmd === 'load_query_history') return Promise.resolve([]);
       if (cmd === 'add_query_history_entry') return Promise.resolve(makeBackendEntry());
       if (cmd === 'toggle_query_history_star') return Promise.resolve();
@@ -73,7 +74,7 @@ describe('historyStore', () => {
     it('should add MongoDB entry with all fields', async () => {
       const store = useHistoryStore();
       const expectedId = 'mongo-entry-1';
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry') {
           return Promise.resolve(
             makeBackendEntry({ id: expectedId, mongoOperation: 'find', databaseType: 'MONGODB' }),
@@ -123,7 +124,7 @@ describe('historyStore', () => {
     it('should call add_query_history_entry with connectionId as string', async () => {
       const store = useHistoryStore();
       let capturedInput: unknown;
-      mockInvoke.mockImplementation((cmd: string, args?: { input: unknown }) => {
+      mockInvoke.mockImplementation(function (cmd: string, args?: { input: unknown }) {
         if (cmd === 'add_query_history_entry') {
           capturedInput = args?.input;
           return Promise.resolve(makeBackendEntry());
@@ -150,7 +151,7 @@ describe('historyStore', () => {
       const store = useHistoryStore();
       let addCalled = false;
 
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry') {
           addCalled = true;
           return Promise.resolve(makeBackendEntry({ id: 'new-1', method: 'POST' }));
@@ -180,7 +181,7 @@ describe('historyStore', () => {
 
     it('should not update entries on add failure', async () => {
       const store = useHistoryStore();
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry') {
           return Promise.reject(new Error('DB error'));
         }
@@ -204,7 +205,7 @@ describe('historyStore', () => {
 
   describe('fetchHistory', () => {
     it('should load entries from SQLite via invoke', async () => {
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'load_query_history') {
           return Promise.resolve([
             makeBackendEntry({
@@ -248,7 +249,7 @@ describe('historyStore', () => {
       mockStore.set('queryHistory', oldEntries);
 
       let migrateCalled = false;
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry') {
           migrateCalled = true;
           return Promise.resolve(makeBackendEntry({ id: 'new-1' }));
@@ -281,7 +282,7 @@ describe('historyStore', () => {
   describe('toggleStar', () => {
     it('should star MongoDB entry via toggle invocation', async () => {
       let toggleInvoked = false;
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -312,7 +313,7 @@ describe('historyStore', () => {
     });
 
     it('should unstar entry on second toggle', async () => {
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -350,7 +351,7 @@ describe('historyStore', () => {
 
     it('should revert star on toggle failure', async () => {
       let toggleCount = 0;
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -386,7 +387,7 @@ describe('historyStore', () => {
 
   describe('removeEntry', () => {
     it('should remove MongoDB entry', async () => {
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry') {
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         }
@@ -416,7 +417,7 @@ describe('historyStore', () => {
     });
 
     it('should clear selectedEntryId if removed entry was selected', async () => {
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -446,7 +447,7 @@ describe('historyStore', () => {
 
     it('should call delete_query_history_entry on remove', async () => {
       let deleteCalled = false;
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -475,7 +476,7 @@ describe('historyStore', () => {
     });
 
     it('should restore entry on delete failure', async () => {
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -506,7 +507,7 @@ describe('historyStore', () => {
   describe('clearHistory', () => {
     it('should clear all entries', async () => {
       let clearCalled = false;
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -540,7 +541,7 @@ describe('historyStore', () => {
 
     it('should call clear_query_history on clear', async () => {
       let clearCalled = false;
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -569,7 +570,7 @@ describe('historyStore', () => {
     });
 
     it('should restore entries on clear failure', async () => {
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -598,7 +599,7 @@ describe('historyStore', () => {
   describe('selectEntry', () => {
     it('should set selectedEntryId', async () => {
       const store = useHistoryStore();
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1' }));
         if (cmd === 'load_query_history')
@@ -635,7 +636,7 @@ describe('historyStore', () => {
   describe('getters', () => {
     it('selectedEntry returns the correct entry', async () => {
       const store = useHistoryStore();
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry')
           return Promise.resolve(makeBackendEntry({ id: 'entry-1', mongoOperation: 'find' }));
         if (cmd === 'load_query_history')
@@ -663,7 +664,7 @@ describe('historyStore', () => {
     it('starredEntries returns only starred entries', async () => {
       const store = useHistoryStore();
       let addCount = 0;
-      mockInvoke.mockImplementation((cmd: string) => {
+      mockInvoke.mockImplementation(function (cmd: string) {
         if (cmd === 'add_query_history_entry') {
           addCount++;
           return Promise.resolve(

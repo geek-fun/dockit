@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { formatPartiql } from '../../../../src/common/monaco/partiql/formatter';
 
 describe('PartiQL Formatter', () => {

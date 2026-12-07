@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { isFeatureEnabled } from '../src/common/featureFlags';
 
 describe('isFeatureEnabled', () => {

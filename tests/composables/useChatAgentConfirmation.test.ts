@@ -1,22 +1,26 @@
+import type { Mock } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, ref } from 'vue';
 import { useChatAgent } from '@/composables';
 import type { ChatSession, ConfirmationRule } from '@/types/chat';
 
-const mockConfirm = jest.fn().mockResolvedValue(undefined);
-const mockSaveRule = jest.fn<Promise<void>, [ConfirmationRule]>();
-const mockStore = {
-  clearSessionError: jest.fn(),
-  setSessionError: jest.fn(),
-  getSessionError: jest.fn(),
-  insertPreparingPlaceholder: jest.fn(),
-  setSessionProgress: jest.fn(),
-  getSessionProgress: jest.fn(),
-};
+const mockConfirm = vi.fn().mockResolvedValue(undefined);
+const mockSaveRule = vi.fn<(...args: [ConfirmationRule]) => Promise<void>>();
+const mockStore = vi.hoisted(() => ({
+  clearSessionError: vi.fn(),
+  setSessionError: vi.fn(),
+  getSessionError: vi.fn(),
+  insertPreparingPlaceholder: vi.fn(),
+  setSessionProgress: vi.fn(),
+  getSessionProgress: vi.fn(),
+}));
 
-const mockRun = jest.fn().mockResolvedValue(undefined);
-const mockContext = jest.fn();
-const mockTools = jest.fn().mockResolvedValue({ tools: [], metadata: {} });
-jest.mock('@/store', () => ({
+const mockRun = vi.fn().mockResolvedValue(undefined);
+const { mockContext } = vi.hoisted(() => ({
+  mockContext: vi.fn(),
+}));
+const mockTools = vi.fn().mockResolvedValue({ tools: [], metadata: {} });
+vi.mock('@/store', () => ({
   useAppStore: () => ({
     chatConfig: {},
     getFeatureModelConfig: async () => ({
@@ -25,33 +29,33 @@ jest.mock('@/store', () => ({
     }),
   }),
 }));
-jest.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => mockStore }));
-jest.mock('@/store/connectionStore', () => ({ useConnectionStore: () => ({ connections: [] }) }));
-jest.mock('@/datasources/agentApi', () => ({
+vi.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => mockStore }));
+vi.mock('@/store/connectionStore', () => ({ useConnectionStore: () => ({ connections: [] }) }));
+vi.mock('@/datasources/agentApi', () => ({
   agentApi: {
     getAiContext: (...args: unknown[]) => mockContext(...args),
     getAvailableTools: (...args: unknown[]) => mockTools(...args),
   },
   runAgentLoop: (...args: unknown[]) => mockRun(...args),
-  cancelAgentLoop: jest.fn().mockResolvedValue(undefined),
+  cancelAgentLoop: vi.fn().mockResolvedValue(undefined),
   confirmToolCall: (...args: unknown[]) => mockConfirm(...args),
 }));
-jest.mock('@/composables/agentRuntime', () => ({
+vi.mock('@/composables/agentRuntime', () => ({
   getSessionRuntime: () => ({}),
-  clearSessionRuntime: jest.fn(),
+  clearSessionRuntime: vi.fn(),
 }));
-jest.mock('@/composables/useDialogService', () => ({}));
-jest.mock('@/composables/useMessageService', () => ({}));
-jest.mock('@/composables/useLoadingBarService', () => ({}));
-jest.mock('@/composables/useFormValidation', () => ({}));
-jest.mock('@/composables/useAppUpdater', () => ({}));
-jest.mock('@/composables/useKeyboardShortcuts', () => ({}));
-jest.mock('@/composables/useGlobalShortcuts', () => ({}));
-jest.mock('@/composables/useAgentContext', () => ({}));
-jest.mock('@/composables/useSidebarChatAgent', () => ({}));
-jest.mock('@/composables/useDataStudioChatAgent', () => ({}));
-jest.mock('@/composables/useEditorInsertCode', () => ({}));
-jest.mock('@/composables/useDialogResult', () => ({}));
+vi.mock('@/composables/useDialogService', () => ({}));
+vi.mock('@/composables/useMessageService', () => ({}));
+vi.mock('@/composables/useLoadingBarService', () => ({}));
+vi.mock('@/composables/useFormValidation', () => ({}));
+vi.mock('@/composables/useAppUpdater', () => ({}));
+vi.mock('@/composables/useKeyboardShortcuts', () => ({}));
+vi.mock('@/composables/useGlobalShortcuts', () => ({}));
+vi.mock('@/composables/useAgentContext', () => ({}));
+vi.mock('@/composables/useSidebarChatAgent', () => ({}));
+vi.mock('@/composables/useDataStudioChatAgent', () => ({}));
+vi.mock('@/composables/useEditorInsertCode', () => ({}));
+vi.mock('@/composables/useDialogResult', () => ({}));
 
 const setup = () => {
   const sessions = ref<ChatSession[]>([
@@ -86,17 +90,17 @@ const setup = () => {
       sessions,
       activeSessionId: ref('chat'),
       activeSession: computed(() => sessions.value[0]),
-      addMessage: jest.fn(),
-      updateStreamingContent: jest.fn(),
-      updateStreamingThinking: jest.fn(),
-      setMessageStatus: jest.fn(),
-      setMessageToolCalls: jest.fn(),
-      removeOrphanedStreamingMessages: jest.fn(),
-      updateToolCallStatus: jest.fn(),
-      setSessionStatus: jest.fn(),
-      clearSession: jest.fn(),
-      getOrCreateSession: jest.fn(),
-      reloadSessionMessages: jest.fn(),
+      addMessage: vi.fn(),
+      updateStreamingContent: vi.fn(),
+      updateStreamingThinking: vi.fn(),
+      setMessageStatus: vi.fn(),
+      setMessageToolCalls: vi.fn(),
+      removeOrphanedStreamingMessages: vi.fn(),
+      updateToolCallStatus: vi.fn(),
+      setSessionStatus: vi.fn(),
+      clearSession: vi.fn(),
+      getOrCreateSession: vi.fn(),
+      reloadSessionMessages: vi.fn(),
     },
     addConfirmationRule: mockSaveRule,
   };
@@ -105,7 +109,7 @@ const setup = () => {
 
 describe('persistent tool confirmation', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockSaveRule.mockReset().mockResolvedValue(undefined);
   });
 
@@ -159,7 +163,7 @@ describe('persistent tool confirmation', () => {
 
 it('refreshes resolved permissions on every retry instead of trusting the attachment snapshot', async () => {
   const { agent, config } = setup();
-  (config.sessionStore.getOrCreateSession as jest.Mock).mockResolvedValue('chat');
+  (config.sessionStore.getOrCreateSession as Mock).mockResolvedValue('chat');
   const context = {
     databaseTypes: { example: 'ELASTICSEARCH' },
     connections: {

@@ -1,18 +1,32 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 
-const mockGetSecret = jest.fn();
-const mockSetSecret = jest.fn();
-const mockStoreGet = jest.fn();
-const mockStoreSet = jest.fn();
-
-jest.mock('../src/common', () => ({
-  ...jest.requireActual('../src/common/constants'),
-  pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
-  CustomError: Error,
-  ErrorCodes: {},
+const { mockGetSecret } = vi.hoisted(() => ({
+  mockGetSecret: vi.fn(),
 }));
-jest.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
-jest.mock('../src/datasources', () => ({
+const { mockSetSecret } = vi.hoisted(() => ({
+  mockSetSecret: vi.fn(),
+}));
+const { mockStoreGet } = vi.hoisted(() => ({
+  mockStoreGet: vi.fn(),
+}));
+const { mockStoreSet } = vi.hoisted(() => ({
+  mockStoreSet: vi.fn(),
+}));
+
+vi.mock('../src/common', async () => {
+  const actual =
+    await vi.importActual<typeof import('../src/common/constants')>('../src/common/constants');
+
+  return {
+    ...actual,
+    pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
+    CustomError: Error,
+    ErrorCodes: {},
+  };
+});
+vi.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
+vi.mock('../src/datasources', () => ({
   ProviderEnum: {
     DEEP_SEEK: 'DEEP_SEEK',
     OPENROUTER: 'OPENROUTER',
@@ -25,10 +39,10 @@ jest.mock('../src/datasources', () => ({
     setSecret: (...args: unknown[]) => mockSetSecret(...args),
     get: (...args: unknown[]) => mockStoreGet(...args),
     set: (...args: unknown[]) => mockStoreSet(...args),
-    delete: jest.fn().mockResolvedValue(undefined),
+    delete: vi.fn().mockResolvedValue(undefined),
   },
-  chatBotApi: { listModels: jest.fn(), validateConfig: jest.fn() },
-  validateLlmConfig: jest.fn(),
+  chatBotApi: { listModels: vi.fn(), validateConfig: vi.fn() },
+  validateLlmConfig: vi.fn(),
 }));
 
 import { useAppStore } from '../src/store/appStore';
@@ -69,7 +83,7 @@ const createV1Settings = (store: ReturnType<typeof useAppStore>) => {
 
 describe('provider presets are opt-in', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     setActivePinia(createPinia());
     mockSetSecret.mockResolvedValue(undefined);
     mockStoreGet.mockResolvedValue(2);

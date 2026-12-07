@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { buildAuthHeader } from '../../src/common/requestUtil';
 
 describe('Unit tests for requestUtil', () => {

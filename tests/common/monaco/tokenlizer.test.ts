@@ -1,3 +1,5 @@
+import type { Mocked } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildSearchToken,
   getAction,
@@ -9,14 +11,14 @@ import {
   executionGutterClass,
 } from '../../../src/common/monaco';
 
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {
     IModel: {},
     ITextModel: {},
     getLineCount: () => 1,
     getLineContent: () => '',
-    setModelMarkers: jest.fn(),
+    setModelMarkers: vi.fn(),
   },
   Range: class MockRange {
     constructor(
@@ -35,21 +37,21 @@ jest.mock('monaco-editor', () => ({
   },
   typescript: {
     typescriptDefaults: {
-      setEagerModelSync: jest.fn(),
+      setEagerModelSync: vi.fn(),
     },
   },
   languages: {
-    register: jest.fn(),
-    setMonarchTokensProvider: jest.fn(),
-    setLanguageConfiguration: jest.fn(),
-    registerCompletionItemProvider: jest.fn(),
-    registerDocumentFormattingEditProvider: jest.fn(),
-    registerHoverProvider: jest.fn(),
+    register: vi.fn(),
+    setMonarchTokensProvider: vi.fn(),
+    setLanguageConfiguration: vi.fn(),
+    registerCompletionItemProvider: vi.fn(),
+    registerDocumentFormattingEditProvider: vi.fn(),
+    registerHoverProvider: vi.fn(),
     CodeLens: {},
   },
 }));
 
-const createMockModel = (lines: string[]): jest.Mocked<any> => {
+const createMockModel = (lines: string[]): Mocked<any> => {
   return {
     getLineCount: () => lines.length,
     getLineContent: (n: number) => lines[n - 1],

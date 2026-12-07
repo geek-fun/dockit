@@ -1,6 +1,7 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 
-jest.mock('../src/store/connectionStore', () => ({
+vi.mock('../src/store/connectionStore', () => ({
   DatabaseType: {
     DYNAMODB: 'DYNAMODB',
     MONGODB: 'MONGODB',
@@ -8,25 +9,25 @@ jest.mock('../src/store/connectionStore', () => ({
     OPENSEARCH: 'OPENSEARCH',
     EASYSEARCH: 'EASYSEARCH',
   },
-  isSearchConnection: jest.fn(),
-  useConnectionStore: jest.fn(),
+  isSearchConnection: vi.fn(),
+  useConnectionStore: vi.fn(),
 }));
 
-jest.mock('../src/datasources', () => ({
+vi.mock('../src/datasources', () => ({
   sourceFileApi: {
-    getPathInfo: jest.fn(),
-    readFile: jest.fn(),
-    exists: jest.fn(),
-    selectFolder: jest.fn(),
-    saveFile: jest.fn(),
+    getPathInfo: vi.fn(),
+    readFile: vi.fn(),
+    exists: vi.fn(),
+    selectFolder: vi.fn(),
+    saveFile: vi.fn(),
   },
 }));
 
-jest.mock('../src/common/monaco', () => ({
+vi.mock('../src/common/monaco', () => ({
   defaultCodeSnippet: 'default code snippet',
 }));
 
-jest.mock('../src/common', () => ({
+vi.mock('../src/common', () => ({
   CustomError: class CustomError extends Error {
     constructor(
       public readonly status: number,
@@ -38,7 +39,7 @@ jest.mock('../src/common', () => ({
   },
 }));
 
-jest.mock('../src/lang', () => ({
+vi.mock('../src/lang', () => ({
   lang: { global: { t: (k: string) => k } },
 }));
 
@@ -105,21 +106,21 @@ const mockPathInfo = {
   type: 'FILE' as const,
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   setActivePinia(createPinia());
 
-  const { useConnectionStore, isSearchConnection } = require('../src/store/connectionStore');
+  const { useConnectionStore, isSearchConnection } = await import('../src/store/connectionStore');
   isSearchConnection.mockReset();
   isSearchConnection.mockReturnValue(false);
   useConnectionStore.mockReset();
   useConnectionStore.mockReturnValue({
     connections: [],
-    freshConnection: jest.fn(),
-    fetchTables: jest.fn().mockResolvedValue([]),
-    saveConnection: jest.fn(),
+    freshConnection: vi.fn(),
+    fetchTables: vi.fn().mockResolvedValue([]),
+    saveConnection: vi.fn(),
   });
 
-  const { sourceFileApi } = require('../src/datasources');
+  const { sourceFileApi } = await import('../src/datasources');
   sourceFileApi.getPathInfo.mockReset();
   sourceFileApi.readFile.mockReset();
   sourceFileApi.exists.mockReset();
@@ -129,7 +130,7 @@ beforeEach(() => {
 
 describe('establishPanel - file path', () => {
   it('creates a new panel when no panel exists with the same file', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('file content');
 
@@ -146,7 +147,7 @@ describe('establishPanel - file path', () => {
   });
 
   it('sets existing panel as active when a panel with the same file already exists', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('file content');
 
@@ -162,7 +163,7 @@ describe('establishPanel - file path', () => {
   });
 
   it('does not read file content when panel already exists', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('file content');
 
@@ -177,7 +178,7 @@ describe('establishPanel - file path', () => {
   });
 
   it('assigns incremental ids to multiple file panels', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo
       .mockResolvedValueOnce(mockPathInfo)
       .mockResolvedValueOnce({ ...mockPathInfo, path: '/home/file2', displayPath: '~/file2' });
@@ -194,7 +195,7 @@ describe('establishPanel - file path', () => {
 
 describe('establishPanel - connection', () => {
   it('creates DynamoDB panel with editorType and empty content', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
 
     const store = useTabStore();
@@ -211,7 +212,7 @@ describe('establishPanel - connection', () => {
   });
 
   it('creates MongoDB panel with no editorType and empty content', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
 
     const store = useTabStore();
@@ -225,10 +226,10 @@ describe('establishPanel - connection', () => {
   });
 
   it('creates Search panel with ES_EDITOR_QUERY and default code snippet content', async () => {
-    const { isSearchConnection } = require('../src/store/connectionStore');
+    const { isSearchConnection } = await import('../src/store/connectionStore');
     isSearchConnection.mockReturnValue(true);
 
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
 
     const store = useTabStore();
@@ -242,10 +243,10 @@ describe('establishPanel - connection', () => {
   });
 
   it('creates OpenSearch panel with ES_EDITOR_QUERY', async () => {
-    const { isSearchConnection } = require('../src/store/connectionStore');
+    const { isSearchConnection } = await import('../src/store/connectionStore');
     isSearchConnection.mockReturnValue(true);
 
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
 
     const openSearchConn = {
@@ -261,7 +262,7 @@ describe('establishPanel - connection', () => {
   });
 
   it('reads file content from disk when file exists for connection panel', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('saved file content');
 
@@ -275,7 +276,7 @@ describe('establishPanel - connection', () => {
   });
 
   it('generates suffixed filenames on name collision for same connection', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
 
     const store = useTabStore();
@@ -287,7 +288,7 @@ describe('establishPanel - connection', () => {
   });
 
   it('assigns incremental panel ids for connection panels', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
 
     const store = useTabStore();
@@ -299,7 +300,7 @@ describe('establishPanel - connection', () => {
   });
 
   it('uses displayPath from fileInfo when available for panel name', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('content');
 
@@ -310,7 +311,7 @@ describe('establishPanel - connection', () => {
   });
 
   it('sets file path on panel when fileInfo is returned', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('content');
 
@@ -323,7 +324,7 @@ describe('establishPanel - connection', () => {
 
 describe('checkFileExists', () => {
   it('returns true when the panel file exists', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(true);
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('content');
@@ -337,7 +338,7 @@ describe('checkFileExists', () => {
   });
 
   it('returns false when the panel file does not exist', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('content');
     sourceFileApi.exists.mockResolvedValue(false);
@@ -355,12 +356,12 @@ describe('checkFileExists', () => {
     const result = await store.checkFileExists(panelWithoutFile);
 
     expect(result).toBe(false);
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     expect(sourceFileApi.exists).not.toHaveBeenCalled();
   });
 
   it('uses activePanel when no panel argument is provided', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
     sourceFileApi.readFile.mockResolvedValue('content');
     sourceFileApi.exists.mockResolvedValue(true);
@@ -414,7 +415,7 @@ describe('closePanel', () => {
   });
 
   it('saves content before removing panel when saveFile is true', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(true);
     sourceFileApi.saveFile.mockResolvedValue(undefined);
 
@@ -474,7 +475,7 @@ describe('closePanel', () => {
   });
 
   it('re-throws CustomError when saveContent fails', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(false);
 
     const store = useTabStore();
@@ -486,9 +487,9 @@ describe('closePanel', () => {
   });
 
   it('wraps non-CustomError in CustomError(500) when saveContent fails', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
 
-    jest.spyOn(sourceFileApi, 'exists').mockRejectedValue(new TypeError('unexpected'));
+    vi.spyOn(sourceFileApi, 'exists').mockRejectedValue(new TypeError('unexpected'));
 
     const store = useTabStore();
     const panel = { id: 1, name: 'test', file: '/path/file', content: 'data' };
@@ -498,7 +499,7 @@ describe('closePanel', () => {
   });
 
   it('passes empty string to saveContent when panel content is undefined', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(true);
     sourceFileApi.saveFile.mockResolvedValue(undefined);
 
@@ -527,7 +528,7 @@ describe('closePanel', () => {
 
 describe('saveContent', () => {
   it('saves content to existing file path and updates panel.file', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(true);
     sourceFileApi.saveFile.mockResolvedValue(undefined);
 
@@ -543,7 +544,7 @@ describe('saveContent', () => {
   });
 
   it('returns early when target file does not exist and validateFilePath is false', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(false);
 
     const store = useTabStore();
@@ -556,7 +557,7 @@ describe('saveContent', () => {
   });
 
   it('selects folder and saves when target does not exist and validateFilePath is true', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(false);
     sourceFileApi.selectFolder.mockResolvedValue('/selected/folder');
     sourceFileApi.saveFile.mockResolvedValue(undefined);
@@ -575,7 +576,7 @@ describe('saveContent', () => {
   });
 
   it('uses panel.name when panel.file is undefined', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(false);
     sourceFileApi.selectFolder.mockResolvedValue('/folder');
     sourceFileApi.saveFile.mockResolvedValue(undefined);
@@ -589,7 +590,7 @@ describe('saveContent', () => {
   });
 
   it('throws CustomError(404) when folder selection is cancelled', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(false);
     sourceFileApi.selectFolder.mockResolvedValue(null);
 
@@ -600,7 +601,7 @@ describe('saveContent', () => {
   });
 
   it('uses activePanel when panel argument is undefined', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(true);
     sourceFileApi.saveFile.mockResolvedValue(undefined);
 
@@ -616,7 +617,7 @@ describe('saveContent', () => {
   });
 
   it('uses default validateFilePath=false when called without third argument', async () => {
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.exists.mockResolvedValue(false);
 
     const store = useTabStore();
@@ -635,7 +636,7 @@ describe('saveContent', () => {
 
     await store.saveContent(undefined, 'content', false);
 
-    const { sourceFileApi } = require('../src/datasources');
+    const { sourceFileApi } = await import('../src/datasources');
     expect(sourceFileApi.exists).not.toHaveBeenCalled();
     expect(sourceFileApi.saveFile).not.toHaveBeenCalled();
   });
@@ -643,13 +644,13 @@ describe('saveContent', () => {
 
 describe('selectConnection', () => {
   it('sets activePanel.connection to the matching connection from store', async () => {
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const mockConn = { ...mongoConn };
     useConnectionStore.mockReturnValue({
       connections: [mockConn],
-      freshConnection: jest.fn().mockResolvedValue(undefined),
-      fetchTables: jest.fn().mockResolvedValue([]),
-      saveConnection: jest.fn(),
+      freshConnection: vi.fn().mockResolvedValue(undefined),
+      fetchTables: vi.fn().mockResolvedValue([]),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -661,13 +662,13 @@ describe('selectConnection', () => {
   });
 
   it('calls freshConnection for non-DynamoDB connections', async () => {
-    const freshConnection = jest.fn().mockResolvedValue(undefined);
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const freshConnection = vi.fn().mockResolvedValue(undefined);
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [mongoConn],
       freshConnection,
-      fetchTables: jest.fn(),
-      saveConnection: jest.fn(),
+      fetchTables: vi.fn(),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -681,15 +682,15 @@ describe('selectConnection', () => {
 
   it('applies refreshed MongoDB collections returned by freshConnection', async () => {
     const conn = { ...mongoConn };
-    const freshConnection = jest
+    const freshConnection = vi
       .fn()
       .mockResolvedValue({ ...conn, collections: [{ name: 'users' }, { name: 'orders' }] });
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [conn],
       freshConnection,
-      fetchTables: jest.fn(),
-      saveConnection: jest.fn(),
+      fetchTables: vi.fn(),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -704,14 +705,14 @@ describe('selectConnection', () => {
   });
 
   it('picks first table from fetchTables for DynamoDB when no activeTable and no favorites', async () => {
-    const fetchTables = jest.fn().mockResolvedValue([{ name: 'orders' }, { name: 'users' }]);
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const fetchTables = vi.fn().mockResolvedValue([{ name: 'orders' }, { name: 'users' }]);
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const connWithFavs = { ...dynamoConn, favoriteTables: undefined };
     useConnectionStore.mockReturnValue({
       connections: [connWithFavs],
-      freshConnection: jest.fn(),
+      freshConnection: vi.fn(),
       fetchTables,
-      saveConnection: jest.fn(),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -724,16 +725,16 @@ describe('selectConnection', () => {
   });
 
   it('picks first matching favorite table over first table for DynamoDB', async () => {
-    const fetchTables = jest
+    const fetchTables = vi
       .fn()
       .mockResolvedValue([{ name: 'orders' }, { name: 'users' }, { name: 'products' }]);
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const connWithFavs = { ...dynamoConn, favoriteTables: ['products', 'nonexistent'] };
     useConnectionStore.mockReturnValue({
       connections: [connWithFavs],
-      freshConnection: jest.fn(),
+      freshConnection: vi.fn(),
       fetchTables,
-      saveConnection: jest.fn(),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -745,13 +746,13 @@ describe('selectConnection', () => {
   });
 
   it('does not set activeTable when fetchTables returns empty for DynamoDB', async () => {
-    const fetchTables = jest.fn().mockResolvedValue([]);
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const fetchTables = vi.fn().mockResolvedValue([]);
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [dynamoConn],
-      freshConnection: jest.fn(),
+      freshConnection: vi.fn(),
       fetchTables,
-      saveConnection: jest.fn(),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -763,13 +764,13 @@ describe('selectConnection', () => {
   });
 
   it('does not overwrite activeTable if already set', async () => {
-    const fetchTables = jest.fn().mockResolvedValue([{ name: 'orders' }]);
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const fetchTables = vi.fn().mockResolvedValue([{ name: 'orders' }]);
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [dynamoConn],
-      freshConnection: jest.fn(),
+      freshConnection: vi.fn(),
       fetchTables,
-      saveConnection: jest.fn(),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -781,12 +782,12 @@ describe('selectConnection', () => {
   });
 
   it('throws CustomError(404) when connection is not in store', async () => {
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [],
-      freshConnection: jest.fn(),
-      fetchTables: jest.fn(),
-      saveConnection: jest.fn(),
+      freshConnection: vi.fn(),
+      fetchTables: vi.fn(),
+      saveConnection: vi.fn(),
     });
 
     const store = useTabStore();
@@ -798,13 +799,13 @@ describe('selectConnection', () => {
 
 describe('toggleFavoriteTable', () => {
   it('removes table from favorites when already present', async () => {
-    const saveConnection = jest.fn().mockResolvedValue({ success: true });
+    const saveConnection = vi.fn().mockResolvedValue({ success: true });
     const connWithFavs = { ...dynamoConn, favoriteTables: ['orders', 'users'] };
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [connWithFavs],
-      freshConnection: jest.fn(),
-      fetchTables: jest.fn(),
+      freshConnection: vi.fn(),
+      fetchTables: vi.fn(),
       saveConnection,
     });
 
@@ -819,13 +820,13 @@ describe('toggleFavoriteTable', () => {
   });
 
   it('adds table to favorites when not present', async () => {
-    const saveConnection = jest.fn().mockResolvedValue({ success: true });
+    const saveConnection = vi.fn().mockResolvedValue({ success: true });
     const connWithFavs = { ...dynamoConn, favoriteTables: ['orders'] };
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [connWithFavs],
-      freshConnection: jest.fn(),
-      fetchTables: jest.fn(),
+      freshConnection: vi.fn(),
+      fetchTables: vi.fn(),
       saveConnection,
     });
 
@@ -839,13 +840,13 @@ describe('toggleFavoriteTable', () => {
   });
 
   it('initializes favoriteTables when it is undefined', async () => {
-    const saveConnection = jest.fn().mockResolvedValue({ success: true });
+    const saveConnection = vi.fn().mockResolvedValue({ success: true });
     const connNoFavs = { ...dynamoConn, favoriteTables: undefined };
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [connNoFavs],
-      freshConnection: jest.fn(),
-      fetchTables: jest.fn(),
+      freshConnection: vi.fn(),
+      fetchTables: vi.fn(),
       saveConnection,
     });
 
@@ -859,12 +860,12 @@ describe('toggleFavoriteTable', () => {
   });
 
   it('is no-op when activePanel connection is not DynamoDB', async () => {
-    const saveConnection = jest.fn();
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const saveConnection = vi.fn();
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [mongoConn],
-      freshConnection: jest.fn(),
-      fetchTables: jest.fn(),
+      freshConnection: vi.fn(),
+      fetchTables: vi.fn(),
       saveConnection,
     });
 
@@ -877,12 +878,12 @@ describe('toggleFavoriteTable', () => {
   });
 
   it('is no-op when activePanel has no connection', async () => {
-    const saveConnection = jest.fn();
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const saveConnection = vi.fn();
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [],
-      freshConnection: jest.fn(),
-      fetchTables: jest.fn(),
+      freshConnection: vi.fn(),
+      fetchTables: vi.fn(),
       saveConnection,
     });
 
@@ -895,12 +896,12 @@ describe('toggleFavoriteTable', () => {
   });
 
   it('is no-op when connection not found in store', async () => {
-    const saveConnection = jest.fn();
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const saveConnection = vi.fn();
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     useConnectionStore.mockReturnValue({
       connections: [],
-      freshConnection: jest.fn(),
-      fetchTables: jest.fn(),
+      freshConnection: vi.fn(),
+      fetchTables: vi.fn(),
       saveConnection,
     });
 
@@ -1033,8 +1034,8 @@ describe('getters', () => {
       expect(store.activeSearchIndexOption).toEqual([]);
     });
 
-    it('returns empty array when connection is not a search connection', () => {
-      const { isSearchConnection } = require('../src/store/connectionStore');
+    it('returns empty array when connection is not a search connection', async () => {
+      const { isSearchConnection } = await import('../src/store/connectionStore');
       isSearchConnection.mockReturnValue(false);
 
       const store = useTabStore();
@@ -1043,8 +1044,8 @@ describe('getters', () => {
       expect(store.activeSearchIndexOption).toEqual([]);
     });
 
-    it('returns formatted index options for search connection with indices', () => {
-      const { isSearchConnection } = require('../src/store/connectionStore');
+    it('returns formatted index options for search connection with indices', async () => {
+      const { isSearchConnection } = await import('../src/store/connectionStore');
       isSearchConnection.mockReturnValue(true);
 
       const store = useTabStore();
@@ -1056,8 +1057,8 @@ describe('getters', () => {
       ]);
     });
 
-    it('returns empty array for search connection with no indices', () => {
-      const { isSearchConnection } = require('../src/store/connectionStore');
+    it('returns empty array for search connection with no indices', async () => {
+      const { isSearchConnection } = await import('../src/store/connectionStore');
       isSearchConnection.mockReturnValue(true);
 
       const store = useTabStore();

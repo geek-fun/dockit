@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest';
 import { createSessionLifecycle } from '../../src/common/sessionLifecycle';
 
 type Ports = Parameters<typeof createSessionLifecycle>[0];
@@ -8,32 +9,32 @@ const fixture = (token = 'opaque-access', refreshToken = 'lease') => {
   let session = { token, refreshToken, revision: 0 };
   let auth: (_payload: Auth) => void = () => {};
   let rotation: (_payload: Rotation) => void = () => {};
-  const unlisten = jest.fn();
+  const unlisten = vi.fn();
   const ports: Ports = {
-    syncUiLocale: jest.fn(async () => {}),
+    syncUiLocale: vi.fn(async () => {}),
     read: () => session,
-    authenticate: jest.fn(payload => {
+    authenticate: vi.fn(payload => {
       session = { token: payload.token, refreshToken: '', revision: session.revision + 1 };
     }),
-    applyRotation: jest.fn(payload => {
+    applyRotation: vi.fn(payload => {
       session = { ...session, token: payload.accessToken, refreshToken: payload.refreshToken };
     }),
-    seed: jest.fn(async () => {}),
-    hydrate: jest.fn(async () => {}),
-    refresh: jest.fn(async () => {}),
-    ensureFreshAvatar: jest.fn(async () => {}),
-    activate: jest.fn(async () => {}),
-    clearCache: jest.fn(async () => {}),
-    rotate: jest.fn(async () => ({ access_token: 'next-access', refresh_token: 'next-lease' })),
-    listenAuth: jest.fn(async handler => {
+    seed: vi.fn(async () => {}),
+    hydrate: vi.fn(async () => {}),
+    refresh: vi.fn(async () => {}),
+    ensureFreshAvatar: vi.fn(async () => {}),
+    activate: vi.fn(async () => {}),
+    clearCache: vi.fn(async () => {}),
+    rotate: vi.fn(async () => ({ access_token: 'next-access', refresh_token: 'next-lease' })),
+    listenAuth: vi.fn(async handler => {
       auth = handler;
       return unlisten;
     }),
-    listenRotation: jest.fn(async handler => {
+    listenRotation: vi.fn(async handler => {
       rotation = handler;
       return unlisten;
     }),
-    consumeAuth: jest.fn(async () => null),
+    consumeAuth: vi.fn(async () => null),
   };
   return {
     ports,
@@ -67,9 +68,9 @@ describe('session startup and handoff', () => {
   it('stops an older handoff while its seed is pending', async () => {
     const f = fixture();
     await f.lifecycle.start();
-    jest.mocked(f.ports.activate).mockClear();
+    vi.mocked(f.ports.activate).mockClear();
     let resolve!: () => void;
-    jest.mocked(f.ports.seed).mockImplementationOnce(
+    vi.mocked(f.ports.seed).mockImplementationOnce(
       () =>
         new Promise(done => {
           resolve = done;
@@ -86,7 +87,7 @@ describe('session startup and handoff', () => {
 
   it('prefers an event login arriving while pending authentication is read', async () => {
     const f = fixture();
-    jest.mocked(f.ports.consumeAuth).mockImplementation(async () => {
+    vi.mocked(f.ports.consumeAuth).mockImplementation(async () => {
       f.auth({ token: 'new' });
       return null;
     });
@@ -96,7 +97,7 @@ describe('session startup and handoff', () => {
 
   it('abandons old restoration when a new login arrives during hydration', async () => {
     const f = fixture();
-    jest.mocked(f.ports.hydrate).mockImplementation(async () => {
+    vi.mocked(f.ports.hydrate).mockImplementation(async () => {
       f.auth({ token: 'new' });
     });
     await f.lifecycle.start();
@@ -107,7 +108,7 @@ describe('session startup and handoff', () => {
 
   it('does not refresh an old login after activation completes', async () => {
     const f = fixture();
-    jest.mocked(f.ports.activate).mockImplementation(async () => {
+    vi.mocked(f.ports.activate).mockImplementation(async () => {
       f.ports.authenticate({ token: 'new' });
     });
     await f.lifecycle.start();
@@ -116,7 +117,7 @@ describe('session startup and handoff', () => {
 
   it('cleans up both listeners when disposed during pending auth consumption', async () => {
     const f = fixture();
-    jest.mocked(f.ports.consumeAuth).mockImplementation(async () => {
+    vi.mocked(f.ports.consumeAuth).mockImplementation(async () => {
       f.lifecycle.dispose();
       return { token: 'late' };
     });
@@ -127,7 +128,7 @@ describe('session startup and handoff', () => {
 
   it('stops registration if disposed while the auth listener is installing', async () => {
     const f = fixture();
-    jest.mocked(f.ports.listenAuth).mockImplementation(async () => {
+    vi.mocked(f.ports.listenAuth).mockImplementation(async () => {
       f.lifecycle.dispose();
       return f.unlisten;
     });
@@ -139,19 +140,19 @@ describe('session startup and handoff', () => {
   it('subscribes before restoration, and activates before checking entitlement', async () => {
     const { ports, lifecycle } = fixture();
     const order: string[] = [];
-    jest.mocked(ports.syncUiLocale).mockImplementation(async () => {
+    vi.mocked(ports.syncUiLocale).mockImplementation(async () => {
       order.push('syncUiLocale');
     });
-    jest.mocked(ports.hydrate).mockImplementation(async () => {
+    vi.mocked(ports.hydrate).mockImplementation(async () => {
       order.push('hydrate');
     });
-    jest.mocked(ports.activate).mockImplementation(async () => {
+    vi.mocked(ports.activate).mockImplementation(async () => {
       order.push('activate');
     });
-    jest.mocked(ports.refresh).mockImplementation(async () => {
+    vi.mocked(ports.refresh).mockImplementation(async () => {
       order.push('refresh');
     });
-    jest.mocked(ports.consumeAuth).mockImplementation(async () => {
+    vi.mocked(ports.consumeAuth).mockImplementation(async () => {
       expect(ports.listenAuth).toHaveBeenCalled();
       expect(ports.listenRotation).toHaveBeenCalled();
       return null;
@@ -163,7 +164,7 @@ describe('session startup and handoff', () => {
 
   it('consumes pending authentication before restoring an expired previous account', async () => {
     const { ports, lifecycle } = fixture();
-    jest.mocked(ports.consumeAuth).mockResolvedValue({ token: 'new-login' });
+    vi.mocked(ports.consumeAuth).mockResolvedValue({ token: 'new-login' });
     await lifecycle.start();
     expect(ports.authenticate).toHaveBeenCalledTimes(1);
     expect(ports.hydrate).not.toHaveBeenCalled();
@@ -173,8 +174,8 @@ describe('session startup and handoff', () => {
   it('processes pending authentication when locale sync fails', async () => {
     const { ports, lifecycle } = fixture('', '');
     const payload = { token: 'new-login' };
-    jest.mocked(ports.syncUiLocale).mockRejectedValue(new Error('IPC unavailable'));
-    jest.mocked(ports.consumeAuth).mockResolvedValue(payload);
+    vi.mocked(ports.syncUiLocale).mockRejectedValue(new Error('IPC unavailable'));
+    vi.mocked(ports.consumeAuth).mockResolvedValue(payload);
 
     await lifecycle.start();
     expect(ports.listenAuth).toHaveBeenCalled();
@@ -185,7 +186,7 @@ describe('session startup and handoff', () => {
   it('deduplicates event and pending delivery without clearing the new lease', async () => {
     const f = fixture();
     const payload = { token: 'handoff' };
-    jest.mocked(f.ports.consumeAuth).mockImplementation(async () => {
+    vi.mocked(f.ports.consumeAuth).mockImplementation(async () => {
       f.auth(payload);
       return payload;
     });
@@ -199,7 +200,7 @@ describe('session startup and handoff', () => {
     const jwt = `a.${btoa(JSON.stringify({ exp: 1 }))}.s`;
     const { ports, lifecycle } = fixture(jwt);
     const avatarTokens: string[] = [];
-    jest.mocked(ports.ensureFreshAvatar).mockImplementation(async () => {
+    vi.mocked(ports.ensureFreshAvatar).mockImplementation(async () => {
       avatarTokens.push(ports.read().token);
     });
     await lifecycle.start();
@@ -214,8 +215,8 @@ describe('session startup and handoff', () => {
 
   it('keeps reactive recovery available after a transient proactive failure', async () => {
     const f = fixture(`a.${btoa(JSON.stringify({ exp: 1 }))}.s`);
-    jest.mocked(f.ports.rotate).mockRejectedValue('network timeout');
-    jest.mocked(f.ports.refresh).mockImplementation(async () => {
+    vi.mocked(f.ports.rotate).mockRejectedValue('network timeout');
+    vi.mocked(f.ports.refresh).mockImplementation(async () => {
       f.rotation({
         accessToken: 'recovered-access',
         refreshToken: 'new-lease',
@@ -223,7 +224,7 @@ describe('session startup and handoff', () => {
       });
     });
     const avatarTokens: string[] = [];
-    jest.mocked(f.ports.ensureFreshAvatar).mockImplementation(async () => {
+    vi.mocked(f.ports.ensureFreshAvatar).mockImplementation(async () => {
       avatarTokens.push(f.ports.read().token);
     });
     await f.lifecycle.start();
@@ -233,7 +234,7 @@ describe('session startup and handoff', () => {
 
   it('clears leftover cache for an anonymous start and tolerates a missing pending command', async () => {
     const f = fixture('', '');
-    jest.mocked(f.ports.consumeAuth).mockRejectedValue('not available');
+    vi.mocked(f.ports.consumeAuth).mockRejectedValue('not available');
     await f.lifecycle.start();
     expect(f.ports.clearCache).toHaveBeenCalled();
     expect(f.ports.hydrate).not.toHaveBeenCalled();
@@ -241,7 +242,7 @@ describe('session startup and handoff', () => {
 
   it('does not apply an old startup rotation after a new handoff', async () => {
     const f = fixture(`a.${btoa(JSON.stringify({ exp: 1 }))}.s`);
-    jest.mocked(f.ports.rotate).mockImplementation(async () => {
+    vi.mocked(f.ports.rotate).mockImplementation(async () => {
       f.auth({ token: 'new-login' });
       return { access_token: 'old-access', refresh_token: 'old-lease' };
     });
@@ -254,7 +255,7 @@ describe('session startup and handoff', () => {
   it('delivers rotations received during restoration', async () => {
     const f = fixture();
     const payload = { accessToken: 'a', refreshToken: 'r', previousRefreshToken: 'lease' };
-    jest.mocked(f.ports.hydrate).mockImplementation(async () => {
+    vi.mocked(f.ports.hydrate).mockImplementation(async () => {
       f.rotation(payload);
     });
     await f.lifecycle.start();
@@ -274,7 +275,7 @@ describe('session startup and handoff', () => {
 
   it('stops startup when disposed while a subscription is registering', async () => {
     const f = fixture();
-    jest.mocked(f.ports.listenRotation).mockImplementation(async () => {
+    vi.mocked(f.ports.listenRotation).mockImplementation(async () => {
       f.lifecycle.dispose();
       return f.unlisten;
     });
@@ -285,7 +286,7 @@ describe('session startup and handoff', () => {
 
   it('starts avatar calibration without waiting for it to finish during restoration', async () => {
     const f = fixture();
-    jest.mocked(f.ports.ensureFreshAvatar).mockReturnValue(new Promise(() => {}));
+    vi.mocked(f.ports.ensureFreshAvatar).mockReturnValue(new Promise(() => {}));
     await f.lifecycle.start();
     expect(f.ports.ensureFreshAvatar).toHaveBeenCalledTimes(1);
   });
@@ -299,7 +300,7 @@ describe('session startup and handoff', () => {
   it('calibrates the avatar after a handoff login completes', async () => {
     const f = fixture();
     await f.lifecycle.start();
-    jest.mocked(f.ports.ensureFreshAvatar).mockClear();
+    vi.mocked(f.ports.ensureFreshAvatar).mockClear();
     f.auth({ token: 'handoff' });
     await flush();
     expect(f.ports.ensureFreshAvatar).toHaveBeenCalledTimes(1);
@@ -307,15 +308,15 @@ describe('session startup and handoff', () => {
 
   it('survives an avatar calibration failure without breaking startup', async () => {
     const f = fixture();
-    jest.mocked(f.ports.ensureFreshAvatar).mockRejectedValue('console unreachable');
+    vi.mocked(f.ports.ensureFreshAvatar).mockRejectedValue('console unreachable');
     await expect(f.lifecycle.start()).resolves.toBeUndefined();
     expect(f.ports.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('does not wait for a slow avatar calibration to finish the handoff', async () => {
     const f = fixture();
-    jest.mocked(f.ports.consumeAuth).mockResolvedValue({ token: 'handoff' });
-    jest.mocked(f.ports.ensureFreshAvatar).mockReturnValue(new Promise(() => {}));
+    vi.mocked(f.ports.consumeAuth).mockResolvedValue({ token: 'handoff' });
+    vi.mocked(f.ports.ensureFreshAvatar).mockReturnValue(new Promise(() => {}));
     await expect(f.lifecycle.start()).resolves.toBeUndefined();
     expect(f.ports.ensureFreshAvatar).toHaveBeenCalledTimes(1);
     expect(f.ports.refresh).toHaveBeenCalledTimes(1);

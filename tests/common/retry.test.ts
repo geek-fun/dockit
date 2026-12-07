@@ -1,6 +1,7 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { retryWithBackoff, isRetryableError } from '../../src/common/retry';
 
-jest.useFakeTimers();
+vi.useFakeTimers();
 
 describe('isRetryableError', () => {
   it('returns false for falsy values', () => {
@@ -46,25 +47,25 @@ describe('isRetryableError', () => {
 
 describe('retryWithBackoff', () => {
   beforeEach(() => {
-    jest.clearAllTimers();
+    vi.clearAllTimers();
   });
 
   it('resolves immediately when operation succeeds on first attempt', async () => {
-    const operation = jest.fn().mockResolvedValue('success');
+    const operation = vi.fn().mockResolvedValue('success');
     const result = await retryWithBackoff(operation, { maxRetries: 3, baseDelay: 0 });
     expect(result).toBe('success');
     expect(operation).toHaveBeenCalledTimes(1);
   });
 
   it('retries and succeeds after initial failures', async () => {
-    const operation = jest
+    const operation = vi
       .fn()
       .mockRejectedValueOnce(new Error('fail'))
       .mockRejectedValueOnce(new Error('fail'))
       .mockResolvedValue('ok');
 
     const promise = retryWithBackoff(operation, { maxRetries: 5, baseDelay: 10, jitter: false });
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
     const result = await promise;
 
     expect(result).toBe('ok');
@@ -73,12 +74,12 @@ describe('retryWithBackoff', () => {
 
   it('throws after exhausting maxRetries', async () => {
     const err = new Error('persistent failure');
-    const operation = jest.fn().mockRejectedValue(err);
+    const operation = vi.fn().mockRejectedValue(err);
 
     const assertPromise = expect(
       retryWithBackoff(operation, { maxRetries: 2, baseDelay: 10, jitter: false }),
     ).rejects.toThrow('persistent failure');
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
     await assertPromise;
 
     expect(operation).toHaveBeenCalledTimes(3);
@@ -86,13 +87,13 @@ describe('retryWithBackoff', () => {
 
   it('stops retrying when shouldRetry returns false', async () => {
     const err = new Error('non-retryable');
-    const operation = jest.fn().mockRejectedValue(err);
-    const shouldRetry = jest.fn().mockReturnValue(false);
+    const operation = vi.fn().mockRejectedValue(err);
+    const shouldRetry = vi.fn().mockReturnValue(false);
 
     const assertPromise = expect(
       retryWithBackoff(operation, { maxRetries: 5, baseDelay: 10, jitter: false }, shouldRetry),
     ).rejects.toThrow('non-retryable');
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
     await assertPromise;
 
     expect(operation).toHaveBeenCalledTimes(1);
@@ -101,19 +102,19 @@ describe('retryWithBackoff', () => {
 
   it('continues retrying when shouldRetry returns true', async () => {
     const err = new Error('retryable');
-    const operation = jest
+    const operation = vi
       .fn()
       .mockRejectedValueOnce(err)
       .mockRejectedValueOnce(err)
       .mockResolvedValue('done');
-    const shouldRetry = jest.fn().mockReturnValue(true);
+    const shouldRetry = vi.fn().mockReturnValue(true);
 
     const promise = retryWithBackoff(
       operation,
       { maxRetries: 5, baseDelay: 10, jitter: false },
       shouldRetry,
     );
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
 
     const result = await promise;
     expect(result).toBe('done');
@@ -121,7 +122,7 @@ describe('retryWithBackoff', () => {
   });
 
   it('respects maxDelay cap', async () => {
-    const operation = jest.fn().mockRejectedValueOnce(new Error('err')).mockResolvedValue('ok');
+    const operation = vi.fn().mockRejectedValueOnce(new Error('err')).mockResolvedValue('ok');
 
     const promise = retryWithBackoff(operation, {
       maxRetries: 3,
@@ -129,14 +130,14 @@ describe('retryWithBackoff', () => {
       maxDelay: 100,
       jitter: false,
     });
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
 
     const result = await promise;
     expect(result).toBe('ok');
   });
 
   it('works without jitter', async () => {
-    const operation = jest
+    const operation = vi
       .fn()
       .mockRejectedValueOnce(new Error('err'))
       .mockResolvedValue('no-jitter');
@@ -147,19 +148,19 @@ describe('retryWithBackoff', () => {
       maxDelay: 5000,
       jitter: false,
     });
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
 
     expect(await promise).toBe('no-jitter');
   });
 
   it('maxRetries: 0 - throws immediately without retry', async () => {
     const err = new Error('first and only');
-    const operation = jest.fn().mockRejectedValue(err);
+    const operation = vi.fn().mockRejectedValue(err);
 
     const assertPromise = expect(
       retryWithBackoff(operation, { maxRetries: 0, baseDelay: 0 }),
     ).rejects.toThrow('first and only');
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
     await assertPromise;
 
     expect(operation).toHaveBeenCalledTimes(1);

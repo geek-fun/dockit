@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { serialize, toJsonText } from '../../../src/components/result/resultSerialization';
 
 describe('useResultExport serialization', () => {
