@@ -17,8 +17,8 @@ use data_studio_agent::capabilities::registry;
 use data_studio_agent::capabilities::types::{Capability, RiskLevel, SourceKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::fs::OpenOptions;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Write};
 use std::net::Ipv4Addr;
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_store::StoreExt;
@@ -30,10 +30,17 @@ use tokio::sync::oneshot;
 // ---------------------------------------------------------------------------
 
 // Mirrors `data_studio_agent::mcp_bridge_auth`; swap to direct re-use once the crate tag ships.
-const TOKEN_FILE_NAME: &str = "mcp-token";
-const PORT_FILE_NAME: &str = "mcp-port";
+const DISCOVERY_FILE_NAME: &str = "mcp-discovery.json";
+const LEGACY_TOKEN_FILE_NAME: &str = "mcp-token";
+const LEGACY_PORT_FILE_NAME: &str = "mcp-port";
 const UNAUTHORIZED_MESSAGE: &str =
     "Unauthorized: missing or invalid MCP bridge token. Update @geek-fun/data-studio-mcp and restart your MCP client.";
+
+#[derive(Deserialize, Serialize)]
+struct BridgeDiscovery {
+    port: u16,
+    token: String,
+}
 
 fn generate_token() -> String {
     format!(
@@ -41,6 +48,13 @@ fn generate_token() -> String {
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     )
+}
+
+fn is_valid_token_format(token: &str) -> bool {
+    token.len() == 64
+        && token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn constant_time_eq(expected: &str, candidate: &str) -> bool {
@@ -70,7 +84,7 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
         .and_then(|value| value.strip_prefix("Bearer "))
 }
 
-fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
@@ -80,8 +94,33 @@ fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn write_private_atomic(dir: &Path, file_name: &str, contents: &str) -> std::io::Result<()> {
-    let temp = dir.join(format!(".{file_name}-{}", uuid::Uuid::new_v4()));
+fn lock_discovery(dir: &Path) -> io::Result<File> {
+    // Keep the lock file in place so all writers lock the same file across replacements.
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let lock = options.open(dir.join(".mcp-discovery.lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn write_discovery_file(app_data_dir: &Path, port: u16, token: &str) -> Result<(), String> {
+    if port == 0 || !is_valid_token_format(token) {
+        return Err("Failed to write discovery file: invalid port or token".into());
+    }
+    let contents = serde_json::to_vec(&BridgeDiscovery {
+        port,
+        token: token.to_owned(),
+    })
+    .map_err(|e| format!("Failed to serialize discovery record: {e}"))?;
+    ensure_private_dir(app_data_dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
+    let _lock =
+        lock_discovery(app_data_dir).map_err(|e| format!("Failed to lock discovery file: {e}"))?;
+    let temp = app_data_dir.join(format!(".{DISCOVERY_FILE_NAME}-{}", uuid::Uuid::new_v4()));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -91,44 +130,49 @@ fn write_private_atomic(dir: &Path, file_name: &str, contents: &str) -> std::io:
     }
     let result = (|| {
         let mut file = options.open(&temp)?;
-        file.write_all(contents.as_bytes())?;
+        file.write_all(&contents)?;
         file.sync_all()?;
-        std::fs::rename(&temp, dir.join(file_name))
+        drop(file);
+        std::fs::rename(&temp, app_data_dir.join(DISCOVERY_FILE_NAME))
     })();
-    if result.is_err() {
+    if let Err(e) = result {
         let _ = std::fs::remove_file(&temp);
+        return Err(format!("Failed to write discovery file: {e}"));
     }
-    result
-}
-
-fn write_discovery_files(app_data_dir: &Path, port: u16, token: &str) -> Result<(), String> {
-    ensure_private_dir(app_data_dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
-    write_private_atomic(app_data_dir, TOKEN_FILE_NAME, token)
-        .map_err(|e| format!("Failed to write token file: {e}"))?;
-    if let Err(e) = write_private_atomic(app_data_dir, PORT_FILE_NAME, &port.to_string()) {
-        clear_discovery_files(app_data_dir, port, token);
-        return Err(format!("Failed to write port file: {e}"));
-    }
+    // Remove pre-upgrade split files under the lock so shutdown never exposes stale leftovers.
+    let _ = std::fs::remove_file(app_data_dir.join(LEGACY_PORT_FILE_NAME));
+    let _ = std::fs::remove_file(app_data_dir.join(LEGACY_TOKEN_FILE_NAME));
     Ok(())
 }
 
-fn clear_discovery_files(app_data_dir: &Path, port: u16, token: &str) {
-    let token_path = app_data_dir.join(TOKEN_FILE_NAME);
-    if std::fs::read_to_string(&token_path).is_ok_and(|saved| constant_time_eq(token, saved.trim()))
-    {
-        let _ = std::fs::remove_file(&token_path);
-        let port_path = app_data_dir.join(PORT_FILE_NAME);
-        if std::fs::read_to_string(&port_path)
-            .is_ok_and(|saved| saved.trim().parse::<u16>() == Ok(port))
-        {
-            let _ = std::fs::remove_file(&port_path);
-        }
+fn read_discovery_file(app_data_dir: &Path) -> io::Result<BridgeDiscovery> {
+    let contents = std::fs::read(app_data_dir.join(DISCOVERY_FILE_NAME))?;
+    let discovery: BridgeDiscovery = serde_json::from_slice(&contents)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if discovery.port == 0 || !is_valid_token_format(&discovery.token) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "invalid MCP bridge port or token format",
+        ));
+    }
+    Ok(discovery)
+}
+
+fn clear_discovery_file(app_data_dir: &Path, port: u16, token: &str) {
+    let Ok(_lock) = lock_discovery(app_data_dir) else {
+        return;
+    };
+    let Ok(saved) = read_discovery_file(app_data_dir) else {
+        return;
+    };
+    if saved.port == port && constant_time_eq(token, &saved.token) {
+        let _ = std::fs::remove_file(app_data_dir.join(DISCOVERY_FILE_NAME));
     }
 }
 
-fn remove_stale_discovery_files(app_data_dir: &Path) {
-    let _ = std::fs::remove_file(app_data_dir.join(PORT_FILE_NAME));
-    let _ = std::fs::remove_file(app_data_dir.join(TOKEN_FILE_NAME));
+fn remove_legacy_discovery_files(app_data_dir: &Path) {
+    let _ = std::fs::remove_file(app_data_dir.join(LEGACY_PORT_FILE_NAME));
+    let _ = std::fs::remove_file(app_data_dir.join(LEGACY_TOKEN_FILE_NAME));
 }
 
 pub struct McpServerHandle {
@@ -153,7 +197,7 @@ pub(crate) fn cleanup_on_exit<R: Runtime>(handle: &AppHandle<R>) {
             let _ = sender.send(());
         }
         if let Some((dir, port, token)) = server_handle.active_discovery.lock().unwrap().take() {
-            clear_discovery_files(&dir, port, &token);
+            clear_discovery_file(&dir, port, &token);
         }
     }
 }
@@ -695,27 +739,39 @@ fn get_default_port() -> u16 {
     9120
 }
 
-/// Read the actual port from the port file with liveness check.
-/// If the port file exists but nothing is listening, deletes the stale file.
-pub(crate) fn get_actual_port(app_data_dir: &Path) -> Option<u16> {
-    let path = app_data_dir.join("mcp-port");
-    let port = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| s.trim().parse::<u16>().ok())?;
-
-    // Liveness test: try opening a TCP connection to the port
-    let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, port);
-    if std::net::TcpStream::connect_timeout(
+fn is_port_alive(port: u16) -> bool {
+    let addr = std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    std::net::TcpStream::connect_timeout(
         &std::net::SocketAddr::V4(addr),
         std::time::Duration::from_millis(200),
     )
     .is_ok()
-    {
-        Some(port)
-    } else {
-        // Stale file — clean up both port and token files and report not running
-        remove_stale_discovery_files(app_data_dir);
-        None
+}
+
+/// Read the actual port from the atomic discovery record (or legacy port file) with a liveness check.
+/// If nothing is listening on the discovered port, cleans up the stale record and returns None.
+pub(crate) fn get_actual_port(app_data_dir: &Path) -> Option<u16> {
+    match read_discovery_file(app_data_dir) {
+        Ok(saved) => {
+            if is_port_alive(saved.port) {
+                Some(saved.port)
+            } else {
+                clear_discovery_file(app_data_dir, saved.port, &saved.token);
+                None
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let legacy_port = std::fs::read_to_string(app_data_dir.join(LEGACY_PORT_FILE_NAME))
+                .ok()
+                .and_then(|s| s.trim().parse::<u16>().ok())?;
+            if is_port_alive(legacy_port) {
+                Some(legacy_port)
+            } else {
+                remove_legacy_discovery_files(app_data_dir);
+                None
+            }
+        }
+        Err(_) => None,
     }
 }
 
@@ -829,8 +885,8 @@ pub async fn start<R: Runtime>(
         .port();
     let token = generate_token();
 
-    // Write discovery files BEFORE spawning to avoid an orphaned server on write failure.
-    write_discovery_files(&app_data_dir, port, &token)?;
+    // Write atomic discovery record BEFORE spawning to avoid an orphaned server on write failure.
+    write_discovery_file(&app_data_dir, port, &token)?;
 
     let state = Arc::new(BridgeState {
         handle: handle.clone(),
@@ -852,7 +908,7 @@ pub async fn start<R: Runtime>(
             })
             .await
             .ok();
-        clear_discovery_files(&data_dir, port, &cleanup_token);
+        clear_discovery_file(&data_dir, port, &cleanup_token);
         if let Some(mcp_handle) = cleanup_handle.try_state::<McpServerHandle>() {
             let mut active = mcp_handle.active_discovery.lock().unwrap();
             if active
@@ -1210,17 +1266,19 @@ mod tests {
     fn test_get_actual_port_stale_file_is_removed() {
         let dir = temp_data_dir("port-stale");
         // Port 1 is reserved — nothing will be listening on it
-        std::fs::write(dir.join("mcp-port"), "1").unwrap();
-        std::fs::write(dir.join("mcp-token"), generate_token()).unwrap();
+        write_discovery_file(&dir, 1, &generate_token()).unwrap();
         assert_eq!(get_actual_port(&dir), None);
         assert!(
-            !dir.join("mcp-port").exists(),
-            "stale port file should be cleaned up"
+            !dir.join(DISCOVERY_FILE_NAME).exists(),
+            "stale discovery file should be cleaned up"
         );
-        assert!(
-            !dir.join("mcp-token").exists(),
-            "stale token file should be cleaned up"
-        );
+
+        // Legacy split files from pre-upgrade runs are also cleaned up when stale.
+        std::fs::write(dir.join(LEGACY_PORT_FILE_NAME), "1").unwrap();
+        std::fs::write(dir.join(LEGACY_TOKEN_FILE_NAME), generate_token()).unwrap();
+        assert_eq!(get_actual_port(&dir), None);
+        assert!(!dir.join(LEGACY_PORT_FILE_NAME).exists());
+        assert!(!dir.join(LEGACY_TOKEN_FILE_NAME).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1229,10 +1287,10 @@ mod tests {
         let dir = temp_data_dir("port-live");
         let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        std::fs::write(dir.join("mcp-port"), port.to_string()).unwrap();
+        write_discovery_file(&dir, port, &generate_token()).unwrap();
 
         assert_eq!(get_actual_port(&dir), Some(port));
-        assert!(dir.join("mcp-port").exists());
+        assert!(dir.join(DISCOVERY_FILE_NAME).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1240,41 +1298,51 @@ mod tests {
     fn test_write_and_remove_discovery_files() {
         let dir = temp_data_dir("port-write-remove");
         let token = generate_token();
-        assert_eq!(token.len(), 64);
-        assert!(token
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        assert!(is_valid_token_format(&token));
 
-        write_discovery_files(&dir, 9120, &token).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.join(PORT_FILE_NAME)).unwrap(),
-            "9120"
-        );
-        assert_eq!(
-            std::fs::read_to_string(dir.join(TOKEN_FILE_NAME)).unwrap(),
-            token
-        );
+        std::fs::write(dir.join(LEGACY_PORT_FILE_NAME), "9120").unwrap();
+        std::fs::write(dir.join(LEGACY_TOKEN_FILE_NAME), generate_token()).unwrap();
+
+        write_discovery_file(&dir, 9120, &token).unwrap();
+        assert!(!dir.join(LEGACY_PORT_FILE_NAME).exists());
+        assert!(!dir.join(LEGACY_TOKEN_FILE_NAME).exists());
+        let saved = read_discovery_file(&dir).unwrap();
+        assert_eq!(saved.port, 9120);
+        assert_eq!(saved.token, token);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let dir_mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
-            let token_mode = std::fs::metadata(dir.join(TOKEN_FILE_NAME))
+            let record_mode = std::fs::metadata(dir.join(DISCOVERY_FILE_NAME))
                 .unwrap()
                 .permissions()
                 .mode()
                 & 0o777;
             assert_eq!(dir_mode, 0o700);
-            assert_eq!(token_mode, 0o600);
+            assert_eq!(record_mode, 0o600);
         }
 
-        // Cleanup from a mismatched instance must leave the active discovery files alone.
-        clear_discovery_files(&dir, 9120, &generate_token());
-        assert!(dir.join(PORT_FILE_NAME).exists());
-        assert!(dir.join(TOKEN_FILE_NAME).exists());
+        // Cleanup from a mismatched instance must leave the active discovery record alone.
+        clear_discovery_file(&dir, 9120, &generate_token());
+        assert!(dir.join(DISCOVERY_FILE_NAME).exists());
 
-        clear_discovery_files(&dir, 9120, &token);
-        assert!(!dir.join(PORT_FILE_NAME).exists());
-        assert!(!dir.join(TOKEN_FILE_NAME).exists());
+        // Concurrent stale cleanup and replacement must preserve the replacement record.
+        let replacement = generate_token();
+        let ready = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                ready.wait();
+                clear_discovery_file(&dir, 9120, &token);
+            });
+            ready.wait();
+            write_discovery_file(&dir, 9120, &replacement).unwrap();
+        });
+        let after = read_discovery_file(&dir).unwrap();
+        assert_eq!(after.port, 9120);
+        assert_eq!(after.token, replacement);
+
+        clear_discovery_file(&dir, 9120, &replacement);
+        assert!(!dir.join(DISCOVERY_FILE_NAME).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1819,7 +1887,7 @@ mod tests {
         assert!(started, "bridge should bind once the plan is live");
 
         auto_start_from_dir(app.handle(), dir.clone());
-        assert!(dir.join("mcp-port").exists());
+        assert!(dir.join(DISCOVERY_FILE_NAME).exists());
 
         app.state::<crate::entitlement::EntitlementState>().clear();
         sync_with_entitlement(app.handle());
@@ -1839,7 +1907,7 @@ mod tests {
             .await
             .expect_err("autostart without a session");
         assert!(err.contains(crate::entitlement::ENTITLEMENT_ERROR_TYPE));
-        assert!(!dir.join("mcp-port").exists());
+        assert!(!dir.join(DISCOVERY_FILE_NAME).exists());
 
         let unsigned = mock_app(crate::entitlement::EntitlementState::load(None));
         let err = save_mcp_config_in_dir(unsigned.handle(), None, false, None, &dir, false)
@@ -1868,17 +1936,12 @@ mod tests {
 
     async fn wait_for_port_file(dir: &Path) -> bool {
         for _ in 0..50 {
-            if let Ok(raw) = std::fs::read_to_string(dir.join("mcp-port")) {
-                if let Ok(port) = raw.trim().parse::<u16>() {
-                    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-                    if std::net::TcpStream::connect_timeout(
-                        &addr,
-                        std::time::Duration::from_millis(50),
-                    )
+            if let Ok(saved) = read_discovery_file(dir) {
+                let addr = std::net::SocketAddr::from(([127, 0, 0, 1], saved.port));
+                if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(50))
                     .is_ok()
-                    {
-                        return true;
-                    }
+                {
+                    return true;
                 }
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -1888,7 +1951,7 @@ mod tests {
 
     async fn wait_for_port_file_gone(dir: &Path) -> bool {
         for _ in 0..50 {
-            if !dir.join("mcp-port").exists() {
+            if !dir.join(DISCOVERY_FILE_NAME).exists() {
                 return true;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -2063,7 +2126,7 @@ mod tests {
         let port = start(app.handle().clone(), dir.clone(), 0, rx)
             .await
             .expect("bridge start");
-        let token = std::fs::read_to_string(dir.join(TOKEN_FILE_NAME)).expect("token file");
+        let token = read_discovery_file(&dir).expect("discovery file").token;
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let base = format!("http://127.0.0.1:{port}");
 
@@ -2150,16 +2213,16 @@ mod tests {
             .unwrap();
         assert_eq!(ok.status(), StatusCode::OK);
 
-        // Shut down and verify both discovery files are removed, and restart rotates token.
+        // Shut down and verify the discovery record is removed, and restart rotates token.
         let _ = tx.send(());
         assert!(wait_for_port_file_gone(&dir).await);
-        assert!(!dir.join(TOKEN_FILE_NAME).exists());
+        assert!(!dir.join(DISCOVERY_FILE_NAME).exists());
 
         let (tx2, rx2) = oneshot::channel();
         let port2 = start(app.handle().clone(), dir.clone(), 0, rx2)
             .await
             .expect("bridge restart");
-        let token2 = std::fs::read_to_string(dir.join(TOKEN_FILE_NAME)).expect("rotated token");
+        let token2 = read_discovery_file(&dir).expect("rotated discovery").token;
         assert_ne!(token, token2);
         let stale_res = client
             .post(format!("http://127.0.0.1:{port2}/tools"))
