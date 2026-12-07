@@ -11,7 +11,7 @@ pub(crate) use chain::may_require_confirmation;
 #[cfg(test)]
 pub(crate) use chain::Permission;
 pub(crate) use chain::PermissionRules;
-pub(crate) use policy::AiPolicy;
+pub(crate) use policy::{AiPolicy, PolicyAction};
 #[cfg(test)]
 pub(crate) use policy::{ConnectionMcpOverride, McpPermissionMode};
 

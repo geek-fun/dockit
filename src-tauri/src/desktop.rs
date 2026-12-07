@@ -261,7 +261,10 @@ fn create_tray(app: &App) -> Result<TrayStatusItems, Box<dyn std::error::Error>>
                 let _ = app.emit("mcp-bridge://subscription", ());
             }
             COPY_BRIDGE_URL => copy_bridge_url(app),
-            QUIT => app.exit(0),
+            QUIT => {
+                crate::mcp_bridge::cleanup_on_exit(app);
+                app.exit(0);
+            }
             _ => {}
         })
         .build(app)?;

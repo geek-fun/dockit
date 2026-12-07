@@ -5,10 +5,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::ai_permissions::{
-    load_permission_policy, read_permission_config, AiPolicy, AI_POLICY_LOCK,
+    load_permission_policy, read_permission_config, AiPolicy, PolicyAction, AI_POLICY_LOCK,
 };
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Json;
@@ -16,6 +17,9 @@ use data_studio_agent::capabilities::registry;
 use data_studio_agent::capabilities::types::{Capability, RiskLevel, SourceKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::net::Ipv4Addr;
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_store::StoreExt;
 use tokio::net::TcpListener;
@@ -25,9 +29,112 @@ use tokio::sync::oneshot;
 // Managed state (Tauri)
 // ---------------------------------------------------------------------------
 
+// Mirrors `data_studio_agent::mcp_bridge_auth`; swap to direct re-use once the crate tag ships.
+const TOKEN_FILE_NAME: &str = "mcp-token";
+const PORT_FILE_NAME: &str = "mcp-port";
+const UNAUTHORIZED_MESSAGE: &str =
+    "Unauthorized: missing or invalid MCP bridge token. Update @geek-fun/data-studio-mcp and restart your MCP client.";
+
+fn generate_token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+fn constant_time_eq(expected: &str, candidate: &str) -> bool {
+    let expected = expected.as_bytes();
+    let candidate = candidate.as_bytes();
+    let mut diff = expected.len() ^ candidate.len();
+    for (idx, &byte) in expected.iter().enumerate() {
+        let other = candidate.get(idx).copied().unwrap_or(0);
+        diff |= usize::from(byte ^ other);
+    }
+    diff == 0
+}
+
+fn is_valid_loopback_host(hosts: &[&str], bound_port: u16) -> bool {
+    let [host] = hosts else {
+        return false;
+    };
+    let ipv4 = format!("127.0.0.1:{bound_port}");
+    let localhost = format!("localhost:{bound_port}");
+    *host == ipv4 || host.eq_ignore_ascii_case(&localhost)
+}
+
+fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+}
+
+fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn write_private_atomic(dir: &Path, file_name: &str, contents: &str) -> std::io::Result<()> {
+    let temp = dir.join(format!(".{file_name}-{}", uuid::Uuid::new_v4()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let result = (|| {
+        let mut file = options.open(&temp)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temp, dir.join(file_name))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+fn write_discovery_files(app_data_dir: &Path, port: u16, token: &str) -> Result<(), String> {
+    ensure_private_dir(app_data_dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
+    write_private_atomic(app_data_dir, TOKEN_FILE_NAME, token)
+        .map_err(|e| format!("Failed to write token file: {e}"))?;
+    if let Err(e) = write_private_atomic(app_data_dir, PORT_FILE_NAME, &port.to_string()) {
+        clear_discovery_files(app_data_dir, port, token);
+        return Err(format!("Failed to write port file: {e}"));
+    }
+    Ok(())
+}
+
+fn clear_discovery_files(app_data_dir: &Path, port: u16, token: &str) {
+    let token_path = app_data_dir.join(TOKEN_FILE_NAME);
+    if std::fs::read_to_string(&token_path).is_ok_and(|saved| constant_time_eq(token, saved.trim()))
+    {
+        let _ = std::fs::remove_file(&token_path);
+        let port_path = app_data_dir.join(PORT_FILE_NAME);
+        if std::fs::read_to_string(&port_path)
+            .is_ok_and(|saved| saved.trim().parse::<u16>() == Ok(port))
+        {
+            let _ = std::fs::remove_file(&port_path);
+        }
+    }
+}
+
+fn remove_stale_discovery_files(app_data_dir: &Path) {
+    let _ = std::fs::remove_file(app_data_dir.join(PORT_FILE_NAME));
+    let _ = std::fs::remove_file(app_data_dir.join(TOKEN_FILE_NAME));
+}
+
 pub struct McpServerHandle {
     pub shutdown_tx: Mutex<Option<oneshot::Sender<()>>>,
     pub server_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    active_discovery: Mutex<Option<(PathBuf, u16, String)>>,
 }
 
 impl McpServerHandle {
@@ -35,6 +142,18 @@ impl McpServerHandle {
         Self {
             shutdown_tx: Mutex::new(None),
             server_task: Mutex::new(None),
+            active_discovery: Mutex::new(None),
+        }
+    }
+}
+
+pub(crate) fn cleanup_on_exit<R: Runtime>(handle: &AppHandle<R>) {
+    if let Some(server_handle) = handle.try_state::<McpServerHandle>() {
+        if let Some(sender) = server_handle.shutdown_tx.lock().unwrap().take() {
+            let _ = sender.send(());
+        }
+        if let Some((dir, port, token)) = server_handle.active_discovery.lock().unwrap().take() {
+            clear_discovery_files(&dir, port, &token);
         }
     }
 }
@@ -165,7 +284,7 @@ fn note_bridge_traffic<R: Runtime>(handle: &AppHandle<R>, headers: &HeaderMap) {
         .and_then(|value| value.to_str().ok())
         .map(|value| sanitize_label(value, 64))
         .filter(|value| !value.is_empty());
-    let (client, version) = headers
+    let (version, client) = headers
         .get(CLIENT_HEADER)
         .and_then(|value| value.to_str().ok())
         .map(parse_client_header)
@@ -279,7 +398,82 @@ impl InvokeResponse {
 struct BridgeState<R: Runtime> {
     handle: AppHandle<R>,
     app_name: &'static str,
-    app_data_dir: PathBuf,
+    port: u16,
+    token: String,
+}
+
+fn with_no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn guard_local_request<R: Runtime>(
+    State(state): State<Arc<BridgeState<R>>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let hosts: Option<Vec<&str>> = req
+        .headers()
+        .get_all(header::HOST)
+        .iter()
+        .map(|value| value.to_str().ok())
+        .collect();
+    let valid_host = hosts
+        .as_deref()
+        .is_some_and(|list| is_valid_loopback_host(list, state.port));
+    if req.headers().contains_key(header::ORIGIN) || !valid_host {
+        return with_no_store(
+            (
+                StatusCode::FORBIDDEN,
+                Json(InvokeResponse::error(
+                    403,
+                    "Forbidden: invalid Host or browser Origin header".into(),
+                )),
+            )
+                .into_response(),
+        );
+    }
+    with_no_store(next.run(req).await)
+}
+
+async fn require_bearer_auth<R: Runtime>(
+    State(state): State<Arc<BridgeState<R>>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let authorized = extract_bearer_token(req.headers())
+        .is_some_and(|candidate| constant_time_eq(&state.token, candidate));
+    if !authorized {
+        return with_no_store(
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(InvokeResponse::error(401, UNAUTHORIZED_MESSAGE.into())),
+            )
+                .into_response(),
+        );
+    }
+    next.run(req).await
+}
+
+fn build_router<R: Runtime>(state: Arc<BridgeState<R>>) -> axum::Router {
+    let protected = axum::Router::new()
+        .route("/tools", post(handle_tools::<R>))
+        .route("/invoke", post(handle_invoke::<R>))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_bearer_auth::<R>,
+        ));
+
+    axum::Router::new()
+        .merge(protected)
+        .route("/health", get(handle_health::<R>))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            guard_local_request::<R>,
+        ))
+        .with_state(state)
 }
 
 // ---------------------------------------------------------------------------
@@ -357,7 +551,7 @@ async fn handle_tools<R: Runtime>(
         }
     };
     let mut result = tools_payload(&policy);
-    result["connections"] = list_connections();
+    result["connections"] = list_connections(&policy);
     Json(result).into_response()
 }
 
@@ -440,15 +634,23 @@ async fn invoke_capability_with_policy(
             "AI permissions must be migrated before tool execution".into(),
         );
     }
-    if let Err(msg) = policy.authorize(cap, &payload.args, payload.connection_id.as_deref(), None) {
-        let status = if crate::ai_permissions::AccessDenial::decode(&msg)
-            .is_some_and(|denial| matches!(denial.kind.as_str(), "permission" | "rule"))
-        {
-            403
-        } else {
-            400
-        };
-        return InvokeResponse::error(status, crate::ai_permissions::display_denial(&msg));
+    match policy.authorize(cap, &payload.args, payload.connection_id.as_deref(), None) {
+        // External MCP clients own per-call confirmation prompts via destructiveHint annotations;
+        // delete and manage remain denied by default under the 5-action per-connection policy.
+        Ok(PolicyAction::Allow | PolicyAction::Ask) => {}
+        Ok(PolicyAction::Deny) => {
+            return InvokeResponse::error(403, "Access denied by AI permission policy".into());
+        }
+        Err(msg) => {
+            let status = if crate::ai_permissions::AccessDenial::decode(&msg)
+                .is_some_and(|denial| matches!(denial.kind.as_str(), "permission" | "rule"))
+            {
+                403
+            } else {
+                400
+            };
+            return InvokeResponse::error(status, crate::ai_permissions::display_denial(&msg));
+        }
     }
 
     // Connection resolution is handled server-side via the configured connection;
@@ -474,21 +676,15 @@ async fn invoke_capability_with_policy(
     }
 }
 
-fn health_payload(app_name: &str, version: &str, port: u16) -> Value {
+fn health_payload(app_name: &str) -> Value {
     json!({
         "status": "ok",
         "app": app_name,
-        "version": version,
-        "port": port,
     })
 }
 
 async fn handle_health<R: Runtime>(State(state): State<Arc<BridgeState<R>>>) -> Json<Value> {
-    Json(health_payload(
-        state.app_name,
-        &state.handle.package_info().version.to_string(),
-        get_actual_port(&state.app_data_dir).unwrap_or(0),
-    ))
+    Json(health_payload(state.app_name))
 }
 
 // ---------------------------------------------------------------------------
@@ -517,26 +713,10 @@ pub(crate) fn get_actual_port(app_data_dir: &Path) -> Option<u16> {
     {
         Some(port)
     } else {
-        // Stale file — clean up and report not running
-        let _ = std::fs::remove_file(&path);
+        // Stale file — clean up both port and token files and report not running
+        remove_stale_discovery_files(app_data_dir);
         None
     }
-}
-
-async fn write_port_file(app_data_dir: &Path, port: u16) -> Result<(), String> {
-    let path = app_data_dir.join("mcp-port");
-    tokio::fs::create_dir_all(app_data_dir)
-        .await
-        .map_err(|e| format!("Failed to create app data dir: {}", e))?;
-    tokio::fs::write(&path, port.to_string())
-        .await
-        .map_err(|e| format!("Failed to write port file: {}", e))?;
-    Ok(())
-}
-
-async fn remove_port_file(app_data_dir: &Path) {
-    let path = app_data_dir.join("mcp-port");
-    let _ = tokio::fs::remove_file(path).await;
 }
 
 /// Shut down the bridge if it's running.
@@ -631,97 +811,72 @@ pub async fn start<R: Runtime>(
     preferred_port: u16,
     shutdown_rx: oneshot::Receiver<()>,
 ) -> Result<u16, String> {
-    // Try preferred port first, fall back to random
-    let port = match TcpListener::bind(format!("127.0.0.1:{}", preferred_port)).await {
-        Ok(listener) => {
-            let state = Arc::new(BridgeState {
-                handle: handle.clone(),
-                app_name: "dockit",
-                app_data_dir: app_data_dir.clone(),
-            });
-
-            let app = axum::Router::new()
-                .route("/tools", post(handle_tools::<R>))
-                .route("/invoke", post(handle_invoke::<R>))
-                .route("/health", get(handle_health::<R>))
-                .with_state(state);
-
-            // Write port file BEFORE spawning to avoid orphaned server on write failure
-            write_port_file(&app_data_dir, preferred_port).await?;
-
-            let data_dir = app_data_dir.clone();
-            let join_handle = tokio::spawn(async move {
-                log::info!("MCP bridge listening on 127.0.0.1:{}", preferred_port);
-                axum::serve(listener, app)
-                    .with_graceful_shutdown(async {
-                        shutdown_rx.await.ok();
-                        log::info!("MCP bridge shutting down");
-                    })
-                    .await
-                    .ok();
-                let _ = remove_port_file(&data_dir).await;
-            });
-            {
-                let mcp_handle: tauri::State<'_, McpServerHandle> = handle.state();
-                let mut task = mcp_handle.server_task.lock().unwrap();
-                *task = Some(join_handle);
-            }
-
-            Ok(preferred_port)
-        }
+    let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, preferred_port)).await {
+        Ok(listener) => listener,
         Err(_) => {
             log::warn!(
-                "MCP bridge port {} is in use, picking random port",
+                "MCP bridge port {} is in use, picking ephemeral port",
                 preferred_port
             );
-            let random_port =
-                portpicker::pick_unused_port().ok_or("no port available on localhost")?;
-            let listener = TcpListener::bind(format!("127.0.0.1:{}", random_port))
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
                 .await
-                .map_err(|e| format!("Failed to bind bridge: {}", e))?;
-
-            let state = Arc::new(BridgeState {
-                handle: handle.clone(),
-                app_name: "dockit",
-                app_data_dir: app_data_dir.clone(),
-            });
-
-            let app = axum::Router::new()
-                .route("/tools", post(handle_tools::<R>))
-                .route("/invoke", post(handle_invoke::<R>))
-                .route("/health", get(handle_health::<R>))
-                .with_state(state);
-
-            write_port_file(&app_data_dir, random_port).await?;
-
-            let data_dir = app_data_dir.clone();
-            let join_handle = tokio::spawn(async move {
-                log::info!("MCP bridge listening on 127.0.0.1:{}", random_port);
-                axum::serve(listener, app)
-                    .with_graceful_shutdown(async {
-                        shutdown_rx.await.ok();
-                        log::info!("MCP bridge shutting down");
-                    })
-                    .await
-                    .ok();
-                let _ = remove_port_file(&data_dir).await;
-            });
-            {
-                let mcp_handle: tauri::State<'_, McpServerHandle> = handle.state();
-                let mut task = mcp_handle.server_task.lock().unwrap();
-                *task = Some(join_handle);
-            }
-
-            Ok(random_port)
+                .map_err(|e| format!("Failed to bind bridge: {e}"))?
         }
     };
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("Failed to resolve bridge port: {e}"))?
+        .port();
+    let token = generate_token();
+
+    // Write discovery files BEFORE spawning to avoid an orphaned server on write failure.
+    write_discovery_files(&app_data_dir, port, &token)?;
+
+    let state = Arc::new(BridgeState {
+        handle: handle.clone(),
+        app_name: "dockit",
+        port,
+        token: token.clone(),
+    });
+    let app = build_router(state);
+
+    let data_dir = app_data_dir.clone();
+    let cleanup_token = token.clone();
+    let cleanup_handle = handle.clone();
+    let join_handle = tokio::spawn(async move {
+        log::info!("MCP bridge listening on 127.0.0.1:{port}");
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                shutdown_rx.await.ok();
+                log::info!("MCP bridge shutting down");
+            })
+            .await
+            .ok();
+        clear_discovery_files(&data_dir, port, &cleanup_token);
+        if let Some(mcp_handle) = cleanup_handle.try_state::<McpServerHandle>() {
+            let mut active = mcp_handle.active_discovery.lock().unwrap();
+            if active
+                .as_ref()
+                .is_some_and(|(_, active_port, active_token)| {
+                    *active_port == port && constant_time_eq(active_token, &cleanup_token)
+                })
+            {
+                *active = None;
+            }
+        }
+    });
+    {
+        let mcp_handle: tauri::State<'_, McpServerHandle> = handle.state();
+        *mcp_handle.server_task.lock().unwrap() = Some(join_handle);
+        *mcp_handle.active_discovery.lock().unwrap() = Some((app_data_dir, port, token));
+    }
 
     // A successful start supersedes whatever gate previously blocked the bridge.
     if let Some(status) = handle.try_state::<BridgeStopStatus>() {
         *status.reason.lock().unwrap() = None;
     }
 
-    port
+    Ok(port)
 }
 
 // ---------------------------------------------------------------------------
@@ -758,7 +913,25 @@ fn to_safe_connection_summary(connection: &Value) -> Value {
     })
 }
 
-fn list_connections() -> Value {
+pub(crate) fn connection_id_str(connection: &Value) -> Option<String> {
+    match connection.get("id") {
+        Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
+        Some(Value::Number(id)) => Some(id.to_string()),
+        _ => None,
+    }
+}
+
+fn filter_visible_connections(connections: &[Value], policy: &AiPolicy) -> Vec<Value> {
+    connections
+        .iter()
+        .filter(|connection| {
+            connection_id_str(connection).is_some_and(|id| policy.is_connection_allowed(&id))
+        })
+        .map(to_safe_connection_summary)
+        .collect()
+}
+
+fn list_connections(policy: &AiPolicy) -> Value {
     let handle = match crate::APP_HANDLE.get() {
         Some(h) => h,
         None => return json!([]),
@@ -771,7 +944,7 @@ fn list_connections() -> Value {
     let connections = store.get("connections").unwrap_or(json!([]));
     let safe_list: Vec<Value> = connections
         .as_array()
-        .map(|arr| arr.iter().map(to_safe_connection_summary).collect())
+        .map(|arr| filter_visible_connections(arr, policy))
         .unwrap_or_default();
 
     json!(safe_list)
@@ -1038,10 +1211,15 @@ mod tests {
         let dir = temp_data_dir("port-stale");
         // Port 1 is reserved — nothing will be listening on it
         std::fs::write(dir.join("mcp-port"), "1").unwrap();
+        std::fs::write(dir.join("mcp-token"), generate_token()).unwrap();
         assert_eq!(get_actual_port(&dir), None);
         assert!(
             !dir.join("mcp-port").exists(),
             "stale port file should be cleaned up"
+        );
+        assert!(
+            !dir.join("mcp-token").exists(),
+            "stale token file should be cleaned up"
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1059,19 +1237,44 @@ mod tests {
     }
 
     #[test]
-    fn test_write_and_remove_port_file() {
+    fn test_write_and_remove_discovery_files() {
         let dir = temp_data_dir("port-write-remove");
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        rt.block_on(async {
-            write_port_file(&dir, 9120).await.unwrap();
-            assert_eq!(
-                std::fs::read_to_string(dir.join("mcp-port")).unwrap(),
-                "9120"
-            );
+        let token = generate_token();
+        assert_eq!(token.len(), 64);
+        assert!(token
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
 
-            remove_port_file(&dir).await;
-            assert!(!dir.join("mcp-port").exists());
-        });
+        write_discovery_files(&dir, 9120, &token).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join(PORT_FILE_NAME)).unwrap(),
+            "9120"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(TOKEN_FILE_NAME)).unwrap(),
+            token
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let dir_mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            let token_mode = std::fs::metadata(dir.join(TOKEN_FILE_NAME))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(dir_mode, 0o700);
+            assert_eq!(token_mode, 0o600);
+        }
+
+        // Cleanup from a mismatched instance must leave the active discovery files alone.
+        clear_discovery_files(&dir, 9120, &generate_token());
+        assert!(dir.join(PORT_FILE_NAME).exists());
+        assert!(dir.join(TOKEN_FILE_NAME).exists());
+
+        clear_discovery_files(&dir, 9120, &token);
+        assert!(!dir.join(PORT_FILE_NAME).exists());
+        assert!(!dir.join(TOKEN_FILE_NAME).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1260,7 +1463,7 @@ mod tests {
 
     #[test]
     fn test_list_connections_empty_without_app_handle() {
-        assert_eq!(list_connections(), json!([]));
+        assert_eq!(list_connections(&AiPolicy::default()), json!([]));
     }
 
     #[test]
@@ -1299,11 +1502,8 @@ mod tests {
 
     #[test]
     fn test_health_payload_shape() {
-        let v = health_payload("dockit", "1.2.3", 9120);
-        assert_eq!(v["status"], "ok");
-        assert_eq!(v["app"], "dockit");
-        assert_eq!(v["version"], "1.2.3");
-        assert_eq!(v["port"], 9120);
+        let v = health_payload("dockit");
+        assert_eq!(v, json!({"status": "ok", "app": "dockit"}));
     }
 
     #[test]
@@ -1480,6 +1680,7 @@ mod tests {
             .plugin(tauri_plugin_store::Builder::default().build())
             .manage(state)
             .manage(McpServerHandle::new())
+            .manage(McpSessionRegistry::default())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("mock app")
     }
@@ -1493,12 +1694,13 @@ mod tests {
 
     fn bridge_state(
         app: &tauri::App<tauri::test::MockRuntime>,
-        dir: PathBuf,
+        _dir: PathBuf,
     ) -> Arc<BridgeState<tauri::test::MockRuntime>> {
         Arc::new(BridgeState {
             handle: app.handle().clone(),
             app_name: "dockit",
-            app_data_dir: dir,
+            port: 9120,
+            token: "a".repeat(64),
         })
     }
 
@@ -1811,5 +2013,194 @@ mod tests {
             registry.note_activity(Some(format!("session-{i}")), None, None);
         }
         assert_eq!(registry.live_sessions().len(), MAX_SESSIONS);
+    }
+
+    #[test]
+    fn note_bridge_traffic_maps_client_and_version_fields_correctly() {
+        let app = mock_app(paid_state());
+        let mut headers = HeaderMap::new();
+        headers.insert(SESSION_HEADER, HeaderValue::from_static("sess-1"));
+        headers.insert(
+            CLIENT_HEADER,
+            HeaderValue::from_static("data-studio-mcp/0.1.15 (Claude Code)"),
+        );
+        note_bridge_traffic(app.handle(), &headers);
+        let sessions = app.state::<McpSessionRegistry>().live_sessions();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].client.as_deref(), Some("Claude Code"));
+        assert_eq!(sessions[0].version.as_deref(), Some("0.1.15"));
+    }
+
+    #[test]
+    fn filter_visible_connections_hides_no_access_entries() {
+        use crate::ai_permissions::PermissionRules;
+        let mut policy = AiPolicy {
+            permission_defaults: Some(PermissionRules::explicit(true, false, false, false, false)),
+            ..Default::default()
+        };
+        policy.connection_permissions.insert(
+            "2".into(),
+            PermissionRules::explicit(false, false, false, false, false),
+        );
+        let visible = filter_visible_connections(
+            &[
+                json!({"id": 1, "name": "dev-es", "type": "ELASTICSEARCH"}),
+                json!({"id": 2, "name": "prod-es", "type": "ELASTICSEARCH"}),
+                json!({"id": null, "name": "invalid", "type": "ELASTICSEARCH"}),
+            ],
+            &policy,
+        );
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0]["id"], 1);
+    }
+
+    #[tokio::test]
+    async fn router_enforces_host_origin_and_bearer_token() {
+        init_registry_for_tests();
+        let dir = temp_data_dir("router-auth");
+        let app = mock_app(paid_state());
+        let (tx, rx) = oneshot::channel();
+        let port = start(app.handle().clone(), dir.clone(), 0, rx)
+            .await
+            .expect("bridge start");
+        let token = std::fs::read_to_string(dir.join(TOKEN_FILE_NAME)).expect("token file");
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let base = format!("http://127.0.0.1:{port}");
+
+        // Valid /health passes without token and omits version/port.
+        let health = client.get(format!("{base}/health")).send().await.unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+        assert_eq!(
+            health.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        assert_eq!(
+            health.json::<Value>().await.unwrap(),
+            json!({"status": "ok", "app": "dockit"})
+        );
+
+        // Missing or wrong bearer tokens return 401 JSON and do not populate session registry.
+        for auth in [
+            None,
+            Some("Basic dXNlcjpwYXNz".to_string()),
+            Some(format!("Bearer {}", "0".repeat(64))),
+            Some("Bearer short".to_string()),
+        ] {
+            let mut req = client
+                .post(format!("{base}/invoke"))
+                .header(SESSION_HEADER, "attacker-session")
+                .json(&json!({"name": "es__search", "args": {}}));
+            if let Some(value) = auth {
+                req = req.header(header::AUTHORIZATION, value);
+            }
+            let res = req.send().await.unwrap();
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+            let body: Value = res.json().await.unwrap();
+            assert_eq!(body["status"], 401);
+        }
+        assert!(app.state::<McpSessionRegistry>().live_sessions().is_empty());
+
+        // Browser Origin header is rejected with 403 even with a valid token.
+        for origin in [
+            format!("http://127.0.0.1:{port}"),
+            "http://evil.test".to_string(),
+            "null".to_string(),
+        ] {
+            let res = client
+                .post(format!("{base}/tools"))
+                .bearer_auth(&token)
+                .header(header::ORIGIN, origin)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::FORBIDDEN);
+        }
+
+        // Rebound Host header is rejected on /health and /tools even with a valid token.
+        for bad_host in [
+            format!("a1.rebind.test:{port}"),
+            format!("127.0.0.1.evil.test:{port}"),
+            "127.0.0.1:9999".to_string(),
+        ] {
+            let health_res = client
+                .get(format!("{base}/health"))
+                .header(header::HOST, &bad_host)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(health_res.status(), StatusCode::FORBIDDEN);
+
+            let tools_res = client
+                .post(format!("{base}/tools"))
+                .header(header::HOST, &bad_host)
+                .bearer_auth(&token)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(tools_res.status(), StatusCode::FORBIDDEN);
+        }
+
+        // Case-insensitive localhost:<port> with valid token succeeds.
+        let ok = client
+            .post(format!("{base}/tools"))
+            .header(header::HOST, format!("LOCALHOST:{port}"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok.status(), StatusCode::OK);
+
+        // Shut down and verify both discovery files are removed, and restart rotates token.
+        let _ = tx.send(());
+        assert!(wait_for_port_file_gone(&dir).await);
+        assert!(!dir.join(TOKEN_FILE_NAME).exists());
+
+        let (tx2, rx2) = oneshot::channel();
+        let port2 = start(app.handle().clone(), dir.clone(), 0, rx2)
+            .await
+            .expect("bridge restart");
+        let token2 = std::fs::read_to_string(dir.join(TOKEN_FILE_NAME)).expect("rotated token");
+        assert_ne!(token, token2);
+        let stale_res = client
+            .post(format!("http://127.0.0.1:{port2}/tools"))
+            .bearer_auth(&token)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stale_res.status(), StatusCode::UNAUTHORIZED);
+        let fresh_res = client
+            .post(format!("http://127.0.0.1:{port2}/tools"))
+            .bearer_auth(&token2)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(fresh_res.status(), StatusCode::OK);
+
+        let _ = tx2.send(());
+        assert!(wait_for_port_file_gone(&dir).await);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn unauthenticated_request_does_not_leak_entitlement_status() {
+        let dir = temp_data_dir("router-no-leak");
+        let app = mock_app(crate::entitlement::EntitlementState::load(None));
+        let (tx, rx) = oneshot::channel();
+        let port = start(app.handle().clone(), dir.clone(), 0, rx)
+            .await
+            .expect("bridge start");
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let res = client
+            .post(format!("http://127.0.0.1:{port}/tools"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+        let body: Value = res.json().await.unwrap();
+        assert!(body.get("error_type").is_none());
+
+        let _ = tx.send(());
+        assert!(wait_for_port_file_gone(&dir).await);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
