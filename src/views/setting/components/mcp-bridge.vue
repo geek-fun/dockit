@@ -18,13 +18,17 @@ type BridgeStatus = {
   sessions: BridgeSession[];
 };
 
-const SERVER_COMMAND = 'npx -y @geek-fun/data-studio-mcp';
+const SERVER_COMMAND = 'npx -y @geek-fun/data-studio-mcp@latest';
 const DOCS_URL = 'https://www.geekfun.club/products/data-studio-agent/';
 const CLAUDE_COMMAND =
-  'claude mcp add --transport stdio data-studio -- npx -y @geek-fun/data-studio-mcp';
-const CODEX_COMMAND = 'codex mcp add data-studio -- npx -y @geek-fun/data-studio-mcp';
+  'claude mcp add --transport stdio data-studio -- npx -y @geek-fun/data-studio-mcp@latest';
+const CODEX_COMMAND = 'codex mcp add data-studio -- npx -y @geek-fun/data-studio-mcp@latest';
 const MCP_JSON = JSON.stringify(
-  { mcpServers: { 'data-studio': { command: 'npx', args: ['-y', '@geek-fun/data-studio-mcp'] } } },
+  {
+    mcpServers: {
+      'data-studio': { command: 'npx', args: ['-y', '@geek-fun/data-studio-mcp@latest'] },
+    },
+  },
   null,
   2,
 );
