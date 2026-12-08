@@ -1970,6 +1970,30 @@ mod tests {
         assert_eq!(sessions[0].version.as_deref(), Some("0.1.15"));
     }
 
+    #[tokio::test]
+    async fn app_exit_removes_discovery_and_stops_bridge() {
+        let dir = temp_data_dir("app-exit");
+        let app = mock_app(paid_state());
+        let bridge = app.state::<McpServerHandle>();
+        let (sender, receiver) = oneshot::channel();
+        *bridge.shutdown_tx.lock().unwrap() = Some(sender);
+        let port = start(app.handle().clone(), dir.clone(), 0, receiver)
+            .await
+            .expect("bridge start");
+        assert_eq!(read_discovery_file(&dir).unwrap().port, port);
+
+        crate::handle_run_event(app.handle(), tauri::RunEvent::Exit);
+
+        assert!(!dir.join(DISCOVERY_FILE_NAME).exists());
+        let task = bridge.server_task.lock().unwrap().take().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("bridge stopped on app exit")
+            .expect("bridge task completed");
+        assert!(!is_port_alive(port));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn filter_visible_connections_hides_no_access_entries() {
         use crate::ai_permissions::PermissionRules;

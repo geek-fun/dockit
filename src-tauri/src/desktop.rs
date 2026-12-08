@@ -4,7 +4,8 @@ use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{
-    App, AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent, Wry,
+    App, AppHandle, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow, WindowEvent,
+    Wry,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
@@ -174,7 +175,7 @@ pub(crate) fn setup(app: &App) {
     }
 }
 
-pub(crate) fn show_main_window(app: &AppHandle) {
+pub(crate) fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         if let Err(error) = window
             .show()
@@ -261,10 +262,7 @@ fn create_tray(app: &App) -> Result<TrayStatusItems, Box<dyn std::error::Error>>
                 let _ = app.emit("mcp-bridge://subscription", ());
             }
             COPY_BRIDGE_URL => copy_bridge_url(app),
-            QUIT => {
-                crate::mcp_bridge::cleanup_on_exit(app);
-                app.exit(0);
-            }
+            QUIT => app.exit(0),
             _ => {}
         })
         .build(app)?;
