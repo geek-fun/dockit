@@ -1,8 +1,11 @@
+import { beforeEach, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useDataStudioStore, type DatabaseSource } from '@/store/dataStudioStore';
 
-const mockUpdate = jest.fn();
-jest.mock('@/datasources/agentApi', () => ({
+const { mockUpdate } = vi.hoisted(() => ({
+  mockUpdate: vi.fn(),
+}));
+vi.mock('@/datasources/agentApi', () => ({
   updateSessionMeta: (...args: unknown[]) => mockUpdate(...args),
 }));
 const source: DatabaseSource = {
@@ -49,12 +52,11 @@ it('propagates failed saves without changing the active permission snapshot', as
 it('serializes source changes using the latest saved snapshot and preserves messages', async () => {
   const store = setup();
   let finish!: () => void;
-  mockUpdate.mockImplementationOnce(
-    () =>
-      new Promise<void>(resolve => {
-        finish = resolve;
-      }),
-  );
+  mockUpdate.mockImplementationOnce(function () {
+    return new Promise<void>(resolve => {
+      finish = resolve;
+    });
+  });
   const attached = store.attachSourceToActiveSession(source, 'custom');
   const changed = store.setSessionPermissionsMode('chat', 'Ask');
   await Promise.resolve();

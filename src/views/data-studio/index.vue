@@ -1,106 +1,175 @@
 <template>
   <PaidGate feature="ai" class="h-full w-full">
-    <div class="data-studio-container">
-      <!-- 40px Full-width Top Header -->
-      <header class="data-studio-top-header">
-        <div class="top-header-left">
+    <Teleport to="#app-main-bar-leading" defer>
+      <TooltipProvider :delay-duration="300" disable-hoverable-content>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="sidebar-toggle-btn text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
+              :aria-expanded="sidebarOpen"
+              aria-controls="data-studio-sidebar"
+              :aria-label="sidebarLabel"
+              @click="dataStudioStore.toggleSidebar()"
+            >
+              <span
+                aria-hidden="true"
+                class="h-4 w-4 sidebar-toggle-icon"
+                :class="sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
+              />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{{ sidebarLabel }}</TooltipContent>
+        </Tooltip>
+
+        <div class="flex-1 h-full min-w-1" data-tauri-drag-region />
+
+        <div class="flex shrink-0 gap-0.5 items-center">
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                ref="searchToggle"
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
+                :class="{ 'bg-accent text-foreground': sidebarSearchOpen }"
+                :aria-label="$t('dataStudio.history.search')"
+                :aria-expanded="sidebarSearchOpen"
+                :aria-controls="sidebarSearchOpen ? searchInputId : undefined"
+                @click="toggleConversationSearch"
+              >
+                <span aria-hidden="true" class="i-lucide-search h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{{ $t('dataStudio.history.search') }}</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
+                :class="
+                  !canNavigateBack &&
+                  'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-muted-foreground'
+                "
+                :aria-label="$t('dataStudio.history.back')"
+                :aria-disabled="!canNavigateBack || undefined"
+                @click="goBack"
+              >
+                <span aria-hidden="true" class="i-lucide-chevron-left h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {{ $t('dataStudio.history.back') }} ({{ backShortcut }})
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
+                :class="
+                  !canNavigateForward &&
+                  'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-muted-foreground'
+                "
+                :aria-label="$t('dataStudio.history.forward')"
+                :aria-disabled="!canNavigateForward || undefined"
+                @click="goForward"
+              >
+                <span aria-hidden="true" class="i-lucide-chevron-right h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {{ $t('dataStudio.history.forward') }} ({{ forwardShortcut }})
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </TooltipProvider>
+    </Teleport>
+
+    <Teleport to="#app-main-bar-title" defer>
+      <Transition name="title-swap" mode="out-in">
+        <div
+          :key="activeSession?.id ?? '__new__'"
+          class="top-header-title-wrap"
+          data-tauri-drag-region
+        >
+          <Transition name="pin-pop">
+            <span
+              v-if="activeSession?.pinned_at"
+              aria-hidden="true"
+              class="i-lucide-pin h-3.5 w-3.5 shrink-0 text-muted-foreground"
+            />
+          </Transition>
+          <h1 class="top-header-title" :title="activeSessionTitle" data-tauri-drag-region>
+            {{ activeSessionTitle }}
+          </h1>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <Teleport to="#app-main-bar-actions" defer>
+      <Transition name="fade-scale">
+        <div v-if="isLoading && !isActiveArchived" class="top-header-actions">
           <TooltipProvider :delay-duration="300">
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button
+                  type="button"
                   variant="ghost"
-                  size="icon-sm"
-                  class="sidebar-toggle-btn"
-                  :aria-expanded="sidebarOpen"
-                  aria-controls="data-studio-sidebar"
-                  :aria-label="
-                    sidebarOpen
-                      ? $t('dataStudio.history.collapseSidebar')
-                      : $t('dataStudio.history.expandSidebar')
-                  "
-                  @click="dataStudioStore.toggleSidebar()"
+                  size="icon"
+                  class="text-destructive h-8 w-8 hover:text-destructive active:scale-95 transition-transform"
+                  :aria-label="$t('dataStudio.agent.stop')"
+                  @click="cancelSession"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="h-4 w-4 sidebar-toggle-icon"
-                    :class="sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
-                  />
+                  <span aria-hidden="true" class="i-carbon-stop-filled h-4 w-4" />
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
-                {{
-                  sidebarOpen
-                    ? $t('dataStudio.history.collapseSidebar')
-                    : $t('dataStudio.history.expandSidebar')
-                }}
+                {{ $t('dataStudio.agent.stop') }}
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
-
-          <Transition name="title-swap" mode="out-in">
-            <div :key="activeSession?.id ?? '__new__'" class="top-header-title-wrap">
-              <Transition name="pin-pop">
-                <span
-                  v-if="activeSession?.pinned_at"
-                  aria-hidden="true"
-                  class="i-lucide-pin h-3.5 w-3.5 shrink-0 text-muted-foreground"
-                />
-              </Transition>
-              <h1 class="top-header-title" :title="activeSessionTitle">
-                {{ activeSessionTitle }}
-              </h1>
-            </div>
-          </Transition>
         </div>
+      </Transition>
+    </Teleport>
 
-        <Transition name="fade-scale">
-          <div v-if="isLoading" class="top-header-actions">
-            <TooltipProvider :delay-duration="300">
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    class="text-destructive hover:text-destructive active:scale-95 transition-transform"
-                    :aria-label="$t('dataStudio.agent.stop')"
-                    @click="cancelSession"
-                  >
-                    <span aria-hidden="true" class="i-carbon-stop-filled h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {{ $t('dataStudio.agent.stop') }}
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-          </div>
-        </Transition>
-      </header>
-
-      <!-- Workspace Body: Collapsible Conversation Sidebar + Chat Canvas -->
-      <div class="data-studio-body">
+    <div class="data-studio-container bg-chrome">
+      <div
+        class="data-studio-body bg-chrome"
+        :class="{ 'data-studio-body--collapsed': !sidebarOpen }"
+      >
         <aside
           id="data-studio-sidebar"
-          class="data-studio-sidebar"
-          :class="{ 'data-studio-sidebar--collapsed': !sidebarOpen }"
+          class="data-studio-sidebar bg-chrome"
           :aria-hidden="!sidebarOpen"
           :inert="!sidebarOpen || undefined"
           :aria-label="$t('dataStudio.history.sidebarLabel')"
         >
-          <div class="data-studio-sidebar-inner">
-            <SessionHistoryPanel
-              mode="sidebar"
-              :active-session-id="dataStudioStore.activeSessionId"
-              @select="switchSession"
-              @delete="requestDeleteSession"
-              @new-session="startNewSession"
-              @open-settings="openAiSettings"
-            />
-          </div>
+          <SessionHistoryPanel
+            ref="historyPanel"
+            :search-open="sidebarSearchOpen"
+            :search-input-id="searchInputId"
+            class="data-studio-history"
+            mode="sidebar"
+            :active-session-id="dataStudioStore.activeSessionId"
+            @update:search-open="dataStudioStore.setSidebarSearchOpen"
+            @select="switchSession"
+            @delete="requestDeleteSession"
+            @new-session="startNewSession"
+            @open-settings="openAiSettings"
+            @focus-search-toggle="focusSearchToggle"
+          />
         </aside>
 
-        <!-- Main Conversation Area -->
-        <div class="data-studio-main">
+        <section class="data-studio-main bg-background">
           <!-- Archived conversation banner -->
           <Transition
             name="banner-collapse"
@@ -373,7 +442,7 @@
               </template>
             </ChatPanel>
           </div>
-        </div>
+        </section>
       </div>
 
       <!-- Modals -->
@@ -389,16 +458,18 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { isTauri } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
+import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRouter } from 'vue-router';
-import { onClickOutside } from '@vueuse/core';
+import { onClickOutside, useEventListener } from '@vueuse/core';
 import {
   collapseTransitionHooks,
   getArchiveRemainingDays,
   resolveSessionDisplayTitle,
 } from '@/common';
-import { useAppStore } from '@/store';
+import { useAppStore, useEntitlementStore } from '@/store';
 import { PaidGate } from '@/components/upgrade';
 import { useConnectionStore, DatabaseType, type Connection } from '@/store/connectionStore';
 import { useDataStudioStore } from '@/store/dataStudioStore';
@@ -431,10 +502,49 @@ const appStore = useAppStore();
 const { llmSettings, chatConfig } = storeToRefs(appStore);
 const connectionStore = useConnectionStore();
 const { connections } = storeToRefs(connectionStore);
+const entitlementStore = useEntitlementStore();
 const dataStudioStore = useDataStudioStore();
-const { attachedSources, activeSession, sidebarOpen, sessions } = storeToRefs(dataStudioStore);
+const {
+  attachedSources,
+  activeSession,
+  sidebarOpen,
+  sidebarSearchOpen,
+  sessions,
+  canNavigateBack,
+  canNavigateForward,
+} = storeToRefs(dataStudioStore);
 const message = useMessageService();
 const lang = useLang();
+
+const isMac = isTauri()
+  ? platform() === 'macos'
+  : typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
+const backShortcut = isMac ? '⌘[' : 'Alt+←';
+const forwardShortcut = isMac ? '⌘]' : 'Alt+→';
+const sidebarLabel = computed(() =>
+  sidebarOpen.value
+    ? lang.t('dataStudio.history.collapseSidebar')
+    : lang.t('dataStudio.history.expandSidebar'),
+);
+
+const searchInputId = 'data-studio-conversation-search';
+const searchToggle = ref<InstanceType<typeof Button> | null>(null);
+const historyPanel = ref<InstanceType<typeof SessionHistoryPanel> | null>(null);
+
+const toggleConversationSearch = () => {
+  if (!sidebarOpen.value) {
+    dataStudioStore.setSidebarOpen(true);
+    dataStudioStore.setSidebarSearchOpen(true);
+    void nextTick(() => historyPanel.value?.focusSearch());
+    return;
+  }
+  dataStudioStore.setSidebarSearchOpen(!sidebarSearchOpen.value);
+  if (sidebarSearchOpen.value) void nextTick(() => historyPanel.value?.focusSearch());
+};
+
+const focusSearchToggle = () => {
+  void nextTick(() => (searchToggle.value?.$el as HTMLButtonElement | undefined)?.focus());
+};
 
 const {
   isLoading,
@@ -621,9 +731,60 @@ const onModelChange = (modelId: string) => {
   }
 };
 
+const reloadIfIdle = (sessionId: string) => {
+  if (!sessionId) return;
+  const session = dataStudioStore.sessions.find(item => item.id === sessionId);
+  if (session && session.status !== 'running' && session.status !== 'waiting_confirmation') {
+    void dataStudioStore.reloadSessionMessages(sessionId);
+  }
+};
+
 const switchSession = (sessionId: string) => {
   dataStudioStore.setActiveSession(sessionId);
+  reloadIfIdle(sessionId);
 };
+
+const goBack = () => {
+  if (!canNavigateBack.value) return;
+  const targetId = dataStudioStore.navigateBack();
+  if (targetId !== undefined) reloadIfIdle(targetId);
+};
+
+const goForward = () => {
+  if (!canNavigateForward.value) return;
+  const targetId = dataStudioStore.navigateForward();
+  if (targetId !== undefined) reloadIfIdle(targetId);
+};
+
+const handleNavigationShortcut = (event: KeyboardEvent) => {
+  if (!entitlementStore.isLocalUltimate || event.defaultPrevented || event.isComposing) return;
+  if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+
+  const isBack = isMac
+    ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key === '['
+    : event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      event.key === 'ArrowLeft';
+  const isForward = isMac
+    ? event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key === ']'
+    : event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      event.key === 'ArrowRight';
+
+  if (isBack && canNavigateBack.value) {
+    event.preventDefault();
+    goBack();
+  } else if (isForward && canNavigateForward.value) {
+    event.preventDefault();
+    goForward();
+  }
+};
+
+useEventListener(window, 'keydown', handleNavigationShortcut);
 
 watch([() => activeSession.value?.id, () => activeSession.value?.model_id], () => {
   void initContextSettings(true);
@@ -695,29 +856,7 @@ onBeforeUnmount(() => {
   width: 100%;
   display: flex;
   flex-direction: column;
-  background: hsl(var(--background));
   overflow: hidden;
-}
-
-.data-studio-top-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 40px;
-  min-height: 40px;
-  padding: 0 12px;
-  border-bottom: 1px solid hsl(var(--border));
-  background: hsl(var(--background));
-  flex-shrink: 0;
-}
-
-.top-header-left {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex: 1;
 }
 
 .top-header-title-wrap {
@@ -725,7 +864,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-left: 4px;
 }
 
 .top-header-title {
@@ -736,17 +874,13 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   margin: 0;
+  user-select: none;
 }
 
 .sidebar-toggle-btn {
   transition:
     background-color 140ms ease,
-    color 140ms ease,
-    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.sidebar-toggle-btn:active {
-  transform: scale(0.93);
+    color 140ms ease;
 }
 
 .top-header-actions {
@@ -757,60 +891,53 @@ onBeforeUnmount(() => {
 }
 
 .data-studio-body {
+  --workspace-sidebar-width: var(--conversation-sidebar-width, 232px);
+  --workspace-sidebar-motion: 320ms cubic-bezier(0.32, 0, 0.24, 1);
   flex: 1;
   min-height: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
+  transition: grid-template-columns var(--workspace-sidebar-motion);
+}
+
+.data-studio-body--collapsed {
+  --workspace-sidebar-width: 0px;
+  --workspace-sidebar-motion: 280ms cubic-bezier(0.32, 0, 0.24, 1);
 }
 
 .data-studio-sidebar {
-  width: 260px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid hsl(var(--border));
-  overflow: hidden;
-  transition:
-    width 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 180ms ease;
-}
-
-.data-studio-sidebar--collapsed {
-  width: 0;
-  border-right-color: transparent;
-  transition:
-    width 170ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 140ms ease;
-}
-
-.data-studio-sidebar-inner {
-  width: 260px;
-  flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
-  flex-direction: column;
-  transform: translateX(0);
-  opacity: 1;
-  transition:
-    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 160ms ease;
+  overflow: hidden;
 }
 
-.data-studio-sidebar--collapsed .data-studio-sidebar-inner {
-  transform: translateX(-16px);
+.data-studio-history {
+  width: var(--conversation-sidebar-width, 232px);
+  min-width: var(--conversation-sidebar-width, 232px);
+  transition: opacity var(--workspace-sidebar-motion);
+}
+
+.data-studio-body--collapsed .data-studio-history {
   opacity: 0;
-  pointer-events: none;
-  transition:
-    transform 170ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 120ms ease;
 }
 
 .data-studio-main {
-  flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--workspace-divider);
+  border-bottom-left-radius: var(--radius);
+  transition: border-bottom-left-radius var(--workspace-sidebar-motion);
+}
+
+.data-studio-body--collapsed .data-studio-main {
+  border-left-width: 0;
+  border-bottom-left-radius: 0;
 }
 
 .archived-banner-wrap {
@@ -899,8 +1026,10 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .data-studio-sidebar,
-  .data-studio-sidebar-inner,
+  .data-studio-body {
+    --workspace-sidebar-motion: 0ms;
+  }
+
   .banner-collapse-enter-active,
   .banner-collapse-leave-active,
   .sidebar-toggle-btn,

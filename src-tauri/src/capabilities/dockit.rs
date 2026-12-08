@@ -62,12 +62,21 @@ impl CapabilityHandler for ListConnections {
         _connection_config: Option<&Value>,
     ) -> Result<String, String> {
         let connections = self.store.get_connections()?;
+        let policy = crate::APP_HANDLE
+            .get()
+            .map(crate::ai_permissions::load_permission_policy)
+            .transpose()?;
 
-        // Return only non-sensitive metadata: id, name, type
+        // Return only non-sensitive metadata: id, name, type (excluding No Access connections).
         let safe_list: Vec<Value> = connections
             .as_array()
             .map(|arr| {
                 arr.iter()
+                    .filter(|c| match &policy {
+                        Some(policy) => crate::mcp_bridge::connection_id_str(c)
+                            .is_some_and(|id| policy.is_connection_allowed(&id)),
+                        None => true,
+                    })
                     .map(|c| {
                         serde_json::json!({
                             "id": c.get("id"),

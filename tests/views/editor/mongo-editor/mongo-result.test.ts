@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { normalizeMongoResult } from '../../../../src/views/editor/mongo-editor/utils/mongo-result';
 
 describe('normalizeMongoResult', () => {

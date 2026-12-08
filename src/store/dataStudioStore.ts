@@ -1,8 +1,15 @@
 import {
+  canGoBack,
+  canGoForward,
+  createSessionNavHistory,
   normalizeCustomTitle,
   parseToolArguments,
   pickNextActiveSessionId,
+  pruneSessionNav,
+  pushSessionNav,
+  stepSessionNav,
   type AccessDenial,
+  type SessionNavHistory,
   type ToolCallArgs,
 } from '@/common';
 /* eslint-disable no-console */
@@ -353,22 +360,30 @@ export const useDataStudioStore = defineStore('dataStudio', {
     activeSessionId: string | undefined;
     sidebarSessionId: string | undefined;
     sidebarOpen: boolean;
+    // Session-only sidebar search state; DataStudio has keepAlive: false so it must live here
+    // to survive nav switches (intentionally excluded from persist.pick).
+    sidebarSearchOpen: boolean;
+    sidebarSearchQuery: string;
     confirmationRules: Array<ConfirmationRule>;
     toolResultFullBodies: Record<string, string>;
     sessionErrors: Record<string, string>;
     sessionProgress: Record<string, SessionProgress>;
     sessionHistoryRevision: number;
+    navHistory: SessionNavHistory;
   } => ({
     attachedSources: [],
     sessions: [],
     activeSessionId: undefined,
     sidebarSessionId: undefined,
     sidebarOpen: true,
+    sidebarSearchOpen: false,
+    sidebarSearchQuery: '',
     confirmationRules: [],
     toolResultFullBodies: {},
     sessionErrors: {},
     sessionProgress: {},
     sessionHistoryRevision: 0,
+    navHistory: createSessionNavHistory(),
   }),
   persist: {
     pick: ['activeSessionId', 'sidebarSessionId', 'sidebarOpen'],
@@ -376,6 +391,12 @@ export const useDataStudioStore = defineStore('dataStudio', {
   getters: {
     activeSession(state): AgentSession | undefined {
       return state.sessions.find(s => s.id === state.activeSessionId);
+    },
+    canNavigateBack(state): boolean {
+      return canGoBack(state.navHistory);
+    },
+    canNavigateForward(state): boolean {
+      return canGoForward(state.navHistory);
     },
     getSessionProgress: state => {
       return (sessionId: string): SessionProgress | undefined => {
@@ -621,10 +642,21 @@ export const useDataStudioStore = defineStore('dataStudio', {
 
     setSidebarOpen(open: boolean) {
       this.sidebarOpen = open;
+      if (!open) {
+        this.sidebarSearchOpen = false;
+        this.sidebarSearchQuery = '';
+      }
     },
 
     toggleSidebar() {
-      this.sidebarOpen = !this.sidebarOpen;
+      this.setSidebarOpen(!this.sidebarOpen);
+    },
+
+    setSidebarSearchOpen(open: boolean) {
+      this.sidebarSearchOpen = open;
+      if (!open) {
+        this.sidebarSearchQuery = '';
+      }
     },
 
     async createSession(
@@ -659,12 +691,32 @@ export const useDataStudioStore = defineStore('dataStudio', {
       };
       this.sessionHistoryRevision += 1;
       this.sessions = [...this.sessions, newSession];
-      if (setActive) this.activeSessionId = backend.id;
+      if (setActive) {
+        this.activeSessionId = backend.id;
+        this.navHistory = pushSessionNav(this.navHistory, backend.id, { replaceEmpty: true });
+      }
       return backend.id;
     },
 
     setActiveSession(sessionId: string) {
       this.activeSessionId = sessionId;
+      this.navHistory = pushSessionNav(this.navHistory, sessionId);
+    },
+
+    navigateBack(): string | undefined {
+      const result = stepSessionNav(this.navHistory, -1);
+      if (result.targetId === undefined) return undefined;
+      this.navHistory = result.history;
+      this.activeSessionId = result.targetId;
+      return result.targetId;
+    },
+
+    navigateForward(): string | undefined {
+      const result = stepSessionNav(this.navHistory, 1);
+      if (result.targetId === undefined) return undefined;
+      this.navHistory = result.history;
+      this.activeSessionId = result.targetId;
+      return result.targetId;
     },
 
     async getOrCreateSession(sourcesToAttach: AttachedSource[] = []): Promise<string> {
@@ -1196,6 +1248,9 @@ export const useDataStudioStore = defineStore('dataStudio', {
       this.removePreparingPlaceholder(sessionId);
       if (this.activeSessionId === sessionId) {
         this.activeSessionId = pickNextActiveSessionId(this.sessions, sessionId);
+        if (this.activeSessionId !== undefined) {
+          this.navHistory = pushSessionNav(this.navHistory, this.activeSessionId);
+        }
       }
       if (this.sidebarSessionId === sessionId) {
         this.sidebarSessionId = undefined;
@@ -1228,6 +1283,11 @@ export const useDataStudioStore = defineStore('dataStudio', {
       if (this.activeSessionId && purgedSet.has(this.activeSessionId)) {
         this.activeSessionId = pickNextActiveSessionId(this.sessions);
       }
+      this.navHistory = pruneSessionNav(
+        this.navHistory,
+        new Set(this.sessions.map(s => s.id)),
+        this.activeSessionId,
+      );
       if (this.sidebarSessionId && purgedSet.has(this.sidebarSessionId)) {
         this.sidebarSessionId = undefined;
       }
@@ -1279,6 +1339,11 @@ export const useDataStudioStore = defineStore('dataStudio', {
       if (this.sidebarSessionId && !this.sessions.some(s => s.id === this.sidebarSessionId)) {
         this.sidebarSessionId = undefined;
       }
+      this.navHistory = pruneSessionNav(
+        this.navHistory,
+        new Set(this.sessions.map(s => s.id)),
+        this.activeSessionId,
+      );
     },
 
     async removeSession(sessionId: string) {
@@ -1294,6 +1359,11 @@ export const useDataStudioStore = defineStore('dataStudio', {
       if (this.sidebarSessionId === sessionId) {
         this.sidebarSessionId = undefined;
       }
+      this.navHistory = pruneSessionNav(
+        this.navHistory,
+        new Set(this.sessions.map(s => s.id)),
+        this.activeSessionId,
+      );
     },
   },
 });

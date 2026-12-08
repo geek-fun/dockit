@@ -1,8 +1,9 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, ref } from 'vue';
 import { useChatAgent } from '@/composables';
 import type { ChatSession } from '@/types/chat';
 
-const mockRenameSession = jest.fn().mockResolvedValue(true);
+const mockRenameSession = vi.fn().mockResolvedValue(true);
 const mockStore = {
   sessions: [] as Array<{
     id: string;
@@ -16,60 +17,60 @@ const mockStore = {
     messages: Array<{ role: string; content: string }>;
   }>,
   renameSession: (...args: unknown[]) => mockRenameSession(...args),
-  clearSessionError: jest.fn(),
-  setSessionError: jest.fn(),
-  getSessionError: jest.fn(),
-  insertPreparingPlaceholder: jest.fn(),
-  setSessionProgress: jest.fn(),
-  getSessionProgress: jest.fn(),
-  discardUnsentMessage: jest.fn(),
+  clearSessionError: vi.fn(),
+  setSessionError: vi.fn(),
+  getSessionError: vi.fn(),
+  insertPreparingPlaceholder: vi.fn(),
+  setSessionProgress: vi.fn(),
+  getSessionProgress: vi.fn(),
+  discardUnsentMessage: vi.fn(),
 };
 
-const mockRun = jest.fn().mockResolvedValue(undefined);
-const mockContext = jest.fn().mockResolvedValue({
+const mockRun = vi.fn().mockResolvedValue(undefined);
+const mockContext = vi.fn().mockResolvedValue({
   readableConnectionIds: [],
   schema: '',
   effectivePermissions: {},
 });
-const mockTools = jest.fn().mockResolvedValue({ tools: [], metadata: {} });
-const mockGetFeatureModelConfig = jest.fn().mockResolvedValue({
+const mockTools = vi.fn().mockResolvedValue({ tools: [], metadata: {} });
+const mockGetFeatureModelConfig = vi.fn().mockResolvedValue({
   provider: { apiCompatibility: 'openai' },
   model: { label: 'test-model' },
 });
 
-jest.mock('@/store', () => ({
+vi.mock('@/store', () => ({
   useAppStore: () => ({
     chatConfig: {},
     getFeatureModelConfig: (...args: unknown[]) => mockGetFeatureModelConfig(...args),
   }),
 }));
-jest.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => mockStore }));
-jest.mock('@/store/connectionStore', () => ({ useConnectionStore: () => ({ connections: [] }) }));
-jest.mock('@/datasources/agentApi', () => ({
+vi.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => mockStore }));
+vi.mock('@/store/connectionStore', () => ({ useConnectionStore: () => ({ connections: [] }) }));
+vi.mock('@/datasources/agentApi', () => ({
   agentApi: {
     getAiContext: (...args: unknown[]) => mockContext(...args),
     getAvailableTools: (...args: unknown[]) => mockTools(...args),
   },
   runAgentLoop: (...args: unknown[]) => mockRun(...args),
-  cancelAgentLoop: jest.fn().mockResolvedValue(undefined),
-  confirmToolCall: jest.fn().mockResolvedValue(undefined),
+  cancelAgentLoop: vi.fn().mockResolvedValue(undefined),
+  confirmToolCall: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock('@/composables/agentRuntime', () => ({
+vi.mock('@/composables/agentRuntime', () => ({
   getSessionRuntime: () => ({}),
-  clearSessionRuntime: jest.fn(),
+  clearSessionRuntime: vi.fn(),
 }));
-jest.mock('@/composables/useDialogService', () => ({}));
-jest.mock('@/composables/useMessageService', () => ({}));
-jest.mock('@/composables/useLoadingBarService', () => ({}));
-jest.mock('@/composables/useFormValidation', () => ({}));
-jest.mock('@/composables/useAppUpdater', () => ({}));
-jest.mock('@/composables/useKeyboardShortcuts', () => ({}));
-jest.mock('@/composables/useGlobalShortcuts', () => ({}));
-jest.mock('@/composables/useAgentContext', () => ({}));
-jest.mock('@/composables/useSidebarChatAgent', () => ({}));
-jest.mock('@/composables/useDataStudioChatAgent', () => ({}));
-jest.mock('@/composables/useEditorInsertCode', () => ({}));
-jest.mock('@/composables/useDialogResult', () => ({}));
+vi.mock('@/composables/useDialogService', () => ({}));
+vi.mock('@/composables/useMessageService', () => ({}));
+vi.mock('@/composables/useLoadingBarService', () => ({}));
+vi.mock('@/composables/useFormValidation', () => ({}));
+vi.mock('@/composables/useAppUpdater', () => ({}));
+vi.mock('@/composables/useKeyboardShortcuts', () => ({}));
+vi.mock('@/composables/useGlobalShortcuts', () => ({}));
+vi.mock('@/composables/useAgentContext', () => ({}));
+vi.mock('@/composables/useSidebarChatAgent', () => ({}));
+vi.mock('@/composables/useDataStudioChatAgent', () => ({}));
+vi.mock('@/composables/useEditorInsertCode', () => ({}));
+vi.mock('@/composables/useDialogResult', () => ({}));
 
 const createAgent = (sessionId = 's1') => {
   const sessions = ref<ChatSession[]>([
@@ -80,8 +81,8 @@ const createAgent = (sessionId = 's1') => {
       messages: [],
     },
   ]);
-  const addMessage = jest.fn();
-  const getOrCreateSession = jest.fn().mockResolvedValue(sessionId);
+  const addMessage = vi.fn();
+  const getOrCreateSession = vi.fn().mockResolvedValue(sessionId);
   const agent = useChatAgent({
     feature: 'dataStudio',
     sessionStore: {
@@ -89,23 +90,23 @@ const createAgent = (sessionId = 's1') => {
       activeSessionId: ref(sessionId),
       activeSession: computed(() => sessions.value[0]),
       addMessage,
-      updateStreamingContent: jest.fn(),
-      updateStreamingThinking: jest.fn(),
-      setMessageStatus: jest.fn(),
-      setMessageToolCalls: jest.fn(),
-      removeOrphanedStreamingMessages: jest.fn(),
-      updateToolCallStatus: jest.fn(),
-      setSessionStatus: jest.fn(),
-      clearSession: jest.fn(),
+      updateStreamingContent: vi.fn(),
+      updateStreamingThinking: vi.fn(),
+      setMessageStatus: vi.fn(),
+      setMessageToolCalls: vi.fn(),
+      removeOrphanedStreamingMessages: vi.fn(),
+      updateToolCallStatus: vi.fn(),
+      setSessionStatus: vi.fn(),
+      clearSession: vi.fn(),
       getOrCreateSession,
-      reloadSessionMessages: jest.fn(),
+      reloadSessionMessages: vi.fn(),
     },
   });
   return { agent, addMessage, getOrCreateSession };
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe('useChatAgent auto-title and archive guard', () => {

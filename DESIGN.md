@@ -45,13 +45,22 @@ Use roughly 1.4–1.6 for ordinary text; code follows editor settings. Fixed-hei
 
 ## Layout
 
+Flatten the desktop shell into three full-height columns over the opaque `--chrome` surface, separated by 1px `--workspace-divider` (`hsl(var(--border))`) hairlines: the 52px main navigation rail on the left, the active workspace column (`<main>`) in the center, and an optional resizable utility pane column on the right. On macOS, reserve top inset clearance (36px in the navigation rail and horizontal clearance in the leading bar) for the native traffic lights.
+
+Render localized workspace titles, optional actions, and the AI Assistant and Task Manager utility buttons in a single border-closed 40px `AppMainBar` (`<header role="banner">`) at the top of `<main>`. Open AI Assistant and Task Manager one pane at a time in a shared rounded (8px) `AppUtilityPane` backed by `SplitPaneHandle` (default 420px, resizable 320–600px), separated from `<main>` by a 4px grid gap. Animate the pane track over 320ms on open and 280ms on close using `cubic-bezier(0.32, 0, 0.24, 1)`, drop to 0ms under `prefers-reduced-motion: reduce`, and disable transitions while dragging for 1:1 tracking. While on Data Studio, keep the AI Assistant toggle visible but disabled (`aria-disabled`) with an explanatory tooltip.
+
+In Data Studio (when unlocked), switch `AppMainBar` into split mode so the leading track hosts the sidebar toggle, conversation search toggle, and back/forward history controls (`⌘[`/`⌘]` on macOS, `Alt+←`/`Alt+→` elsewhere), while the trailing track hosts the conversation title, pin indicator, stop action, and utility buttons. When the 232px conversation sidebar is open, it sits on `--chrome` seamlessly next to the navigation rail (hiding the rail's right divider and omitting the header bottom rule over the open sidebar track to avoid a `+` seam), while the conversation pane rounds its leading corners (8px) with a 1px left border. When collapsed, restore the rail divider and header baseline without shifting the sidebar toggle vertically (keep a permanent 1px bottom border that switches from `transparent` to `var(--workspace-divider)`). Ease the title and workspace tracks together over 320ms on open and 280ms on close (0ms under reduced motion). Animate the sidebar conversation search row with a `grid-template-rows` expansion (`220ms` open / `180ms` close) and separate the `Archived` section with whitespace rather than an extra divider rule.
+
 ### Baseline dimensions
 
 | Element | Value | Source |
 | --- | --- | --- |
-| Window (initial) | 1600 × 1000 | `src-tauri/tauri.conf.json` |
-| Main navigation rail | 56px wide, 36px entries (8px vertical rhythm), 20px icons, 3px active bar | `the-aside.vue` |
-| Right utility rail | 40px wide, 40px entries, 20px icons | `tool-bar-right.vue` |
+| Window (initial / min) | 1600 × 1000 (min 900 × 600) | `src-tauri/tauri.conf.json` |
+| Main navigation rail | 52px wide, full-height on `--chrome`, 36px entries (8px vertical rhythm), 20px icons, 3px active bar | `the-aside.vue` |
+| Workspace title bar | 40px height, 1px bottom `--workspace-divider`, hosts utility toggles (`32 × 32px`) | `app-main-bar.vue`, `app-utility-buttons.vue` |
+| Workspace leading corners | 8px | `layout/index.vue`, `app-main-bar.vue`, `views/data-studio/index.vue` |
+| Data Studio conversation sidebar | 232px wide on `--chrome` | `layout/index.vue`, `views/data-studio/index.vue` |
+| Utility pane | 420px default (shared 320–600px resize range for AI Assistant & Task Manager), 4px gap, 8px radius, 40px header | `layout/index.vue`, `app-utility-pane.vue` |
 | Editor toolbar | 36px (`--tool-bar-height`), controls 28px | `tool-bar.vue` |
 | Connect page tabs | ~32px triggers: `6px 16px 6px 10px` padding, 13px labels | `connect/index.vue` |
 | Connection cards | 240px columns, min-height 140px, 12px padding, 8px radius, 28px icon wrapper, 16px vendor logo | `connect-list.vue` |

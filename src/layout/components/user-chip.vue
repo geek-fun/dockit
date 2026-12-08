@@ -1,11 +1,11 @@
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
-      <div
+      <button
+        type="button"
         class="user-nav-item"
         :class="{ 'user-avatar-item': userStore.isLoggedIn }"
-        role="button"
-        tabindex="0"
+        :aria-label="userStore.isLoggedIn ? userStore.displayName : $t('aside.user')"
         :title="userStore.isLoggedIn ? userStore.displayName : $t('aside.user')"
       >
         <template v-if="userStore.isLoggedIn">
@@ -19,11 +19,16 @@
           <DefaultAvatar v-else class="user-avatar shrink-0" :seed="userStore.displayName" />
           <span class="plan-dot" :class="planDotClass" />
         </template>
-        <span v-else class="i-carbon-user-avatar nav-icon h-6 w-6" />
-      </div>
+        <span v-else class="i-carbon-user-avatar nav-icon h-6 w-6" aria-hidden="true" />
+      </button>
     </PopoverTrigger>
-    <PopoverContent side="right" align="end" class="w-72 p-0">
-      <div class="user-panel">
+    <PopoverContent
+      side="right"
+      align="end"
+      class="w-72 p-0"
+      @open-auto-focus.prevent="panelRef?.focus()"
+    >
+      <div ref="panelRef" tabindex="-1" class="user-panel">
         <div class="user-panel-header">
           <img
             v-if="userStore.isLoggedIn && avatarRenderable"
@@ -45,6 +50,30 @@
               {{ userStore.email }}
             </p>
           </div>
+          <TooltipProvider v-if="showRefreshAction" :delay-duration="300" disable-hoverable-content>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  class="user-refresh-btn text-muted-foreground shrink-0 hover:text-foreground"
+                  :class="isBusy && 'opacity-60 hover:bg-transparent hover:text-muted-foreground'"
+                  :aria-label="refreshLabel"
+                  :aria-disabled="isBusy || undefined"
+                  :aria-busy="isBusy || undefined"
+                  @click="handleRefresh"
+                >
+                  <RefreshCw
+                    aria-hidden="true"
+                    class="h-3.5 w-3.5"
+                    :class="{ 'motion-safe:animate-spin': isBusy }"
+                  />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">{{ refreshLabel }}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
 
         <template v-if="userStore.isLoggedIn">
@@ -52,8 +81,9 @@
             <div class="flex items-center justify-between gap-2">
               <Badge :variant="badgeVariant">
                 <Loader2
-                  v-if="recovering || entitlementStore.planState === 'checking'"
-                  class="mr-1 h-3 w-3 animate-spin"
+                  v-if="showBadgeSpinner"
+                  aria-hidden="true"
+                  class="mr-1 h-3 w-3 motion-safe:animate-spin"
                 />
                 {{ $t(`plan.state.${entitlementStore.planState}`) }}
               </Badge>
@@ -61,7 +91,15 @@
                 {{ $t('plan.section.cancelScheduled') }}
               </span>
             </div>
-            <p v-if="planLine" class="user-panel-note">{{ planLine }}</p>
+            <p
+              v-if="planLine"
+              ref="planNoteRef"
+              aria-live="polite"
+              class="user-panel-note"
+              :style="planNoteStyle"
+            >
+              {{ planLine }}
+            </p>
           </div>
 
           <div class="user-panel-actions">
@@ -69,37 +107,26 @@
               v-if="entitlementStore.sessionExpired"
               size="sm"
               class="w-full"
-              :disabled="recovering"
+              :disabled="isBusy"
               @click="handleLogin"
             >
               {{ $t('plan.section.loginLink') }}
             </Button>
             <Button
-              v-if="
-                !recovering &&
-                !entitlementStore.sessionExpired &&
-                entitlementStore.hasEntitlementError
-              "
-              size="sm"
-              class="w-full"
-              @click="retryRecovery"
-            >
-              {{ $t('plan.section.refresh') }}
-            </Button>
-            <Button
               variant="outline"
               size="sm"
               class="w-full"
-              :disabled="recovering"
+              :disabled="isBusy"
               @click="handleManage"
             >
               <span class="i-carbon-launch mr-2 h-3.5 w-3.5" />
               {{ $t('plan.nav.manage') }}
             </Button>
             <Button
-              v-if="!entitlementStore.isLocalUltimate && !recovering"
+              v-if="!entitlementStore.isLocalUltimate"
               size="sm"
               class="w-full user-upgrade-cta"
+              :disabled="isBusy"
               @click="handleUpgrade"
             >
               <Sparkles class="mr-1.5 h-3.5 w-3.5" />
@@ -109,7 +136,7 @@
               variant="ghost"
               size="sm"
               class="w-full"
-              :disabled="recovering"
+              :disabled="isBusy"
               @click="handleLogout"
             >
               <span class="i-carbon-logout mr-2 h-3.5 w-3.5" />
@@ -135,14 +162,15 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
-import { Loader2, Sparkles } from '@lucide/vue';
+import { Loader2, RefreshCw, Sparkles } from '@lucide/vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import DefaultAvatar from '@/components/DefaultAvatar.vue';
 import { openUpgradeDialog } from '@/components/upgrade';
 import { authService, isSafeAvatarUrl } from '../../datasources/authService';
-import { createAvatarFailureGuard, refreshAvatar } from '../../common';
+import { createAvatarFailureGuard, refreshAvatar, withLoadingDelay } from '../../common';
 import { useEntitlementStore, useUserStore } from '../../store';
 
 const { t } = useI18n();
@@ -152,6 +180,22 @@ const { view } = storeToRefs(entitlementStore);
 
 const open = ref(false);
 const recovering = ref(false);
+const refreshing = ref(false);
+const panelRef = ref<HTMLElement | null>(null);
+const planNoteRef = ref<HTMLElement | null>(null);
+const lockedNoteMinHeight = ref<number | null>(null);
+
+const isBusy = computed(() => recovering.value || refreshing.value);
+const showRefreshAction = computed(() => userStore.isLoggedIn && !entitlementStore.sessionExpired);
+const showBadgeSpinner = computed(
+  () => entitlementStore.planState === 'checking' || (recovering.value && !showRefreshAction.value),
+);
+const refreshLabel = computed(() =>
+  isBusy.value ? t('plan.state.checking') : t('plan.section.refresh'),
+);
+const planNoteStyle = computed(() =>
+  lockedNoteMinHeight.value ? { minHeight: `${lockedNoteMinHeight.value}px` } : undefined,
+);
 
 const isSafeAvatar = computed(() => isSafeAvatarUrl(userStore.avatar, import.meta.env.DEV));
 
@@ -232,12 +276,22 @@ const handleUpgrade = () => {
 // One silent recovery attempt per panel open while the session is degraded:
 // rotate the lease / re-verify entitlements, and if the session is
 // definitively unrenewable the store resolves it to the logged-out look.
-const runRecovery = async () => {
-  recovering.value = true;
+const runSync = async (mode: 'recover' | 'refresh') => {
+  if (isBusy.value) return;
+  const activeFlag = mode === 'recover' ? recovering : refreshing;
+  if (mode === 'recover' && planNoteRef.value) {
+    lockedNoteMinHeight.value = planNoteRef.value.offsetHeight;
+  }
+  activeFlag.value = true;
   try {
-    await entitlementStore.attemptSessionRecovery();
+    const task =
+      mode === 'recover'
+        ? entitlementStore.attemptSessionRecovery()
+        : entitlementStore.refreshEntitlement(true);
+    await withLoadingDelay(task.catch(() => undefined));
   } finally {
-    recovering.value = false;
+    activeFlag.value = false;
+    lockedNoteMinHeight.value = null;
   }
 };
 
@@ -248,12 +302,12 @@ const recoveryNeeded = () => {
 
 watch(open, isOpen => {
   if (isOpen && recoveryNeeded()) {
-    void runRecovery();
+    void runSync('recover');
   }
 });
 
-const retryRecovery = () => {
-  void runRecovery();
+const handleRefresh = () => {
+  void runSync(entitlementStore.hasEntitlementError ? 'recover' : 'refresh');
 };
 
 // account-scoped — revoke the lease server-side (best-effort) before clearing
@@ -275,14 +329,23 @@ const handleStartFree = async () => {
 
 <style scoped>
 .user-nav-item {
+  width: 100%;
   height: 40px;
   margin: 10px 0;
+  padding: 0;
+  border: none;
+  background: transparent;
   display: flex;
   box-sizing: border-box;
   justify-content: center;
   align-items: center;
   color: hsl(var(--foreground));
   cursor: pointer;
+}
+
+.user-nav-item:focus-visible {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -2px;
 }
 
 .user-nav-item .nav-icon {
@@ -323,7 +386,7 @@ const handleStartFree = async () => {
   height: 9px;
   width: 9px;
   border-radius: 50%;
-  border: 2px solid hsl(var(--background));
+  border: 2px solid hsl(var(--chrome));
   box-sizing: content-box;
 }
 
@@ -344,11 +407,15 @@ const handleStartFree = async () => {
   flex-direction: column;
 }
 
+.user-panel:focus {
+  outline: none;
+}
+
 .user-panel-header {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
+  padding: 12px 10px 12px 14px;
   border-bottom: 1px solid hsl(var(--border));
 }
 
@@ -362,7 +429,12 @@ const handleStartFree = async () => {
 }
 
 .user-panel-identity {
+  flex: 1;
   min-width: 0;
+}
+
+.user-refresh-btn {
+  margin-left: auto;
 }
 
 .user-panel-name {

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { enUS } from '@/lang/enUS';
 import { zhCN } from '@/lang/zhCN';
 import { zhTW } from '@/lang/zhTW';

@@ -46,7 +46,8 @@ hmac = "0.13"
 sha2 = "0.11"
 async-trait = "0.1"
 sqlparser = "0.64"
-data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", tag = "v0.3.0", features = ["net"] }
+# Use a release tag; Cargo.lock pins the resolved Git revision.
+data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", tag = "v0.3.2", features = ["net"] }
 axum = "0.8"
 portpicker = "0.1.1"
 

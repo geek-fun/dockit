@@ -1,19 +1,22 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 
-let mockInvoke = jest.fn();
-jest.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => mockInvoke(...args) }));
+let __pb_actual____src_store_userStore: typeof import('../src/store/userStore');
+let __pb_actual____src_store_deviceStore: typeof import('../src/store/deviceStore');
+let __pb_actual____src_store_entitlementStore: typeof import('../src/store/entitlementStore');
+
+let mockInvoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => mockInvoke(...args) }));
 
 const fixture = () => {
   const account = (
-    jest.requireActual('../src/store/userStore') as typeof import('../src/store/userStore')
+    __pb_actual____src_store_userStore as typeof import('../src/store/userStore')
   ).useUserStore();
   const device = (
-    jest.requireActual('../src/store/deviceStore') as typeof import('../src/store/deviceStore')
+    __pb_actual____src_store_deviceStore as typeof import('../src/store/deviceStore')
   ).useDeviceStore();
   const entitlement = (
-    jest.requireActual(
-      '../src/store/entitlementStore',
-    ) as typeof import('../src/store/entitlementStore')
+    __pb_actual____src_store_entitlementStore as typeof import('../src/store/entitlementStore')
   ).useEntitlementStore();
   account.setAuth('first-access', 'First', 'first@example.test');
   account.setRefreshToken('first-lease');
@@ -44,10 +47,60 @@ beforeEach(() => {
     value: storage,
   });
   setActivePinia(createPinia());
-  mockInvoke = jest.fn().mockResolvedValue(undefined);
+  mockInvoke = vi.fn().mockResolvedValue(undefined);
+});
+
+beforeEach(async () => {
+  if (__pb_actual____src_store_userStore === undefined) {
+    __pb_actual____src_store_userStore =
+      await vi.importActual<typeof import('../src/store/userStore')>('../src/store/userStore');
+  }
+});
+
+beforeEach(async () => {
+  if (__pb_actual____src_store_deviceStore === undefined) {
+    __pb_actual____src_store_deviceStore = await vi.importActual<
+      typeof import('../src/store/deviceStore')
+    >('../src/store/deviceStore');
+  }
+});
+
+beforeEach(async () => {
+  if (__pb_actual____src_store_entitlementStore === undefined) {
+    __pb_actual____src_store_entitlementStore = await vi.importActual<
+      typeof import('../src/store/entitlementStore')
+    >('../src/store/entitlementStore');
+  }
 });
 
 describe('session ownership across asynchronous operations', () => {
+  let __actual_vue: typeof import('vue');
+
+  beforeEach(async () => {
+    if (__actual_vue === undefined) {
+      __actual_vue = await vi.importActual<typeof import('vue')>('vue');
+    }
+  });
+
+  let __actual_pinia_plugin_persistedstate: typeof import('pinia-plugin-persistedstate');
+
+  beforeEach(async () => {
+    if (__actual_pinia_plugin_persistedstate === undefined) {
+      __actual_pinia_plugin_persistedstate = await vi.importActual<
+        typeof import('pinia-plugin-persistedstate')
+      >('pinia-plugin-persistedstate');
+    }
+  });
+
+  let __actual____src_store_userStore: typeof import('../src/store/userStore');
+
+  beforeEach(async () => {
+    if (__actual____src_store_userStore === undefined) {
+      __actual____src_store_userStore =
+        await vi.importActual<typeof import('../src/store/userStore')>('../src/store/userStore');
+    }
+  });
+
   it('persists credentials returned by entitlement renewal even if its event was missed', async () => {
     const { account, entitlement } = fixture();
     mockInvoke.mockResolvedValue({
@@ -145,8 +198,8 @@ describe('session ownership across asynchronous operations', () => {
   });
 
   it('persists an activated lease and restores it into a fresh app session', async () => {
-    const { createApp } = jest.requireActual('vue') as typeof import('vue');
-    const persisted = jest.requireActual('pinia-plugin-persistedstate');
+    const { createApp } = __actual_vue as typeof import('vue');
+    const persisted = __actual_pinia_plugin_persistedstate;
     const install = () => {
       const pinia = createPinia();
       pinia.use(persisted.createPersistedState({ storage }));
@@ -165,7 +218,7 @@ describe('session ownership across asynchronous operations', () => {
     expect(JSON.parse(localStorage.getItem('user')!).refreshToken).toBe('persisted-lease');
     install();
     const restored = (
-      jest.requireActual('../src/store/userStore') as typeof import('../src/store/userStore')
+      __actual____src_store_userStore as typeof import('../src/store/userStore')
     ).useUserStore();
     expect(restored.refreshToken).toBe('persisted-lease');
     expect(restored.accessToken).toBe(account.accessToken);
@@ -216,9 +269,9 @@ describe('session ownership across asynchronous operations', () => {
   it('does not let a delayed cache clear wipe a new login or plan', async () => {
     const { account, entitlement } = fixture();
     const clearing = deferred<unknown>();
-    mockInvoke.mockImplementation(name =>
-      name === 'clear_entitlement' ? clearing.promise : Promise.resolve(),
-    );
+    mockInvoke.mockImplementation(function (name) {
+      return name === 'clear_entitlement' ? clearing.promise : Promise.resolve();
+    });
     const pending = entitlement.clearSessionState();
     expect(account.isLoggedIn).toBe(false);
     account.setAuth('new-access', 'New', 'new@example.test');

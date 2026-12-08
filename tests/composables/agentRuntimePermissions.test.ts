@@ -1,8 +1,9 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentToolCall } from '@/store/dataStudioStore';
 import { disposeAgentRuntime, initAgentRuntime } from '@/composables/agentRuntime';
 
-const mockHandlers: Record<string, (_payload: any) => void> = {};
-const mockConfirm = jest.fn().mockResolvedValue(undefined);
+const mockHandlers: Record<string, (_payload: any) => void> = vi.hoisted(() => ({}));
+const mockConfirm = vi.fn().mockResolvedValue(undefined);
 const mockSession = {
   id: 'chat',
   permissionsMode: 'Auto',
@@ -12,24 +13,24 @@ const mockSession = {
 };
 const mockStore = {
   sessions: [mockSession],
-  removePreparingPlaceholder: jest.fn(),
-  setSessionActiveTool: jest.fn(),
-  setSessionStatus: jest.fn(),
-  setSessionError: jest.fn(),
-  setMessageStatus: jest.fn(),
-  clearSessionProgress: jest.fn(),
-  removeOrphanedStreamingMessages: jest.fn(),
-  updateToolCallStatus: jest.fn(),
-  findConfirmationRule: jest.fn(),
-  setMessageToolCalls: jest.fn((_sessionId: string, messageId: string, calls: AgentToolCall[]) => {
+  removePreparingPlaceholder: vi.fn(),
+  setSessionActiveTool: vi.fn(),
+  setSessionStatus: vi.fn(),
+  setSessionError: vi.fn(),
+  setMessageStatus: vi.fn(),
+  clearSessionProgress: vi.fn(),
+  removeOrphanedStreamingMessages: vi.fn(),
+  updateToolCallStatus: vi.fn(),
+  findConfirmationRule: vi.fn(),
+  setMessageToolCalls: vi.fn((_sessionId: string, messageId: string, calls: AgentToolCall[]) => {
     mockSession.messages = mockSession.messages.map(message =>
       message.id === messageId ? { ...message, toolCalls: calls } : message,
     );
   }),
 };
 
-jest.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => mockStore }));
-jest.mock('@/datasources/agentApi', () => {
+vi.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => mockStore }));
+vi.mock('@/datasources/agentApi', () => {
   const register = (name: string) => async (handler: (_payload: any) => void) => {
     mockHandlers[name] = handler;
     return () => undefined;
@@ -65,17 +66,17 @@ const call = (confirmation_required?: boolean) => ({
 
 describe('agent permission events', () => {
   beforeEach(async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     mockSession.messages = [
       { id: 'assistant', role: 'assistant', status: 'streaming', toolCalls: [] },
     ];
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockStore.findConfirmationRule.mockReturnValue(undefined);
     await initAgentRuntime();
   });
   afterEach(() => {
     disposeAgentRuntime();
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('honors current host confirmation requirements over stale frontend Auto and allow rules', () => {
@@ -93,7 +94,7 @@ describe('agent permission events', () => {
     mockHandlers.onAgentLoopToolCall(call(true));
     expect(mockSession.messages[0].toolCalls).toHaveLength(1);
     expect(mockSession.messages[0].toolCalls[0].requiresConfirmation).toBe(true);
-    jest.advanceTimersByTime(61_000);
+    vi.advanceTimersByTime(61_000);
     expect(mockConfirm).not.toHaveBeenCalled();
     expect(mockStore.updateToolCallStatus).not.toHaveBeenCalled();
   });

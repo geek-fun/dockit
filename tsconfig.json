@@ -19,7 +19,7 @@
     "noFallthroughCasesInSwitch": true,
     "esModuleInterop": true,
     /* TS 6 no longer auto-includes all @types packages */
-    "types": ["jest"],
+    "types": [],
     /* Path aliases */
     "paths": {
       "@/*": ["./src/*"]

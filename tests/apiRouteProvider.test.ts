@@ -1,18 +1,32 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 
-const mockGetSecret = jest.fn();
-const mockSetSecret = jest.fn();
-const mockListModels = jest.fn();
-const mockValidateConfig = jest.fn();
-
-jest.mock('../src/common', () => ({
-  ...jest.requireActual('../src/common/constants'),
-  pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
-  CustomError: Error,
-  ErrorCodes: {},
+const { mockGetSecret } = vi.hoisted(() => ({
+  mockGetSecret: vi.fn(),
 }));
-jest.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
-jest.mock('../src/datasources', () => ({
+const { mockSetSecret } = vi.hoisted(() => ({
+  mockSetSecret: vi.fn(),
+}));
+const { mockListModels } = vi.hoisted(() => ({
+  mockListModels: vi.fn(),
+}));
+const { mockValidateConfig } = vi.hoisted(() => ({
+  mockValidateConfig: vi.fn(),
+}));
+
+vi.mock('../src/common', async () => {
+  const actual =
+    await vi.importActual<typeof import('../src/common/constants')>('../src/common/constants');
+
+  return {
+    ...actual,
+    pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
+    CustomError: Error,
+    ErrorCodes: {},
+  };
+});
+vi.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
+vi.mock('../src/datasources', () => ({
   ProviderEnum: {
     DEEP_SEEK: 'DEEP_SEEK',
     OPENROUTER: 'OPENROUTER',
@@ -23,15 +37,15 @@ jest.mock('../src/datasources', () => ({
   storeApi: {
     getSecret: (...args: unknown[]) => mockGetSecret(...args),
     setSecret: (...args: unknown[]) => mockSetSecret(...args),
-    get: jest.fn().mockResolvedValue(1),
-    set: jest.fn().mockResolvedValue(undefined),
-    delete: jest.fn().mockResolvedValue(undefined),
+    get: vi.fn().mockResolvedValue(1),
+    set: vi.fn().mockResolvedValue(undefined),
+    delete: vi.fn().mockResolvedValue(undefined),
   },
   chatBotApi: {
     listModels: (...args: unknown[]) => mockListModels(...args),
     validateConfig: (...args: unknown[]) => mockValidateConfig(...args),
   },
-  validateLlmConfig: jest.fn(),
+  validateLlmConfig: vi.fn(),
 }));
 
 import { useAppStore } from '../src/store/appStore';
@@ -39,7 +53,7 @@ import { ProviderEnum } from '../src/datasources';
 
 describe('API Route provider', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     setActivePinia(createPinia());
     mockSetSecret.mockResolvedValue(undefined);
     mockGetSecret.mockResolvedValue(undefined);

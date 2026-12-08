@@ -1,27 +1,33 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Button } from '@/components/ui/button';
 
-defineProps<{ code: string; label: string }>();
+const props = defineProps<{ code: string; label: string }>();
 
 const { t } = useI18n();
 const copied = ref(false);
+let resetTimer: ReturnType<typeof setTimeout> | undefined;
 
-const copy = async (code: string) => {
+const copy = async () => {
   try {
-    await navigator.clipboard.writeText(code);
+    await navigator.clipboard.writeText(props.code);
   } catch {
     const ta = document.createElement('textarea');
-    ta.value = code;
+    ta.value = props.code;
     document.body.appendChild(ta);
     ta.select();
     document.execCommand('copy');
     document.body.removeChild(ta);
   }
   copied.value = true;
-  setTimeout(() => (copied.value = false), 2000);
+  clearTimeout(resetTimer);
+  resetTimer = setTimeout(() => {
+    copied.value = false;
+  }, 2000);
 };
+
+onBeforeUnmount(() => clearTimeout(resetTimer));
 </script>
 
 <template>

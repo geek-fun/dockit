@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { isSupportedQueryFile, resolveFileIconKind } from '../../src/common/fileIcon';
 
 describe('resolveFileIconKind', () => {

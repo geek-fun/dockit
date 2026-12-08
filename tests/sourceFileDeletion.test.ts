@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 
 import { remove } from '@tauri-apps/plugin-fs';
@@ -6,19 +7,25 @@ import * as datasources from '../src/datasources';
 import { CustomError } from '../src/common/customError';
 import { useFileStore } from '../src/store/fileStore';
 
-jest.mock('@tauri-apps/plugin-fs', () => ({ remove: jest.fn() }));
-jest.mock('@tauri-apps/api/path', () => ({ sep: () => '/' }));
-jest.mock('../src/common', () => ({
-  ...jest.requireActual('../src/common/customError'),
-  debug: jest.fn(),
-}));
-jest.mock('../src/datasources', () => ({
+vi.mock('@tauri-apps/plugin-fs', () => ({ remove: vi.fn() }));
+vi.mock('@tauri-apps/api/path', () => ({ sep: () => '/' }));
+vi.mock('../src/common', async () => {
+  const actual = await vi.importActual<typeof import('../src/common/customError')>(
+    '../src/common/customError',
+  );
+
+  return {
+    ...actual,
+    debug: vi.fn(),
+  };
+});
+vi.mock('../src/datasources', () => ({
   PathTypeEnum: { FILE: 'FILE', FOLDER: 'FOLDER' },
-  sourceFileApi: { deleteFileOrFolder: jest.fn() },
+  sourceFileApi: { deleteFileOrFolder: vi.fn() },
 }));
 
-const removePath = jest.mocked(remove);
-const deleteViaStore = jest.mocked(datasources.sourceFileApi.deleteFileOrFolder);
+const removePath = vi.mocked(remove);
+const deleteViaStore = vi.mocked(datasources.sourceFileApi.deleteFileOrFolder);
 
 beforeEach(() => {
   removePath.mockReset();
@@ -70,7 +77,7 @@ describe('fileStore.deleteFileOrFolder', () => {
     const fileA = entry('/synthetic/a.txt', PathTypeEnum.FILE);
     const folderB = entry('/synthetic/b', PathTypeEnum.FOLDER);
     store.fileList = [fileA, folderB];
-    const refetch = jest.spyOn(store, 'fetchFileList').mockResolvedValue();
+    const refetch = vi.spyOn(store, 'fetchFileList').mockResolvedValue();
 
     await store.deleteFileOrFolder(folderB);
 

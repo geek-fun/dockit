@@ -1,7 +1,8 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getActionApiDoc } from '../../../src/common/monaco/referDoc';
 import { EngineType } from '../../../src/common/monaco/type';
 
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {},
   languages: {},
@@ -573,8 +574,8 @@ describe('referDoc', () => {
   });
 
   describe('esSampleQueries', () => {
-    it('should contain expected sample queries', () => {
-      const { esSampleQueries } = require('../../../src/common/monaco/referDoc');
+    it('should contain expected sample queries', async () => {
+      const { esSampleQueries } = await import('../../../src/common/monaco/referDoc');
       expect(esSampleQueries.clusterHealth).toBeDefined();
       expect(esSampleQueries.catIndices).toBeDefined();
       expect(esSampleQueries.search).toBeDefined();

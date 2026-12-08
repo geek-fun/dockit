@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest';
 import { effectScope, ref } from 'vue';
 import { useDynamoItemForm } from '../../../../src/views/editor/dynamo-editor/composables';
 import {
@@ -9,8 +10,8 @@ import {
 } from '../../../../src/views/editor/dynamo-editor/utils';
 import type { DynamoDBConnection, DynamoTableSummary } from '../../../../src/store';
 
-jest.mock('@tauri-apps/plugin-dialog', () => ({ open: jest.fn() }));
-jest.mock('@tauri-apps/plugin-fs', () => ({ readFile: jest.fn() }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
+vi.mock('@tauri-apps/plugin-fs', () => ({ readFile: vi.fn() }));
 
 const table = (name: string, composite = false): DynamoTableSummary => ({
   name,
@@ -39,7 +40,7 @@ describe('Create Item table selection', () => {
   it('loads a newly selected empty table after mounting without a table', async () => {
     const connection = ref({ id: 1 } as DynamoDBConnection);
     const name = ref<string>();
-    const load = jest.fn().mockResolvedValue(table('new-empty'));
+    const load = vi.fn().mockResolvedValue(table('new-empty'));
     const scope = effectScope();
     const state = scope.run(() =>
       useDynamoItemForm(
@@ -68,10 +69,13 @@ describe('Create Item table selection', () => {
     const second = deferred<DynamoTableSummary>();
     const name = ref('a');
     const scope = effectScope();
-    const load = jest.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const load = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const state = scope.run(() =>
       useDynamoItemForm(
-        () => ({ id: 1 }) as DynamoDBConnection,
+        () =>
+          ({
+            id: 1,
+          }) as DynamoDBConnection,
         () => name.value,
         load,
       ),
@@ -140,14 +144,17 @@ describe('Create Item table selection', () => {
       partitionKey: { name: 'replacement', type: 'HASH', valueType: 'S' } as const,
       attributeDefinitions: [{ attributeName: 'new_index', attributeType: 'N' }],
     };
-    const load = jest
+    const load = vi
       .fn()
       .mockResolvedValueOnce(table('a'))
       .mockResolvedValueOnce(table('b'))
       .mockResolvedValueOnce(changed);
     const state = scope.run(() =>
       useDynamoItemForm(
-        () => ({ id: 1 }) as DynamoDBConnection,
+        () =>
+          ({
+            id: 1,
+          }) as DynamoDBConnection,
         () => name.value,
         load,
       ),
@@ -168,7 +175,7 @@ describe('Create Item table selection', () => {
 
   it('reloads the same table name on a connection switch and resets index fields', async () => {
     const connection = ref({ id: 1 } as DynamoDBConnection);
-    const load = jest.fn().mockResolvedValue(table('same'));
+    const load = vi.fn().mockResolvedValue(table('same'));
     const scope = effectScope();
     const state = scope.run(() =>
       useDynamoItemForm(
@@ -188,7 +195,7 @@ describe('Create Item table selection', () => {
   });
 
   it('handles schema failures, retries, and rejects incomplete metadata', async () => {
-    const load = jest
+    const load = vi
       .fn()
       .mockRejectedValueOnce(new Error('denied'))
       .mockResolvedValueOnce({ name: 'a' })
@@ -196,7 +203,10 @@ describe('Create Item table selection', () => {
     const scope = effectScope();
     const state = scope.run(() =>
       useDynamoItemForm(
-        () => ({ id: 1 }) as DynamoDBConnection,
+        () =>
+          ({
+            id: 1,
+          }) as DynamoDBConnection,
         () => 'a',
         load,
       ),
@@ -219,7 +229,10 @@ describe('Create Item table selection', () => {
     const scope = effectScope();
     const state = scope.run(() =>
       useDynamoItemForm(
-        () => ({ id: 1 }) as DynamoDBConnection,
+        () =>
+          ({
+            id: 1,
+          }) as DynamoDBConnection,
         () => 'a',
         () => request.promise,
       ),
@@ -233,11 +246,14 @@ describe('Create Item table selection', () => {
   it('ignores a rejected schema request after the selected table changes', async () => {
     const request = deferred<DynamoTableSummary>();
     const selected = ref('old');
-    const load = jest.fn().mockReturnValueOnce(request.promise).mockResolvedValueOnce(table('new'));
+    const load = vi.fn().mockReturnValueOnce(request.promise).mockResolvedValueOnce(table('new'));
     const scope = effectScope();
     const state = scope.run(() =>
       useDynamoItemForm(
-        () => ({ id: 1 }) as DynamoDBConnection,
+        () =>
+          ({
+            id: 1,
+          }) as DynamoDBConnection,
         () => selected.value,
         load,
       ),
@@ -282,7 +298,7 @@ describe('Create Item validation and payload', () => {
     ['BS', '[""]'],
     ['L', '[]'],
     ['M', '{}'],
-  ])('accepts and preserves %s value %p', (type, value) => {
+  ])('accepts and preserves %s value %j', (type, value) => {
     const form = {
       ...validForm(),
       attributes: [{ key: 'value', type: type as string, value: value as string | boolean | null }],

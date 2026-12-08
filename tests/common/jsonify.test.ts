@@ -1,4 +1,6 @@
 /* eslint-disable no-useless-escape */
+import { describe, expect, it } from 'vitest';
+
 import { jsonify } from '../../src/common';
 
 describe('Unit test for jsonify', () => {

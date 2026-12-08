@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { open } from '@tauri-apps/plugin-dialog';
 import { readFile } from '@tauri-apps/plugin-fs';
 import {
@@ -10,16 +12,16 @@ import {
   defaultAttributeValue,
 } from '../../../../src/views/editor/dynamo-editor/utils';
 
-jest.mock('@tauri-apps/plugin-dialog', () => ({
-  open: jest.fn(),
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: vi.fn(),
 }));
 
-jest.mock('@tauri-apps/plugin-fs', () => ({
-  readFile: jest.fn(),
+vi.mock('@tauri-apps/plugin-fs', () => ({
+  readFile: vi.fn(),
 }));
 
-const openMock = open as jest.Mock;
-const readFileMock = readFile as jest.Mock;
+const openMock = open as Mock;
+const readFileMock = readFile as Mock;
 
 describe('dynamo attribute helpers', () => {
   it.each(['S', 'B'])('initializes %s as an empty value', type => {
@@ -40,7 +42,7 @@ describe('dynamo attribute helpers', () => {
     ['B', ' ', true, { kind: 'shape' }],
     ['NULL', null, true, { kind: 'required' }],
     ['UNKNOWN', 'value', false, { kind: 'shape' }],
-  ] as const)('validates %s value %p with key=%p', (type, value, isKey, expected) => {
+  ] as const)('validates %s value %j with key=%j', (type, value, isKey, expected) => {
     expect(validateAttributeValue(type, value, isKey)).toEqual(expected);
   });
 
@@ -133,7 +135,7 @@ describe('dynamo attribute helpers', () => {
       ['aGVsbG8=extra', false],
       ['!!!', false],
       ['', true],
-    ])('base64 sample %p is accepted: %p', (sample, accepted) => {
+    ])('base64 sample %j is accepted: %j', (sample, accepted) => {
       const text = JSON.stringify([sample]);
       expect(validateStructuredValue('BS', text)).toEqual(accepted ? null : { kind: 'shape' });
     });
@@ -153,7 +155,7 @@ describe('dynamo attribute helpers', () => {
       ['NaN', false],
       ['', false],
       [' ', false],
-    ])('numeric string sample %p is accepted: %p', (sample, accepted) => {
+    ])('numeric string sample %j is accepted: %j', (sample, accepted) => {
       const text = JSON.stringify([sample]);
       expect(validateStructuredValue('NS', text)).toEqual(accepted ? null : { kind: 'shape' });
     });

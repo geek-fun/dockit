@@ -1,11 +1,13 @@
 /**
  * Tests for the Query DSL provider
  */
+import { describe, expect, it, vi } from 'vitest';
+
 import { queryDslProvider, allQueries } from '../../../../src/common/monaco/searchdsl/queryDsl';
 import { BackendType } from '../../../../src/common/monaco/searchdsl/types';
 
 // Mock monaco-editor
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {},
   languages: {},

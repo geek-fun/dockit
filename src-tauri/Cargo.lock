@@ -1835,8 +1835,8 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "data-studio-agent"
-version = "0.3.0"
-source = "git+https://github.com/geek-fun/data-studio-agent.git?tag=v0.3.0#96e03dc70672c59332a3040373deec9bfb29ff7b"
+version = "0.3.2"
+source = "git+https://github.com/geek-fun/data-studio-agent.git?tag=v0.3.2#27ac7fb30ec17ca9cc2b68a7da0cf1ae4b9d592f"
 dependencies = [
  "async-openai",
  "async-trait",

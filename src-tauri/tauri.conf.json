@@ -64,12 +64,18 @@
         "fullscreen": false,
         "resizable": true,
         "title": "DocKit",
-        "width": 1280,
-        "height": 800,
+        "width": 1600,
+        "height": 1000,
         "minWidth": 900,
         "minHeight": 600,
         "center": true,
         "acceptFirstMouse": true,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 18
+        },
+        "hiddenTitle": true,
         "visible": false,
         "useHttpsScheme": true
       }

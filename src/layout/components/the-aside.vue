@@ -1,28 +1,30 @@
 <template>
-  <div class="left-aside">
-    <TooltipProvider>
+  <aside class="left-aside bg-chrome" :class="{ 'left-aside--seamless': props.hideDivider }">
+    <div
+      class="shrink-0 h-[var(--app-rail-top-inset,0px)]"
+      data-tauri-drag-region
+      aria-hidden="true"
+    />
+    <TooltipProvider disable-hoverable-content>
       <div class="main-nav">
         <the-aside-icon
           v-for="item in mainNavList"
           :key="item.path"
           :popover-content="$t(`aside.${item.name}`)"
         >
-          <div
+          <button
+            type="button"
             class="icon-item"
             :class="{
               active: isActive(item),
             }"
-            role="button"
             :aria-label="$t(`aside.${item.name}`)"
             :aria-current="isActive(item) ? 'page' : undefined"
-            tabindex="0"
             @click="navClick(item)"
-            @keydown.enter="navClick(item)"
-            @keydown.space.prevent="navClick(item)"
           >
-            <span :class="[item.iconClass, 'h-5 w-5']" />
+            <span :class="[item.iconClass, 'h-5 w-5']" aria-hidden="true" />
             <ProBadge v-if="showProDot(item)" size="dot" class="icon-pro-dot" />
-          </div>
+          </button>
         </the-aside-icon>
       </div>
       <div class="samll-nav">
@@ -32,25 +34,22 @@
           :key="item.path"
           :popover-content="$t(`aside.${item.name}`)"
         >
-          <div
+          <button
+            type="button"
             class="icon-item"
             :class="{
               active: isActive(item),
             }"
-            role="button"
             :aria-label="$t(`aside.${item.name}`)"
             :aria-current="isActive(item) ? 'page' : undefined"
-            tabindex="0"
             @click="navClick(item)"
-            @keydown.enter="navClick(item)"
-            @keydown.space.prevent="navClick(item)"
           >
-            <span :class="[item.iconClass, 'h-5 w-5']" />
-          </div>
+            <span :class="[item.iconClass, 'h-5 w-5']" aria-hidden="true" />
+          </button>
         </the-aside-icon>
       </div>
     </TooltipProvider>
-  </div>
+  </aside>
 </template>
 
 <script setup lang="ts">
@@ -62,6 +61,10 @@ import TheAsideIcon from './the-aside-icon.vue';
 import UserChip from './user-chip.vue';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ProBadge } from '@/components/upgrade';
+
+const props = defineProps<{
+  hideDivider?: boolean;
+}>();
 
 const router = useRouter();
 const route = useRoute();
@@ -166,12 +169,18 @@ const navClick = (item: RouteItem) => {
 
 <style scoped>
 .left-aside {
-  --aside-width: 56px;
-  width: var(--aside-width);
+  width: var(--app-nav-rail-width);
+  height: 100%;
+  flex-shrink: 0;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid hsl(var(--border));
+  border-right: 1px solid var(--workspace-divider);
+  transition: border-right-color var(--app-leading-motion, 0ms);
+}
+
+.left-aside--seamless {
+  border-right-color: transparent;
 }
 
 .main-nav {
@@ -181,8 +190,12 @@ const navClick = (item: RouteItem) => {
 
 .icon-item {
   position: relative;
+  width: 100%;
   height: 36px;
   margin: 8px 0;
+  padding: 0;
+  border: none;
+  background: transparent;
   display: flex;
   box-sizing: border-box;
   justify-content: center;

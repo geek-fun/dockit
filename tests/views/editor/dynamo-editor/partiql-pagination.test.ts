@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { effectScope, ref, type EffectScope } from 'vue';
 import { usePartiqlPagination } from '../../../../src/views/editor/dynamo-editor/composables';
 
@@ -15,7 +16,7 @@ afterEach(() => {
 
 it('paginates all 28 returned rows at 25 per page without a server cursor', async () => {
   const result = ref({ data: makeRows(28), nextToken: null });
-  const fetchBatch = jest.fn();
+  const fetchBatch = vi.fn();
   const pager = scope.run(() => usePartiqlPagination(result, ref(false), fetchBatch))!;
 
   expect(pager.pagination.value).toMatchObject({
@@ -42,7 +43,7 @@ it('requests a server cursor after the local pages and returns to the last page 
     data: makeRows(28),
     nextToken: 'second-batch',
   });
-  const fetchBatch = jest.fn(async (token: string | null) => {
+  const fetchBatch = vi.fn(async (token: string | null) => {
     result.value.data = token ? makeRows(4) : makeRows(28);
     result.value.nextToken = token ? null : 'second-batch';
     return true;
@@ -64,7 +65,7 @@ it('requests a server cursor after the local pages and returns to the last page 
 
 it('keeps the current page when a cursor request fails', async () => {
   const result = ref({ data: makeRows(28), nextToken: 'second-batch' });
-  const fetchBatch = jest.fn().mockResolvedValue(false);
+  const fetchBatch = vi.fn().mockResolvedValue(false);
   const pager = scope.run(() => usePartiqlPagination(result, ref(false), fetchBatch))!;
 
   await pager.nextPage();

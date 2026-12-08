@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import {
   AI_ACTIONS,
@@ -6,7 +7,8 @@ import {
   resolveAiPermissions,
   saveAiPermissions,
 } from '@/common/aiPermissions';
-jest.mock('@tauri-apps/api/core', () => ({ invoke: jest.fn() }));
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 describe('AI permission chain', () => {
   it('resolves explicit allow and deny independently while omitted actions inherit', () => {
     expect(resolveAiPermissions(aiPreset('full'), { update: false })).toEqual({

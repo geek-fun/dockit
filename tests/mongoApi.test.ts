@@ -1,31 +1,33 @@
+import type { MockedFunction } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseType } from '../src/store/connectionStore';
 import type { MongoDBConnection } from '../src/store/connectionStore';
 
-jest.mock('@tauri-apps/api/core', () => ({
-  invoke: jest.fn(),
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(),
 }));
 
-jest.mock('../src/lang', () => ({ lang: { t: (k: string) => k } }));
-jest.mock('pinia', () => ({ defineStore: () => () => ({}) }));
-jest.mock('../src/datasources', () => ({}));
-jest.mock('../src/store/tabStore.ts', () => ({}));
-jest.mock('../src/common', () => ({
-  buildAuthHeader: jest.fn(),
-  buildURL: jest.fn(),
+vi.mock('../src/lang', () => ({ lang: { t: (k: string) => k } }));
+vi.mock('pinia', () => ({ defineStore: () => () => ({}) }));
+vi.mock('../src/datasources', () => ({}));
+vi.mock('../src/store/tabStore.ts', () => ({}));
+vi.mock('../src/common', () => ({
+  buildAuthHeader: vi.fn(),
+  buildURL: vi.fn(),
   CustomError: class CustomError extends Error {},
-  pureObject: jest.fn(),
+  pureObject: vi.fn(),
   jsonify: {
     parse: (str: string) => JSON.parse(str),
   },
 }));
-jest.mock('../src/common/monaco', () => ({
+vi.mock('../src/common/monaco', () => ({
   SearchAction: {},
-  transformToCurl: jest.fn(),
-  configureDynamicOptions: jest.fn(),
+  transformToCurl: vi.fn(),
+  configureDynamicOptions: vi.fn(),
 }));
 
-jest.mock('../src/datasources/capabilityInvoker.ts', () => ({
-  invokeCapability: jest.fn(),
+vi.mock('../src/datasources/capabilityInvoker.ts', () => ({
+  invokeCapability: vi.fn(),
   parseCapabilityResponse: <T>(raw: string): T => {
     const parsed = JSON.parse(raw);
     if (typeof parsed === 'object' && parsed !== null && typeof parsed.status === 'number') {
@@ -34,17 +36,17 @@ jest.mock('../src/datasources/capabilityInvoker.ts', () => ({
     }
     return parsed as T;
   },
-  parseDirectResponse: jest.fn(),
+  parseDirectResponse: vi.fn(),
 }));
 
-const { invoke } = require('@tauri-apps/api/core');
-const { mongoApi } = require('../src/datasources/mongoApi');
-const { invokeCapability } = require('../src/datasources/capabilityInvoker.ts');
-const mockedInvokeCapability = invokeCapability as jest.MockedFunction<typeof invokeCapability>;
+const { invoke } = await import('@tauri-apps/api/core');
+const { mongoApi } = await import('../src/datasources/mongoApi');
+const { invokeCapability } = await import('../src/datasources/capabilityInvoker.ts');
+const mockedInvokeCapability = invokeCapability as MockedFunction<typeof invokeCapability>;
 
 describe('mongoApi', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('testConnection', () => {
@@ -734,7 +736,7 @@ describe('MongoDB connection types', () => {
 
 describe('mongoApi cluster monitoring', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   const baseConnection: MongoDBConnection = {
@@ -1375,7 +1377,7 @@ describe('mongoApi cluster monitoring', () => {
 
 describe('mongoApi export/import', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   const baseConfig = {

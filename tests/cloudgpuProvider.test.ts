@@ -1,22 +1,44 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 
-const mockGetSecret = jest.fn();
-const mockSetSecret = jest.fn();
-const mockGet = jest.fn();
-const mockSet = jest.fn();
-const mockDelete = jest.fn();
-const mockListModels = jest.fn();
-const mockValidateConfig = jest.fn();
-const mockValidateLlmConfig = jest.fn();
-
-jest.mock('../src/common', () => ({
-  ...jest.requireActual('../src/common/constants'),
-  pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
-  CustomError: Error,
-  ErrorCodes: {},
+const { mockGetSecret } = vi.hoisted(() => ({
+  mockGetSecret: vi.fn(),
 }));
-jest.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
-jest.mock('../src/datasources', () => ({
+const { mockSetSecret } = vi.hoisted(() => ({
+  mockSetSecret: vi.fn(),
+}));
+const { mockGet } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
+}));
+const { mockSet } = vi.hoisted(() => ({
+  mockSet: vi.fn(),
+}));
+const { mockDelete } = vi.hoisted(() => ({
+  mockDelete: vi.fn(),
+}));
+const { mockListModels } = vi.hoisted(() => ({
+  mockListModels: vi.fn(),
+}));
+const { mockValidateConfig } = vi.hoisted(() => ({
+  mockValidateConfig: vi.fn(),
+}));
+const { mockValidateLlmConfig } = vi.hoisted(() => ({
+  mockValidateLlmConfig: vi.fn(),
+}));
+
+vi.mock('../src/common', async () => {
+  const actual =
+    await vi.importActual<typeof import('../src/common/constants')>('../src/common/constants');
+
+  return {
+    ...actual,
+    pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
+    CustomError: Error,
+    ErrorCodes: {},
+  };
+});
+vi.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
+vi.mock('../src/datasources', () => ({
   ProviderEnum: { CLOUDGPU: 'CLOUDGPU' },
   storeApi: {
     getSecret: (...args: unknown[]) => mockGetSecret(...args),
@@ -37,7 +59,7 @@ import { ProviderEnum } from '../src/datasources';
 
 describe('CloudGPU provider preset', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     setActivePinia(createPinia());
     mockGetSecret.mockResolvedValue(undefined);
     mockSetSecret.mockResolvedValue(undefined);
