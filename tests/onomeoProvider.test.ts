@@ -1,23 +1,29 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 
-jest.mock('../src/common', () => ({
-  ...jest.requireActual('../src/common/constants'),
-  pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
-  CustomError: Error,
-  ErrorCodes: {},
-}));
-jest.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
-jest.mock('../src/datasources', () => ({
+vi.mock('../src/common', async () => {
+  const actual =
+    await vi.importActual<typeof import('../src/common/constants')>('../src/common/constants');
+
+  return {
+    ...actual,
+    pureObject: (value: unknown) => JSON.parse(JSON.stringify(value)),
+    CustomError: Error,
+    ErrorCodes: {},
+  };
+});
+vi.mock('../src/lang', () => ({ lang: { t: (key: string) => key } }));
+vi.mock('../src/datasources', () => ({
   ProviderEnum: { ONOMEO: 'ONOMEO' },
   storeApi: {
-    getSecret: jest.fn(),
-    setSecret: jest.fn(),
-    get: jest.fn(),
-    set: jest.fn(),
-    delete: jest.fn(),
+    getSecret: vi.fn(),
+    setSecret: vi.fn(),
+    get: vi.fn(),
+    set: vi.fn(),
+    delete: vi.fn(),
   },
-  chatBotApi: { listModels: jest.fn(), validateConfig: jest.fn() },
-  validateLlmConfig: jest.fn(),
+  chatBotApi: { listModels: vi.fn(), validateConfig: vi.fn() },
+  validateLlmConfig: vi.fn(),
 }));
 
 import { useAppStore } from '../src/store/appStore';

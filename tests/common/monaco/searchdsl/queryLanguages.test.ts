@@ -1,7 +1,9 @@
 /**
  * Tests for the query language registry
  */
-jest.mock('monaco-editor', () => ({}));
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('monaco-editor', () => ({}));
 
 import {
   detectQueryLanguage,

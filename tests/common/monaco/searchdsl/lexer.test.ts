@@ -1,6 +1,8 @@
 /**
  * Tests for the grammar lexer
  */
+import { describe, expect, it } from 'vitest';
+
 import {
   tokenize,
   getTokensAtLine,

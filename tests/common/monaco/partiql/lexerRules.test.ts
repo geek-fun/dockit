@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { partiql } from '../../../../src/common/monaco/partiql/lexerRules';
 
 describe('PartiQL Lexer Rules', () => {

@@ -1,20 +1,31 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useAppStore } from '@/store/appStore';
 
-const mockGetSecret = jest.fn();
-const mockSetSecret = jest.fn();
-const mockGet = jest.fn();
-const mockSet = jest.fn();
-const mockDelete = jest.fn();
+const { mockGetSecret } = vi.hoisted(() => ({
+  mockGetSecret: vi.fn(),
+}));
+const { mockSetSecret } = vi.hoisted(() => ({
+  mockSetSecret: vi.fn(),
+}));
+const { mockGet } = vi.hoisted(() => ({
+  mockGet: vi.fn(),
+}));
+const { mockSet } = vi.hoisted(() => ({
+  mockSet: vi.fn(),
+}));
+const { mockDelete } = vi.hoisted(() => ({
+  mockDelete: vi.fn(),
+}));
 
-jest.mock('@/datasources', () => ({
+vi.mock('@/datasources', () => ({
   ProviderEnum: {
     OPEN_AI: 'OPENAI',
     DEEP_SEEK: 'DEEPSEEK',
     OLLAMA: 'OLLAMA',
   },
   chatBotApi: {},
-  validateLlmConfig: jest.fn(),
+  validateLlmConfig: vi.fn(),
   storeApi: {
     getSecret: (...args: unknown[]) => mockGetSecret(...args),
     setSecret: (...args: unknown[]) => mockSetSecret(...args),
@@ -24,7 +35,7 @@ jest.mock('@/datasources', () => ({
   },
 }));
 
-jest.mock('@/lang', () => ({
+vi.mock('@/lang', () => ({
   lang: {
     global: {
       t: (key: string) => key,
@@ -34,7 +45,7 @@ jest.mock('@/lang', () => ({
 
 beforeEach(() => {
   setActivePinia(createPinia());
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDelete.mockResolvedValue(undefined);
   mockSetSecret.mockResolvedValue(undefined);
   mockSet.mockResolvedValue(undefined);

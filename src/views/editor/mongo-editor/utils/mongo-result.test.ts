@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { deriveMongoColumns, normalizeMongoResult } from './mongo-result';
 
 describe('normalizeMongoResult', () => {

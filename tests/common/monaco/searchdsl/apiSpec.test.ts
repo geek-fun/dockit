@@ -1,11 +1,13 @@
 /**
  * Tests for the API specification provider
  */
+import { describe, expect, it, vi } from 'vitest';
+
 import { apiSpecProvider } from '../../../../src/common/monaco/searchdsl/apiSpec';
 import { BackendType } from '../../../../src/common/monaco/searchdsl/types';
 
 // Mock monaco-editor
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {},
   languages: {},

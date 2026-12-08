@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from 'vitest';
 import {
   registerMongodbLanguage,
   mongoSampleQueries,
@@ -6,16 +7,16 @@ import {
   mongodb,
 } from '../../../../src/common/monaco/mongodb/index';
 
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {
-    setModelMarkers: jest.fn(),
+    setModelMarkers: vi.fn(),
   },
   languages: {
-    register: jest.fn(),
-    setMonarchTokensProvider: jest.fn(),
-    setLanguageConfiguration: jest.fn(),
-    registerCompletionItemProvider: jest.fn(),
+    register: vi.fn(),
+    setMonarchTokensProvider: vi.fn(),
+    setLanguageConfiguration: vi.fn(),
+    registerCompletionItemProvider: vi.fn(),
     CompletionItemKind: {},
     CompletionItemInsertTextRule: {},
   },
@@ -116,10 +117,10 @@ describe('MongoDB Language Registration', () => {
     it('should register the language', () => {
       const mockMonaco = {
         languages: {
-          register: jest.fn(),
-          setMonarchTokensProvider: jest.fn(),
-          setLanguageConfiguration: jest.fn(),
-          registerCompletionItemProvider: jest.fn(),
+          register: vi.fn(),
+          setMonarchTokensProvider: vi.fn(),
+          setLanguageConfiguration: vi.fn(),
+          registerCompletionItemProvider: vi.fn(),
         },
       };
 
@@ -131,10 +132,10 @@ describe('MongoDB Language Registration', () => {
     it('should set monarch tokens provider', () => {
       const mockMonaco = {
         languages: {
-          register: jest.fn(),
-          setMonarchTokensProvider: jest.fn(),
-          setLanguageConfiguration: jest.fn(),
-          registerCompletionItemProvider: jest.fn(),
+          register: vi.fn(),
+          setMonarchTokensProvider: vi.fn(),
+          setLanguageConfiguration: vi.fn(),
+          registerCompletionItemProvider: vi.fn(),
         },
       };
 
@@ -149,10 +150,10 @@ describe('MongoDB Language Registration', () => {
     it('should set language configuration', () => {
       const mockMonaco = {
         languages: {
-          register: jest.fn(),
-          setMonarchTokensProvider: jest.fn(),
-          setLanguageConfiguration: jest.fn(),
-          registerCompletionItemProvider: jest.fn(),
+          register: vi.fn(),
+          setMonarchTokensProvider: vi.fn(),
+          setLanguageConfiguration: vi.fn(),
+          registerCompletionItemProvider: vi.fn(),
         },
       };
 
@@ -167,10 +168,10 @@ describe('MongoDB Language Registration', () => {
     it('should register completion item provider', () => {
       const mockMonaco = {
         languages: {
-          register: jest.fn(),
-          setMonarchTokensProvider: jest.fn(),
-          setLanguageConfiguration: jest.fn(),
-          registerCompletionItemProvider: jest.fn(),
+          register: vi.fn(),
+          setMonarchTokensProvider: vi.fn(),
+          setLanguageConfiguration: vi.fn(),
+          registerCompletionItemProvider: vi.fn(),
         },
       };
 

@@ -1,17 +1,36 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { useDataStudioStore, type AgentSession } from '@/store/dataStudioStore';
 
-const mockCreate = jest.fn();
-const mockLoadSessions = jest.fn();
-const mockLoadMessages = jest.fn();
-const mockRename = jest.fn();
-const mockSetPinned = jest.fn();
-const mockSetArchived = jest.fn();
-const mockPurge = jest.fn();
-const mockDelete = jest.fn();
-const mockClear = jest.fn();
+const { mockCreate } = vi.hoisted(() => ({
+  mockCreate: vi.fn(),
+}));
+const { mockLoadSessions } = vi.hoisted(() => ({
+  mockLoadSessions: vi.fn(),
+}));
+const { mockLoadMessages } = vi.hoisted(() => ({
+  mockLoadMessages: vi.fn(),
+}));
+const { mockRename } = vi.hoisted(() => ({
+  mockRename: vi.fn(),
+}));
+const { mockSetPinned } = vi.hoisted(() => ({
+  mockSetPinned: vi.fn(),
+}));
+const { mockSetArchived } = vi.hoisted(() => ({
+  mockSetArchived: vi.fn(),
+}));
+const { mockPurge } = vi.hoisted(() => ({
+  mockPurge: vi.fn(),
+}));
+const { mockDelete } = vi.hoisted(() => ({
+  mockDelete: vi.fn(),
+}));
+const { mockClear } = vi.hoisted(() => ({
+  mockClear: vi.fn(),
+}));
 
-jest.mock('@/datasources/agentApi', () => ({
+vi.mock('@/datasources/agentApi', () => ({
   createAgentSession: (...args: unknown[]) => mockCreate(...args),
   loadAgentSessions: (...args: unknown[]) => mockLoadSessions(...args),
   loadSessionMessages: (...args: unknown[]) => mockLoadMessages(...args),
@@ -21,8 +40,8 @@ jest.mock('@/datasources/agentApi', () => ({
   purgeExpiredArchivedSessions: (...args: unknown[]) => mockPurge(...args),
   deleteAgentSession: (...args: unknown[]) => mockDelete(...args),
   clearAgentSessionMessages: (...args: unknown[]) => mockClear(...args),
-  updateSessionStatus: jest.fn().mockResolvedValue(undefined),
-  updateSessionMeta: jest.fn().mockResolvedValue(undefined),
+  updateSessionStatus: vi.fn().mockResolvedValue(undefined),
+  updateSessionMeta: vi.fn().mockResolvedValue(undefined),
 }));
 
 const makeSession = (overrides: Partial<AgentSession> = {}): AgentSession => ({
@@ -43,7 +62,7 @@ const makeSession = (overrides: Partial<AgentSession> = {}): AgentSession => ({
 
 beforeEach(() => {
   setActivePinia(createPinia());
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLoadMessages.mockResolvedValue([]);
   mockRename.mockResolvedValue(undefined);
   mockDelete.mockResolvedValue(undefined);

@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia, storeToRefs } from 'pinia';
 import {
   applyTableFilter,
@@ -21,8 +23,8 @@ import type {
   ElasticsearchConnection,
 } from '../src/store/connectionStore';
 
-jest.mock('../src/lang', () => ({ lang: { t: (k: string) => k } }));
-jest.mock('../src/datasources', () => {
+vi.mock('../src/lang', () => ({ lang: { t: (k: string) => k } }));
+vi.mock('../src/datasources', () => {
   const store = new Map<string, unknown>();
   return {
     storeApi: {
@@ -36,18 +38,20 @@ jest.mock('../src/datasources', () => {
       },
     },
     dynamoApi: {} as Record<string, unknown>,
-    loadHttpClient: jest.fn(() => ({}) as Record<string, unknown>),
-    mongoApi: { testConnection: jest.fn(), listDatabases: jest.fn() },
+    loadHttpClient: vi.fn().mockImplementation(() => ({}) as Record<string, unknown>),
+    mongoApi: { testConnection: vi.fn(), listDatabases: vi.fn() },
   };
 });
-jest.mock('../src/store/tabStore.ts', () => ({
+vi.mock('../src/store/tabStore.ts', () => ({
   useTabStore: () => ({ activePanel: null }),
 }));
-jest.mock('../src/common', () => ({
-  getAiPolicy: jest.fn(async () => ({ permission_defaults: {}, connection_permissions: {} })),
-  saveAiPermissions: jest.fn(async () => ({})),
-  buildAuthHeader: jest.fn(),
-  buildURL: jest.fn(),
+vi.mock('../src/common', () => ({
+  getAiPolicy: vi
+    .fn()
+    .mockImplementation(async () => ({ permission_defaults: {}, connection_permissions: {} })),
+  saveAiPermissions: vi.fn().mockImplementation(async () => ({})),
+  buildAuthHeader: vi.fn(),
+  buildURL: vi.fn(),
   CustomError: class CustomError extends Error {
     constructor(
       public readonly status: number,
@@ -60,14 +64,16 @@ jest.mock('../src/common', () => ({
   pureObject: (obj: unknown) => JSON.parse(JSON.stringify(obj)),
   CONNECTION_SCHEMA_VERSION: 5,
 }));
-jest.mock('../src/common/monaco', () => ({
+vi.mock('../src/common/monaco', () => ({
   SearchAction: {},
-  transformToCurl: jest.fn(),
-  configureDynamicOptions: jest.fn(),
+  transformToCurl: vi.fn(),
+  configureDynamicOptions: vi.fn(),
 }));
 
-const mockEntitlement = { isLocalUltimate: true };
-jest.mock('../src/store/entitlementStore', () => ({ useEntitlementStore: () => mockEntitlement }));
+const mockEntitlement = vi.hoisted(() => ({
+  isLocalUltimate: true,
+}));
+vi.mock('../src/store/entitlementStore', () => ({ useEntitlementStore: () => mockEntitlement }));
 
 const ALL_TABLES = ['alpha', 'beta', 'gamma', 'prod-orders', 'prod-users', 'dev-cache'];
 
@@ -970,23 +976,23 @@ describe('connectionStore actions', () => {
   let store: ReturnType<
     ReturnType<typeof import('../src/store/connectionStore').useConnectionStore>
   >;
-  let storeApi: { set: jest.Mock; get: jest.Mock; delete: jest.Mock };
+  let storeApi: { set: Mock; get: Mock; delete: Mock };
 
   beforeEach(async () => {
     mockEntitlement.isLocalUltimate = true;
     setActivePinia(createPinia());
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     store = useConnectionStore();
-    storeApi = require('../src/datasources').storeApi;
+    storeApi = (await import('../src/datasources')).storeApi;
     await storeApi.delete('nextConnectionId');
-    require('../src/common').getAiPolicy.mockReset().mockResolvedValue({
+    (await import('../src/common')).getAiPolicy.mockReset().mockResolvedValue({
       permission_defaults: {},
       connection_permissions: {},
     });
-    require('../src/common').saveAiPermissions.mockReset().mockResolvedValue({});
+    (await import('../src/common')).saveAiPermissions.mockReset().mockResolvedValue({});
   });
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   describe('saveConnection', () => {
     it('adds a new connection without id', async () => {
@@ -1056,7 +1062,7 @@ describe('connectionStore actions', () => {
     });
 
     it('returns success false when storeApi.set throws', async () => {
-      jest.spyOn(storeApi, 'set').mockRejectedValueOnce(new Error('Storage full'));
+      vi.spyOn(storeApi, 'set').mockRejectedValueOnce(new Error('Storage full'));
       const result = await store.saveConnection(esConnection);
       expect(result.success).toBe(false);
       expect(result.message).toBe('Storage full');
@@ -1065,7 +1071,7 @@ describe('connectionStore actions', () => {
 
   describe('AI permission persistence', () => {
     it('saves ordinary new and existing connections with an unreadable AI policy', async () => {
-      const policy = require('../src/common').getAiPolicy;
+      const policy = (await import('../src/common')).getAiPolicy;
       policy.mockRejectedValue(new Error('Policy unavailable'));
       expect((await store.saveConnection(esConnection)).success).toBe(true);
       expect(
@@ -1075,12 +1081,12 @@ describe('connectionStore actions', () => {
     });
 
     it('does not recycle reserved identifiers after deletion and store recreation', async () => {
-      jest.spyOn(Date, 'now').mockReturnValue(1700000000000);
+      vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
       await store.saveConnection(esConnection);
       const previous = Number(store.connections[0].id);
       await store.removeConnection(store.connections[0]);
       setActivePinia(createPinia());
-      const reloaded = require('../src/store/connectionStore').useConnectionStore();
+      const reloaded = (await import('../src/store/connectionStore')).useConnectionStore();
       await reloaded.saveConnection(esConnection);
       expect(Number(reloaded.connections[0].id)).toBeGreaterThan(previous);
     });
@@ -1096,19 +1102,19 @@ describe('connectionStore actions', () => {
     });
 
     it('does not recycle an id with retained permission decisions', async () => {
-      require('../src/common').getAiPolicy.mockResolvedValueOnce({
+      (await import('../src/common')).getAiPolicy.mockResolvedValueOnce({
         permission_defaults: {},
         connection_permissions: { '42': { read: true } },
       });
       const result = await store.saveConnection(esConnection);
       expect(result.success).toBe(true);
       expect(Number(store.connections[0].id)).toBeGreaterThan(42);
-      expect(require('../src/common').getAiPolicy).not.toHaveBeenCalled();
+      expect((await import('../src/common')).getAiPolicy).not.toHaveBeenCalled();
     });
 
     it('preserves permission decisions while Community users save ordinary connection changes', async () => {
       mockEntitlement.isLocalUltimate = false;
-      const savePermissions = require('../src/common').saveAiPermissions;
+      const savePermissions = (await import('../src/common')).saveAiPermissions;
       savePermissions.mockClear();
       const result = await store.saveConnection({
         ...esConnection,
@@ -1124,13 +1130,13 @@ describe('connectionStore actions', () => {
       const permissions = { update: false, delete: true };
       const result = await store.saveConnection({ ...esConnection, aiPermissions: permissions });
       expect(result.success).toBe(true);
-      expect(require('../src/common').saveAiPermissions).toHaveBeenCalledWith(
+      expect((await import('../src/common')).saveAiPermissions).toHaveBeenCalledWith(
         String(store.connections[0].id),
         permissions,
       );
     });
     it('keeps the connection list unchanged when permission persistence fails', async () => {
-      require('../src/common').saveAiPermissions.mockRejectedValueOnce(
+      (await import('../src/common')).saveAiPermissions.mockRejectedValueOnce(
         new Error('Cannot save permissions'),
       );
       const result = await store.saveConnection({
@@ -1141,14 +1147,14 @@ describe('connectionStore actions', () => {
       expect(store.connections).toHaveLength(0);
     });
     it('rolls back decisions when connection storage fails', async () => {
-      jest.spyOn(storeApi, 'set').mockRejectedValueOnce(new Error('Storage full'));
+      vi.spyOn(storeApi, 'set').mockRejectedValueOnce(new Error('Storage full'));
       const result = await store.saveConnection({
         ...esConnection,
         id: 7,
         aiPermissions: { delete: true },
       });
       expect(result.success).toBe(false);
-      expect(require('../src/common').saveAiPermissions).toHaveBeenLastCalledWith('7', {});
+      expect((await import('../src/common')).saveAiPermissions).toHaveBeenLastCalledWith('7', {});
       expect(store.connections).toHaveLength(0);
     });
   });
@@ -1165,9 +1171,9 @@ describe('connectionStore actions', () => {
     it('preserves the connection and rules when deletion storage fails', async () => {
       await store.saveConnection(esConnection);
       const connection = store.connections[0];
-      const savePermissions = require('../src/common').saveAiPermissions;
+      const savePermissions = (await import('../src/common')).saveAiPermissions;
       savePermissions.mockClear();
-      jest.spyOn(storeApi, 'set').mockRejectedValueOnce(new Error('Storage unavailable'));
+      vi.spyOn(storeApi, 'set').mockRejectedValueOnce(new Error('Storage unavailable'));
       await expect(store.removeConnection(connection)).rejects.toThrow('Storage unavailable');
       expect(store.connections).toEqual([connection]);
       expect(savePermissions).not.toHaveBeenCalled();
@@ -1176,8 +1182,8 @@ describe('connectionStore actions', () => {
     it('keeps deletion successful if permission cleanup fails', async () => {
       await store.saveConnection(esConnection);
       const error = new Error('Permission storage unavailable');
-      require('../src/common').saveAiPermissions.mockRejectedValueOnce(error);
-      const warning = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      (await import('../src/common')).saveAiPermissions.mockRejectedValueOnce(error);
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       try {
         await expect(store.removeConnection(store.connections[0])).resolves.toBeUndefined();
         expect(store.connections).toHaveLength(0);
@@ -1213,13 +1219,11 @@ describe('connectionStore actions', () => {
 
   describe('fetchConnections', () => {
     it('loads connections without migration when schemaVersion is current', async () => {
-      jest
-        .spyOn(storeApi, 'get')
-        .mockImplementation(async (key: string, defaultValue?: unknown) => {
-          if (key === 'connections') return [{ name: 'test', type: 'ELASTICSEARCH' }];
-          if (key === 'schemaVersion') return 5;
-          return defaultValue;
-        });
+      vi.spyOn(storeApi, 'get').mockImplementation(async (key: string, defaultValue?: unknown) => {
+        if (key === 'connections') return [{ name: 'test', type: 'ELASTICSEARCH' }];
+        if (key === 'schemaVersion') return 5;
+        return defaultValue;
+      });
 
       await store.fetchConnections();
 
@@ -1228,15 +1232,13 @@ describe('connectionStore actions', () => {
     });
 
     it('migrates connections when schemaVersion is outdated', async () => {
-      jest
-        .spyOn(storeApi, 'get')
-        .mockImplementation(async (key: string, defaultValue?: unknown) => {
-          if (key === 'connections') {
-            return [{ name: 'os', type: 'ELASTICSEARCH', isOpenSearch: true }];
-          }
-          if (key === 'schemaVersion') return 4;
-          return defaultValue;
-        });
+      vi.spyOn(storeApi, 'get').mockImplementation(async (key: string, defaultValue?: unknown) => {
+        if (key === 'connections') {
+          return [{ name: 'os', type: 'ELASTICSEARCH', isOpenSearch: true }];
+        }
+        if (key === 'schemaVersion') return 4;
+        return defaultValue;
+      });
 
       await store.fetchConnections();
 
@@ -1246,16 +1248,14 @@ describe('connectionStore actions', () => {
 
     it('continues when backup creation fails', async () => {
       const mockStore = new Map<string, unknown>();
-      jest
-        .spyOn(storeApi, 'get')
-        .mockImplementation(async (key: string, defaultValue?: unknown) => {
-          if (key === 'connections') {
-            return [{ name: 'test', type: 'ELASTICSEARCH', isOpenSearch: true }];
-          }
-          if (key === 'schemaVersion') return 4;
-          return mockStore.get(key) ?? defaultValue;
-        });
-      jest.spyOn(storeApi, 'set').mockImplementation(async (key: string, value: unknown) => {
+      vi.spyOn(storeApi, 'get').mockImplementation(async (key: string, defaultValue?: unknown) => {
+        if (key === 'connections') {
+          return [{ name: 'test', type: 'ELASTICSEARCH', isOpenSearch: true }];
+        }
+        if (key === 'schemaVersion') return 4;
+        return mockStore.get(key) ?? defaultValue;
+      });
+      vi.spyOn(storeApi, 'set').mockImplementation(async (key: string, value: unknown) => {
         if (key.includes('backup')) {
           throw new Error('Backup failed');
         }
@@ -1269,16 +1269,14 @@ describe('connectionStore actions', () => {
     });
 
     it('falls back to normalized connections when migration persistence fails', async () => {
-      jest
-        .spyOn(storeApi, 'get')
-        .mockImplementation(async (key: string, defaultValue?: unknown) => {
-          if (key === 'connections') {
-            return [{ name: 'test', type: 'ELASTICSEARCH', isOpenSearch: true }];
-          }
-          if (key === 'schemaVersion') return 4;
-          return defaultValue;
-        });
-      jest.spyOn(storeApi, 'set').mockImplementation(async (key: string) => {
+      vi.spyOn(storeApi, 'get').mockImplementation(async (key: string, defaultValue?: unknown) => {
+        if (key === 'connections') {
+          return [{ name: 'test', type: 'ELASTICSEARCH', isOpenSearch: true }];
+        }
+        if (key === 'schemaVersion') return 4;
+        return defaultValue;
+      });
+      vi.spyOn(storeApi, 'set').mockImplementation(async (key: string) => {
         if (key === 'connections') {
           throw new Error('Persistence failed');
         }
@@ -1292,19 +1290,17 @@ describe('connectionStore actions', () => {
 
     it('continues when cleanup fails', async () => {
       const mockStore = new Map<string, unknown>();
-      jest
-        .spyOn(storeApi, 'get')
-        .mockImplementation(async (key: string, defaultValue?: unknown) => {
-          if (key === 'connections') {
-            return [{ name: 'test', type: 'ELASTICSEARCH', isOpenSearch: true }];
-          }
-          if (key === 'schemaVersion') return 4;
-          return mockStore.get(key) ?? defaultValue;
-        });
-      jest.spyOn(storeApi, 'set').mockImplementation(async (key: string, value: unknown) => {
+      vi.spyOn(storeApi, 'get').mockImplementation(async (key: string, defaultValue?: unknown) => {
+        if (key === 'connections') {
+          return [{ name: 'test', type: 'ELASTICSEARCH', isOpenSearch: true }];
+        }
+        if (key === 'schemaVersion') return 4;
+        return mockStore.get(key) ?? defaultValue;
+      });
+      vi.spyOn(storeApi, 'set').mockImplementation(async (key: string, value: unknown) => {
         mockStore.set(key, value);
       });
-      jest.spyOn(storeApi, 'delete').mockRejectedValue(new Error('Delete failed'));
+      vi.spyOn(storeApi, 'delete').mockRejectedValue(new Error('Delete failed'));
 
       await store.fetchConnections();
 
@@ -1313,7 +1309,7 @@ describe('connectionStore actions', () => {
     });
 
     it('sets empty connections when storeApi.get fails', async () => {
-      jest.spyOn(storeApi, 'get').mockRejectedValue(new Error('Read failed'));
+      vi.spyOn(storeApi, 'get').mockRejectedValue(new Error('Read failed'));
 
       await store.fetchConnections();
 
@@ -1739,8 +1735,8 @@ describe('freshConnection - EasySearch', () => {
   });
 
   it('returns EasySearch connection with cluster info, preserving EASYSEARCH type', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockGet = jest.fn().mockResolvedValue({
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockGet = vi.fn().mockResolvedValue({
       version: { number: '7.10.2', distribution: undefined },
       cluster_name: 'easy-cluster',
       cluster_uuid: 'easy-uuid-123',
@@ -1748,7 +1744,7 @@ describe('freshConnection - EasySearch', () => {
     });
     loadHttpClient.mockReturnValue({ get: mockGet });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1774,8 +1770,8 @@ describe('fetchIndices - EasySearch', () => {
   });
 
   it('uses expand_wildcards=all for EasySearch connections', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockGet = jest.fn().mockResolvedValue([
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockGet = vi.fn().mockResolvedValue([
       {
         index: 'my-index',
         uuid: 'u1',
@@ -1790,7 +1786,7 @@ describe('fetchIndices - EasySearch', () => {
     ]);
     loadHttpClient.mockReturnValue({ get: mockGet });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1818,12 +1814,12 @@ describe('connectionStore - selectIndex', () => {
   });
 
   it('sets activeIndex with mapping', async () => {
-    const { loadHttpClient } = require('../src/datasources');
+    const { loadHttpClient } = await import('../src/datasources');
     const mapping = { 'my-index': { mappings: { properties: { title: { type: 'text' } } } } };
-    const mockGet = jest.fn().mockResolvedValue(mapping);
+    const mockGet = vi.fn().mockResolvedValue(mapping);
     loadHttpClient.mockReturnValue({ get: mockGet });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1850,11 +1846,11 @@ describe('connectionStore - searchQDSL', () => {
   });
 
   it('dispatches GET request without qdsl', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockGet = jest.fn().mockResolvedValue({ hits: { total: 0 } });
-    loadHttpClient.mockReturnValue({ get: mockGet, post: jest.fn() });
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockGet = vi.fn().mockResolvedValue({ hits: { total: 0 } });
+    loadHttpClient.mockReturnValue({ get: mockGet, post: vi.fn() });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1872,11 +1868,11 @@ describe('connectionStore - searchQDSL', () => {
   });
 
   it('dispatches POST request', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockPost = jest.fn().mockResolvedValue({ acknowledged: true });
-    loadHttpClient.mockReturnValue({ post: mockPost, get: jest.fn() });
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockPost = vi.fn().mockResolvedValue({ acknowledged: true });
+    loadHttpClient.mockReturnValue({ post: mockPost, get: vi.fn() });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1894,11 +1890,11 @@ describe('connectionStore - searchQDSL', () => {
   });
 
   it('dispatches PUT request', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockPut = jest.fn().mockResolvedValue({ acknowledged: true });
-    loadHttpClient.mockReturnValue({ put: mockPut, get: jest.fn() });
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockPut = vi.fn().mockResolvedValue({ acknowledged: true });
+    loadHttpClient.mockReturnValue({ put: mockPut, get: vi.fn() });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1920,11 +1916,11 @@ describe('connectionStore - searchQDSL', () => {
   });
 
   it('dispatches DELETE request', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockDelete = jest.fn().mockResolvedValue({ acknowledged: true });
-    loadHttpClient.mockReturnValue({ delete: mockDelete, get: jest.fn() });
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockDelete = vi.fn().mockResolvedValue({ acknowledged: true });
+    loadHttpClient.mockReturnValue({ delete: mockDelete, get: vi.fn() });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1942,7 +1938,7 @@ describe('connectionStore - searchQDSL', () => {
   });
 
   it('throws when connection not found', async () => {
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = { id: 999, type: 'ELASTICSEARCH' } as unknown as Connection;
@@ -1954,11 +1950,11 @@ describe('connectionStore - searchQDSL', () => {
   });
 
   it('dispatches GET with qdsl as POST', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockPost = jest.fn().mockResolvedValue({ hits: {} });
-    loadHttpClient.mockReturnValue({ post: mockPost, get: jest.fn() });
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockPost = vi.fn().mockResolvedValue({ hits: {} });
+    loadHttpClient.mockReturnValue({ post: mockPost, get: vi.fn() });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -1976,11 +1972,11 @@ describe('connectionStore - searchQDSL', () => {
   });
 
   it('does not change activeIndex when querying a different index', async () => {
-    const { loadHttpClient } = require('../src/datasources');
-    const mockGet = jest.fn().mockResolvedValue({ hits: { total: 0 } });
-    loadHttpClient.mockReturnValue({ get: mockGet, post: jest.fn() });
+    const { loadHttpClient } = await import('../src/datasources');
+    const mockGet = vi.fn().mockResolvedValue({ hits: { total: 0 } });
+    loadHttpClient.mockReturnValue({ get: mockGet, post: vi.fn() });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2006,14 +2002,14 @@ describe('connectionStore - queryToCurl', () => {
     setActivePinia(createPinia());
   });
 
-  it('calls transformToCurl for ES connection', () => {
-    const { transformToCurl } = require('../src/common/monaco');
-    const { buildURL, buildAuthHeader } = require('../src/common');
+  it('calls transformToCurl for ES connection', async () => {
+    const { transformToCurl } = await import('../src/common/monaco');
+    const { buildURL, buildAuthHeader } = await import('../src/common');
     buildURL.mockReturnValue('http://localhost:9200/_search');
     buildAuthHeader.mockReturnValue({});
     transformToCurl.mockReturnValue('curl -X GET ...');
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2035,8 +2031,8 @@ describe('connectionStore - queryToCurl', () => {
     expect(transformToCurl).toHaveBeenCalled();
   });
 
-  it('throws for non-search connection', () => {
-    const { useConnectionStore } = require('../src/store/connectionStore');
+  it('throws for non-search connection', async () => {
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2057,10 +2053,10 @@ describe('connectionStore - freshConnection (DYNAMODB)', () => {
   });
 
   it('returns DynamoDB connection with filtered tables', async () => {
-    const { dynamoApi } = require('../src/datasources');
-    dynamoApi.listTables = jest.fn().mockResolvedValue(['table-a', 'table-b', 'table-c']);
+    const { dynamoApi } = await import('../src/datasources');
+    dynamoApi.listTables = vi.fn().mockResolvedValue(['table-a', 'table-b', 'table-c']);
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2077,9 +2073,9 @@ describe('connectionStore - freshConnection (DYNAMODB)', () => {
   });
 
   it('returns DynamoDB connection with table detail when tableName given', async () => {
-    const { dynamoApi } = require('../src/datasources');
-    dynamoApi.listTables = jest.fn().mockResolvedValue(['table-a']);
-    dynamoApi.describeTable = jest.fn().mockResolvedValue({
+    const { dynamoApi } = await import('../src/datasources');
+    dynamoApi.listTables = vi.fn().mockResolvedValue(['table-a']);
+    dynamoApi.describeTable = vi.fn().mockResolvedValue({
       status: 'ACTIVE',
       itemCount: 100,
       sizeBytes: 1024,
@@ -2092,7 +2088,7 @@ describe('connectionStore - freshConnection (DYNAMODB)', () => {
       creationDateTime: '2023-01-01',
     });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2117,12 +2113,12 @@ describe('connectionStore - freshConnection (MONGODB)', () => {
   });
 
   it('returns MongoDB connection with collections', async () => {
-    const datasources = require('../src/datasources');
-    datasources.mongoApi.testConnection = jest
+    const datasources = await import('../src/datasources');
+    datasources.mongoApi.testConnection = vi
       .fn()
       .mockResolvedValue({ success: true, collections: ['col1', 'col2'] });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2141,12 +2137,12 @@ describe('connectionStore - freshConnection (MONGODB)', () => {
   });
 
   it('throws CustomError when MongoDB connection fails', async () => {
-    const datasources = require('../src/datasources');
-    datasources.mongoApi.testConnection = jest
+    const datasources = await import('../src/datasources');
+    datasources.mongoApi.testConnection = vi
       .fn()
       .mockResolvedValue({ error: 'Auth failed', message: 'Auth failed' });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2166,7 +2162,7 @@ describe('connectionStore - freshConnection (unsupported type)', () => {
   });
 
   it('throws for unsupported connection type', async () => {
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2186,8 +2182,8 @@ describe('connectionStore - fetchDatabases', () => {
   });
 
   it('fetches databases for MongoDB connection', async () => {
-    const datasources = require('../src/datasources');
-    datasources.mongoApi.listDatabases = jest.fn().mockResolvedValue({
+    const datasources = await import('../src/datasources');
+    datasources.mongoApi.listDatabases = vi.fn().mockResolvedValue({
       success: true,
       databases: [
         { name: 'admin', size_on_disk: 1024, empty: false },
@@ -2195,7 +2191,7 @@ describe('connectionStore - fetchDatabases', () => {
       ],
     });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2217,7 +2213,7 @@ describe('connectionStore - fetchDatabases', () => {
   });
 
   it('throws error when connection not found', async () => {
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {
@@ -2234,13 +2230,13 @@ describe('connectionStore - fetchDatabases', () => {
   });
 
   it('throws CustomError on API failure', async () => {
-    const datasources = require('../src/datasources');
-    datasources.mongoApi.listDatabases = jest.fn().mockResolvedValue({
+    const datasources = await import('../src/datasources');
+    datasources.mongoApi.listDatabases = vi.fn().mockResolvedValue({
       success: false,
       error: 'Connection refused',
     });
 
-    const { useConnectionStore } = require('../src/store/connectionStore');
+    const { useConnectionStore } = await import('../src/store/connectionStore');
     const store = useConnectionStore();
 
     const conn = {

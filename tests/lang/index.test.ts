@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { currentUiLocaleTag, getDocLanguage, lang } from '../../src/lang/index';
 
 const mockLocalStorage = () => {
@@ -25,7 +26,11 @@ describe('lang/index', () => {
 
     afterEach(() => {
       global.localStorage = originalLocalStorage;
-      global.navigator = originalNavigator;
+      Object.defineProperty(globalThis, 'navigator', {
+        value: originalNavigator,
+        writable: true,
+        configurable: true,
+      });
     });
 
     it('should return "en" when localStorage is undefined', () => {

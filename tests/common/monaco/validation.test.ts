@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   validatePartiql,
   createDebouncedValidator,
@@ -10,12 +11,12 @@ import {
 } from '../../../src/common/monaco/searchdsl/validation';
 
 // Mock monaco-editor
-jest.mock('monaco-editor', () => ({
+vi.mock('monaco-editor', () => ({
   self: { MonacoEnvironment: {} },
   editor: {
     IModel: {},
     ITextModel: {},
-    setModelMarkers: jest.fn(),
+    setModelMarkers: vi.fn(),
   },
   Range: class MockRange {
     constructor(
@@ -34,15 +35,15 @@ jest.mock('monaco-editor', () => ({
   },
   typescript: {
     typescriptDefaults: {
-      setEagerModelSync: jest.fn(),
+      setEagerModelSync: vi.fn(),
     },
   },
   languages: {
-    register: jest.fn(),
-    setMonarchTokensProvider: jest.fn(),
-    setLanguageConfiguration: jest.fn(),
-    registerCompletionItemProvider: jest.fn(),
-    registerHoverProvider: jest.fn(),
+    register: vi.fn(),
+    setMonarchTokensProvider: vi.fn(),
+    setLanguageConfiguration: vi.fn(),
+    registerCompletionItemProvider: vi.fn(),
+    registerHoverProvider: vi.fn(),
     CodeLens: {},
   },
 }));
@@ -280,15 +281,15 @@ GET /_search`;
 
 describe('Debounced Validator', () => {
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('should debounce function calls', () => {
-    const mockFn = jest.fn();
+    const mockFn = vi.fn();
     const debounced = createDebouncedValidator(mockFn, 100);
 
     debounced('arg1');
@@ -297,35 +298,35 @@ describe('Debounced Validator', () => {
 
     expect(mockFn).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(100);
+    vi.advanceTimersByTime(100);
 
     expect(mockFn).toHaveBeenCalledTimes(1);
     expect(mockFn).toHaveBeenCalledWith('arg3');
   });
 
   it('should call function after delay', () => {
-    const mockFn = jest.fn();
+    const mockFn = vi.fn();
     const debounced = createDebouncedValidator(mockFn, 300);
 
     debounced('arg');
 
-    jest.advanceTimersByTime(299);
+    vi.advanceTimersByTime(299);
     expect(mockFn).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(1);
+    vi.advanceTimersByTime(1);
     expect(mockFn).toHaveBeenCalledTimes(1);
   });
 
   it('should use default delay of 300ms', () => {
-    const mockFn = jest.fn();
+    const mockFn = vi.fn();
     const debounced = createDebouncedValidator(mockFn);
 
     debounced('arg');
 
-    jest.advanceTimersByTime(299);
+    vi.advanceTimersByTime(299);
     expect(mockFn).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(1);
+    vi.advanceTimersByTime(1);
     expect(mockFn).toHaveBeenCalledTimes(1);
   });
 });

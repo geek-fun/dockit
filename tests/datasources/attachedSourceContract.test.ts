@@ -1,10 +1,12 @@
+import type { MockedFunction } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { saveAttachedSource } from '@/datasources/agentApi';
 
-jest.mock('@tauri-apps/api/core', () => ({ invoke: jest.fn() }));
-jest.mock('@tauri-apps/api/event', () => ({ listen: jest.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 
-const mockedInvoke = invoke as jest.MockedFunction<typeof invoke>;
+const mockedInvoke = invoke as MockedFunction<typeof invoke>;
 
 beforeEach(() => {
   mockedInvoke.mockReset();

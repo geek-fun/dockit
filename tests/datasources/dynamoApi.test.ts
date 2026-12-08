@@ -1,29 +1,31 @@
+import type { MockedFunction } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { dynamoApi } from '../../src/datasources/dynamoApi.ts';
 import { invokeCapability } from '../../src/datasources/capabilityInvoker.ts';
 import { invoke } from '@tauri-apps/api/core';
 
-jest.mock('../../src/lang/index.ts', () => ({
+vi.mock('../../src/lang/index.ts', () => ({
   lang: {
     globalInjection: true,
     locale: 'enUS',
     legacy: false,
     messages: {},
   },
-  useLang: jest.fn(),
+  useLang: vi.fn(),
 }));
 
-jest.mock('../../src/datasources/ApiClients.ts', () => ({
+vi.mock('../../src/datasources/ApiClients.ts', () => ({
   tauriClient: {
-    invokeDynamoApi: jest.fn(),
+    invokeDynamoApi: vi.fn(),
   },
 }));
 
-jest.mock('@tauri-apps/api/core', () => ({
-  invoke: jest.fn(),
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(),
 }));
 
-jest.mock('../../src/datasources/capabilityInvoker.ts', () => ({
-  invokeCapability: jest.fn(),
+vi.mock('../../src/datasources/capabilityInvoker.ts', () => ({
+  invokeCapability: vi.fn(),
   parseCapabilityResponse: <T>(raw: string): T => {
     const parsed = JSON.parse(raw);
     if (typeof parsed === 'object' && parsed !== null && typeof parsed.status === 'number') {
@@ -34,8 +36,8 @@ jest.mock('../../src/datasources/capabilityInvoker.ts', () => ({
   },
 }));
 
-const mockedInvokeCapability = invokeCapability as jest.MockedFunction<typeof invokeCapability>;
-const mockedInvoke = invoke as jest.MockedFunction<typeof invoke>;
+const mockedInvokeCapability = invokeCapability as MockedFunction<typeof invokeCapability>;
+const mockedInvoke = invoke as MockedFunction<typeof invoke>;
 
 const mockConnection = {
   id: '1',
@@ -94,7 +96,7 @@ const mockAssumeRoleConnection = {
 
 describe('dynamoApi - Table Lifecycle', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('createTable', () => {
@@ -211,7 +213,7 @@ describe('dynamoApi - Table Lifecycle', () => {
 
     describe('dynamoApi - Query Operations', () => {
       beforeEach(() => {
-        jest.clearAllMocks();
+        vi.clearAllMocks();
       });
 
       describe('queryTable', () => {
@@ -323,7 +325,7 @@ describe('dynamoApi - Table Lifecycle', () => {
 
     describe('dynamoApi - Item Operations', () => {
       beforeEach(() => {
-        jest.clearAllMocks();
+        vi.clearAllMocks();
       });
 
       describe('createItem', () => {
@@ -486,7 +488,7 @@ describe('dynamoApi - Table Lifecycle', () => {
 
     describe('dynamoApi - Index Management', () => {
       beforeEach(() => {
-        jest.clearAllMocks();
+        vi.clearAllMocks();
       });
 
       describe('createGlobalSecondaryIndex', () => {
@@ -681,7 +683,7 @@ describe('dynamoApi - Table Lifecycle', () => {
 
 describe('dynamoApi - Auth Types', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should call invokeCapability for profile auth', async () => {
@@ -738,7 +740,7 @@ describe('dynamoApi - Auth Types', () => {
 
 describe('dynamoApi - Basic Operations', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('listTables', () => {
@@ -914,7 +916,7 @@ describe('dynamoApi - Basic Operations', () => {
 
 describe('dynamoApi - Table Modification', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe('updateTableConfig', () => {
@@ -1089,7 +1091,7 @@ describe('dynamoApi - Table Modification', () => {
 
 describe('dynamoApi - executeStatement', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   const validResult = JSON.stringify({ items: [], count: 0, next_token: null });
@@ -1235,7 +1237,7 @@ describe('dynamoApi - executeStatement', () => {
 
 describe('dynamoApi - listProfiles', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should return profiles on success', async () => {
@@ -1254,7 +1256,7 @@ describe('dynamoApi - listProfiles', () => {
 
 describe('dynamoApi - ssoPollToken', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('should cast pending status correctly', async () => {
@@ -1317,7 +1319,7 @@ describe('dynamoApi - ssoPollToken', () => {
 
 describe('dynamoApi - testConnection', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('calls invoke with correct command on successful connection', async () => {
@@ -1358,7 +1360,7 @@ describe('dynamoApi - testConnection', () => {
 
 describe('dynamoApi - listTables with SSH tunnel', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it('passes sshTunnel config to invokeCapability and returns table names', async () => {

@@ -1,14 +1,17 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 
-let mockInvoke = jest.fn();
+let mockInvoke = vi.fn();
 
-jest.mock('@tauri-apps/api/core', () => ({
+vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => mockInvoke(...args),
 }));
 
-const mockSetRefreshToken = jest.fn();
+const { mockSetRefreshToken } = vi.hoisted(() => ({
+  mockSetRefreshToken: vi.fn(),
+}));
 
-jest.mock('../src/store/userStore', () => ({
+vi.mock('../src/store/userStore', () => ({
   useUserStore: () => ({
     isLoggedIn: true,
     accessToken: 'token-1',
@@ -64,7 +67,7 @@ const activatedPayload = { deviceId: 'dev_new', limit: 3, used: 3, refreshToken:
 describe('deviceStore', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
-    mockInvoke = jest.fn();
+    mockInvoke = vi.fn();
     originalLocalStorage = global.localStorage;
     Object.defineProperty(global, 'localStorage', {
       value: mockLocalStorage(),
@@ -75,7 +78,7 @@ describe('deviceStore', () => {
 
   afterEach(() => {
     global.localStorage = originalLocalStorage;
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('should store the activated device on success', async () => {
@@ -114,13 +117,13 @@ describe('deviceStore', () => {
 
   it('should stay silent on plain network errors', async () => {
     // transient failures retry with backoff inside the call — fake timers
-    // keep the 1.5/3/6s waits out of the jest clock
-    jest.useFakeTimers();
+    // keep the 1.5/3/6s waits out of the vitest clock
+    vi.useFakeTimers();
     mockInvoke.mockRejectedValue('network error: timeout');
     const store = useDeviceStore();
 
     const pending = store.ensureActivated(true);
-    await jest.runAllTimersAsync();
+    await vi.runAllTimersAsync();
     await pending;
 
     expect(mockInvoke).toHaveBeenCalledTimes(4); // 1 attempt + 3 retries
