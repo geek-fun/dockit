@@ -3,7 +3,7 @@
 use crate::ssh::config::{SshProfile, SshTunnelConfig};
 use crate::ssh::ssh_config::read_ssh_config;
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
 use uuid::Uuid;
 
@@ -159,8 +159,8 @@ pub fn ssh_host_fingerprint(host: String, port: u16) -> Result<Option<String>, S
 }
 
 #[tauri::command]
-pub async fn test_ssh_route(
-    app: AppHandle,
+pub async fn test_ssh_route<R: Runtime>(
+    app: AppHandle<R>,
     route: serde_json::Value,
 ) -> Result<TestSshResult, String> {
     crate::entitlement::gate_ssh_tunnel(&app)?;

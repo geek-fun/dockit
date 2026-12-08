@@ -371,6 +371,9 @@ fn tunnel_owner(ssh: &Value, host: &str, port: u16, force_local: bool) -> String
 }
 
 #[cfg(test)]
+mod forwarding_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;

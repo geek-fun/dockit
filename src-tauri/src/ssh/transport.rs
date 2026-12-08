@@ -208,3 +208,109 @@ pub fn saved_layers<R: Runtime>(
     }
     Ok(layers)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn config(host: &str) -> SshTunnelConfig {
+        serde_json::from_value(json!({"host": host, "username": "test-user"})).unwrap()
+    }
+
+    #[test]
+    fn route_keeps_hop_order_and_credentials_and_only_uses_the_first_hops_proxy() {
+        let first = SshTunnelConfig {
+            auth_method: "privateKey".into(),
+            key_path: "test-key".into(),
+            key_passphrase: "fixture-passphrase".into(),
+            connect_timeout_secs: 0,
+            verify_host_key: false,
+            ..config("first.example.test")
+        };
+        let second = SshTunnelConfig {
+            auth_method: "agent".into(),
+            ssh_agent_sock_path: "test-agent".into(),
+            use_system_proxy: true,
+            keepalive_interval_secs: 42,
+            ..config("second.example.test")
+        };
+        let (mapped, auth) = route(&[first.clone(), second.clone()]);
+        assert!(mapped.proxy.is_none());
+        assert_eq!(mapped.hops[0].address.host, first.host);
+        assert_eq!(mapped.hops[1].address.host, second.host);
+        assert_eq!(
+            mapped.hops[0].timeout,
+            Duration::from_secs(default_connect_timeout_secs())
+        );
+        assert!(mapped.hops.iter().all(|hop| hop.verify_host_key));
+        assert_eq!(mapped.hops[1].keepalive, Duration::from_secs(42));
+        assert!(matches!(
+            &auth.0[..],
+            [Credentials::KeyFile { path, passphrase: Some(passphrase) }, Credentials::Agent { socket }]
+                if path == Path::new("test-key") && passphrase.as_str() == "fixture-passphrase" && socket == "test-agent"
+        ));
+        let first = SshTunnelConfig {
+            use_system_proxy: true,
+            ..first
+        };
+        assert!(matches!(
+            route(&[first, second]).0.proxy,
+            Some(ProxyHop::System)
+        ));
+    }
+
+    #[test]
+    fn forwarding_mode_follows_the_last_enabled_hop_and_client_proxy_support() {
+        let loopback = config("loopback.example.test");
+        let lan = SshTunnelConfig {
+            expose_lan: true,
+            ..config("lan.example.test")
+        };
+        let disabled_lan = SshTunnelConfig {
+            enabled: false,
+            ..lan.clone()
+        };
+        let layers = [
+            TransportLayerConfig::Ssh(loopback.clone()),
+            TransportLayerConfig::Ssh(disabled_lan),
+        ];
+        assert!(dynamic_forward(&layers, true));
+        assert!(!dynamic_forward(&layers, false));
+        let layers = [
+            TransportLayerConfig::Ssh(loopback),
+            TransportLayerConfig::Ssh(lan),
+        ];
+        assert!(!dynamic_forward(&layers, true));
+        assert!(!dynamic_forward(&[], true));
+    }
+
+    #[tokio::test]
+    async fn legacy_inline_settings_inherit_the_route_proxy_and_disabled_routes_do_not_connect() {
+        let app = tauri::test::mock_app();
+        let route = |enabled| {
+            SshConnectionConfig::decode(json!({
+            "enabled": enabled, "host": "legacy.example.test", "port": 2222, "useSystemProxy": true,
+        })).unwrap()
+        };
+        let layers = saved_layers(app.handle(), route(true)).unwrap();
+        let [TransportLayerConfig::Ssh(config)] = layers.as_slice() else {
+            panic!("expected one inline SSH hop");
+        };
+        assert_eq!((&*config.host, config.port), ("legacy.example.test", 2222));
+        assert!(config.use_system_proxy);
+        let disabled = saved_layers(app.handle(), route(false)).unwrap();
+        assert!(disabled.is_empty());
+        let result = start_transport_layers(
+            "disabled",
+            &disabled,
+            "db.example.test",
+            80,
+            &TunnelManager::new(),
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, None);
+    }
+}

@@ -32,7 +32,7 @@ use aws_sdk_dynamodb::config::Credentials;
 use aws_sdk_dynamodb::Client;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::Manager;
+use tauri::{Manager, Runtime};
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind")]
@@ -156,8 +156,8 @@ fn build_config_builder(
 }
 
 #[tauri::command]
-pub async fn dynamo_api(
-    app: tauri::AppHandle,
+pub async fn dynamo_api<R: Runtime>(
+    app: tauri::AppHandle<R>,
     credentials: DynamoCredentials,
     options: DynamoOptions,
 ) -> Result<String, String> {
@@ -485,8 +485,8 @@ pub async fn dynamo_api(
     }
 }
 
-fn saved_dynamo_route(
-    app: &tauri::AppHandle,
+fn saved_dynamo_route<R: Runtime>(
+    app: &tauri::AppHandle<R>,
     id: Option<&str>,
 ) -> Result<Option<serde_json::Value>, String> {
     use tauri_plugin_store::StoreExt;
@@ -555,8 +555,8 @@ fn dynamo_credentials_value(
 // ── DynamoDB Test Connection ───────────────────────────────────────────
 
 #[tauri::command]
-pub async fn dynamo_test_connection(
-    app: tauri::AppHandle,
+pub async fn dynamo_test_connection<R: Runtime>(
+    app: tauri::AppHandle<R>,
     config: serde_json::Value,
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {

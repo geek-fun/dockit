@@ -2149,6 +2149,7 @@ dependencies = [
  "tauri-plugin-system-info",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tempfile",
  "tokio",
  "tokio-rustls",
  "url",
