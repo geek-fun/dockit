@@ -138,9 +138,16 @@ describe('SSH host trust', () => {
         'sshTrust.clearFailed',
       ),
     );
+    expect(status()?.textContent).toContain(fingerprint);
     expect(button('sshTrust.clear', dialog()!)?.disabled).toBe(false);
     expect(ipc).toHaveBeenCalledTimes(2);
 
+    await click('sshTrust.cancel', dialog()!);
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(status()?.textContent).toContain(fingerprint);
+
+    await click('sshTrust.clear');
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
     await click('sshTrust.clear', dialog()!);
     await vi.waitFor(() => expect(status()?.textContent).toContain('sshTrust.firstUse'));
     expect(dialog()).toBeNull();

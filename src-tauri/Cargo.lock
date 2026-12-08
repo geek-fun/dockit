@@ -2117,7 +2117,6 @@ dependencies = [
  "aws-sdk-ssooidc",
  "aws-sdk-sts",
  "aws-smithy-http-client",
- "aws-smithy-runtime-api",
  "axum",
  "base64 0.23.1",
  "data-studio-agent",

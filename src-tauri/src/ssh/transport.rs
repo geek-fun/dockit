@@ -179,6 +179,7 @@ pub fn saved_layers<R: Runtime>(
         config
             .inline
             .into_iter()
+            .filter(|inline| !inline.host.trim().is_empty())
             .map(TransportLayerConfig::Ssh)
             .collect()
     } else {

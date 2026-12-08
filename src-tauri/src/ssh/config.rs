@@ -93,7 +93,19 @@ impl SshConnectionConfig {
     pub fn decode(value: serde_json::Value) -> Result<Self, String> {
         let mut config: Self = serde_json::from_value(value.clone())
             .map_err(|e| format!("Invalid SSH route settings: {e}"))?;
-        if config.inline.is_none() && value.get("host").is_some() {
+        if config
+            .inline
+            .as_ref()
+            .is_some_and(|inline| inline.host.trim().is_empty())
+        {
+            config.inline = None;
+        }
+        if config.inline.is_none()
+            && value
+                .get("host")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|host| !host.trim().is_empty())
+        {
             config.inline = Some(
                 serde_json::from_value(value)
                     .map_err(|e| format!("Invalid inline SSH settings: {e}"))?,
@@ -339,5 +351,29 @@ mod tests {
         assert!(cfg.use_system_proxy);
         let json = serde_json::to_string(&cfg).unwrap();
         assert!(json.contains("\"useSystemProxy\":true"));
+    }
+
+    #[test]
+    fn decode_ignores_blank_inline_hosts_and_accepts_legacy_flat_host() {
+        for raw in [
+            serde_json::json!({"enabled": true, "profileIds": [], "host": ""}),
+            serde_json::json!({"enabled": true, "host": "   "}),
+            serde_json::json!({"enabled": true, "host": null}),
+            serde_json::json!({"enabled": true, "inline": {"host": "  "}}),
+        ] {
+            let decoded = SshConnectionConfig::decode(raw.clone()).unwrap();
+            assert!(
+                decoded.inline.is_none(),
+                "blank host must not decode as inline hop: {raw}"
+            );
+        }
+
+        let legacy = SshConnectionConfig::decode(
+            serde_json::json!({"enabled": true, "host": "bastion.corp", "port": 2222}),
+        )
+        .unwrap();
+        let inline = legacy.inline.expect("legacy flat host should decode");
+        assert_eq!(inline.host, "bastion.corp");
+        assert_eq!(inline.port, 2222);
     }
 }

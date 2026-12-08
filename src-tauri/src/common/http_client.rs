@@ -22,6 +22,34 @@ fn get_proxy(http_proxy: Option<String>) -> Option<String> {
 
 const CONNECT_TIMEOUT_SECS: u64 = 15;
 
+pub(crate) fn is_ip_literal(host: &str) -> bool {
+    let bare = host.trim().trim_start_matches('[').trim_end_matches(']');
+    bare.parse::<std::net::IpAddr>().is_ok()
+}
+
+/// Format an HTTP `Host` header value for a tunneled plain-HTTP request
+/// rewritten to `127.0.0.1:<local_port>`. Returns `None` when the original
+/// host is empty or already `127.0.0.1`.
+pub(crate) fn format_host_header(
+    host: &str,
+    port: Option<u16>,
+    default_port: u16,
+) -> Option<String> {
+    let host = host.trim();
+    if host.is_empty() || host == "127.0.0.1" {
+        return None;
+    }
+    let authority_host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    match port {
+        Some(p) if p != default_port => Some(format!("{authority_host}:{p}")),
+        _ => Some(authority_host),
+    }
+}
+
 /// Detect the system proxy that would route traffic to `host:port`, using
 /// hyper-util's OS-aware matcher: environment variables first, then the
 /// macOS network configuration (SCDynamicStore) or the Windows registry.
@@ -161,5 +189,29 @@ mod tests {
             None,
         );
         let _ = client;
+    }
+
+    #[test]
+    fn test_is_ip_literal_and_format_host_header() {
+        assert!(is_ip_literal("10.0.1.50"));
+        assert!(is_ip_literal("127.0.0.1"));
+        assert!(is_ip_literal("::1"));
+        assert!(is_ip_literal("[2001:db8::1]"));
+        assert!(!is_ip_literal("es.example.com"));
+
+        assert_eq!(format_host_header("127.0.0.1", Some(9200), 80), None);
+        assert_eq!(format_host_header("", Some(9200), 80), None);
+        assert_eq!(
+            format_host_header("198.51.100.10", Some(9200), 80).as_deref(),
+            Some("198.51.100.10:9200")
+        );
+        assert_eq!(
+            format_host_header("es.example.com", Some(80), 80).as_deref(),
+            Some("es.example.com")
+        );
+        assert_eq!(
+            format_host_header("2001:db8::1", Some(9200), 80).as_deref(),
+            Some("[2001:db8::1]:9200")
+        );
     }
 }

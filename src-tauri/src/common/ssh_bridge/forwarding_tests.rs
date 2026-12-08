@@ -176,8 +176,8 @@ async fn saved_route_connects_through_two_hops_and_drives_database_forwarding() 
             .mount(&db)
             .await;
 
-        let trust_dir = tempfile::tempdir().unwrap();
-        crate::ssh::init_store_dir(trust_dir.path());
+        let trust_dir = init_test_trust_dir();
+        let _ = trust_dir;
         let second = SshServer::start("second secret", DB_HOST, *db.address()).await;
         let first = SshServer::start("first secret", LOOPBACK, second.address).await;
         let app = mock_ssh_app();
@@ -300,13 +300,13 @@ async fn saved_route_connects_through_two_hops_and_drives_database_forwarding() 
         BufReader::new(stream).read_line(&mut status).await.unwrap();
         assert!(status.starts_with("HTTP/1.1 200"), "{status}");
 
-        let endpoint = resolve_mongo_tunnel(app.handle(), Some(&lan_route), DB_HOST, port)
+        let endpoint = resolve_ssh_tunnel(app.handle(), Some(&lan_route), DB_HOST, port, false)
             .await
             .unwrap();
         assert_eq!((endpoint.host.as_str(), endpoint.port), (DB_HOST, port));
-        let lan_port = endpoint.local_port.expect("MongoDB LAN listener");
-        let mongo_proxy_port = endpoint.socks5_port.expect("MongoDB loopback proxy");
-        assert_ne!(lan_port, mongo_proxy_port);
+        let lan_port = endpoint.local_port.expect("LAN listener");
+        let proxy_port = endpoint.socks5_port.expect("loopback dynamic proxy");
+        assert_ne!(lan_port, proxy_port);
         assert_eq!(
             reqwest::Client::builder()
                 .no_proxy()
@@ -320,7 +320,7 @@ async fn saved_route_connects_through_two_hops_and_drives_database_forwarding() 
             reqwest::StatusCode::OK,
         );
         let client = reqwest::Client::builder()
-            .proxy(reqwest::Proxy::all(format!("socks5h://{LOOPBACK}:{mongo_proxy_port}")).unwrap())
+            .proxy(reqwest::Proxy::all(format!("socks5h://{LOOPBACK}:{proxy_port}")).unwrap())
             .build()
             .unwrap();
         assert_eq!(
@@ -332,12 +332,136 @@ async fn saved_route_connects_through_two_hops_and_drives_database_forwarding() 
                 .status(),
             reqwest::StatusCode::OK,
         );
-        let reused = resolve_mongo_tunnel(app.handle(), Some(&lan_route), DB_HOST, port)
+        let reused = resolve_ssh_tunnel(app.handle(), Some(&lan_route), DB_HOST, port, false)
             .await
             .unwrap();
         assert_eq!(reused.local_port, Some(lan_port));
-        assert_eq!(reused.socks5_port, Some(mongo_proxy_port));
+        assert_eq!(reused.socks5_port, Some(proxy_port));
+
+        // HTTPS DynamoDB with exposeLan keeps the real endpoint URL/port and
+        // uses the unified companion loopback proxy (preserving SigV4 & TLS).
+        let mut dynamo_lan_tls =
+            json!({"type": "DYNAMODB", "endpointUrl": https, "sshTunnel": lan_route});
+        resolve_ssh_in_place(app.handle(), &mut dynamo_lan_tls)
+            .await
+            .unwrap();
+        assert_eq!(dynamo_lan_tls["endpointUrl"], https);
+        assert!(dynamo_lan_tls.get("tunnelLocalPort").is_none());
+        let (_, dynamo_lan_proxy) = parse_socks5_proxy(dynamo_lan_tls["socks5Proxy"].as_str())
+            .unwrap()
+            .expect("HTTPS DynamoDB with exposeLan uses companion loopback proxy");
+        assert_eq!(dynamo_lan_proxy, proxy_port);
+
+        // Toggling exposeLan off on the saved profile switches to a single
+        // loopback proxy and releases the old companion proxy listener.
+        store.set(
+            "sshProfiles",
+            json!([
+                second.profile("target", "second secret", false),
+                first.profile("jump", "first secret", false),
+                second.profile("lan", "second secret", false),
+            ]),
+        );
+        let switched = resolve_ssh_tunnel(app.handle(), Some(&lan_route), DB_HOST, port, false)
+            .await
+            .unwrap();
+        assert_eq!(switched.local_port, switched.socks5_port);
+        assert_ne!(switched.local_port, Some(lan_port));
+        assert_eq!(switched.socks5_port, Some(proxy_port));
+        // The old LAN fixed-target listener must shut down, and releasing the
+        // primary owner must also shut down the reused proxy (proving the
+        // companion `{owner}:proxy` lease was released on mode switch).
+        for _ in 0..20 {
+            if TcpStream::connect((LOOPBACK, lan_port)).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            TcpStream::connect((LOOPBACK, lan_port)).await.is_err(),
+            "old LAN listener must close when exposeLan is disabled"
+        );
+        let tunnels = app.state::<TunnelManager>();
+        tunnels.release(&tunnel_owner(&route, DB_HOST, port, false));
+        tunnels.release(&tunnel_owner(&lan_route, DB_HOST, port, false));
+        for _ in 0..20 {
+            if TcpStream::connect((LOOPBACK, proxy_port)).await.is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(
+            TcpStream::connect((LOOPBACK, proxy_port)).await.is_err(),
+            "companion proxy lease must not keep the listener open after owners release"
+        );
     })
     .await
     .expect("SSH forwarding fixture timed out");
+}
+
+fn init_test_trust_dir() -> &'static std::path::Path {
+    use std::sync::LazyLock;
+    static TRUST_DIR: LazyLock<tempfile::TempDir> = LazyLock::new(|| {
+        let dir = tempfile::tempdir().unwrap();
+        crate::ssh::init_store_dir(dir.path());
+        dir
+    });
+    TRUST_DIR.path()
+}
+
+#[tokio::test]
+async fn plain_http_ip_literal_search_routes_through_local_ssh_forward() {
+    timeout(Duration::from_secs(15), async {
+        const REMOTE_IP: &str = "198.51.100.10";
+        let _ = init_test_trust_dir();
+        let es = MockServer::start().await;
+        let port = es.address().port();
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/_cluster/health"))
+            .and(matchers::header("host", format!("{REMOTE_IP}:{port}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"status": "green"})))
+            .expect(1)
+            .mount(&es)
+            .await;
+
+        let bastion = SshServer::start("secret", REMOTE_IP, *es.address()).await;
+        let app = mock_ssh_app();
+        let store = app
+            .store_builder(".store.dat")
+            .disable_auto_save()
+            .build()
+            .unwrap();
+        store.set(
+            "sshProfiles",
+            json!([bastion.profile("bastion", "secret", false)]),
+        );
+        let route = json!({"enabled": true, "profileIds": ["bastion"]});
+        let mut config = json!({
+            "type": "ELASTICSEARCH",
+            "host": REMOTE_IP,
+            "port": port,
+            "protocol": "http",
+            "sshTunnel": route,
+        });
+        resolve_ssh_in_place(app.handle(), &mut config)
+            .await
+            .unwrap();
+        assert_eq!(config["host"], LOOPBACK);
+        assert_eq!(config["tunnelOriginalHost"], REMOTE_IP);
+        assert_eq!(config["tunnelOriginalPort"], port);
+        assert!(config.get("socks5Proxy").is_none());
+
+        let body = crate::capabilities::es::execute_es_http(
+            "GET",
+            "/_cluster/health",
+            None,
+            &config,
+            None,
+        )
+        .await
+        .expect("IP-literal HTTP ES request must go through SSH tunnel");
+        assert!(body.contains("green"), "{body}");
+    })
+    .await
+    .expect("IP-literal SSH forwarding fixture timed out");
 }

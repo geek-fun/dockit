@@ -1,4 +1,4 @@
-use crate::common::dynamo::create_dynamo_client;
+use crate::common::dynamo::{create_cloudwatch_client, create_dynamo_client};
 use crate::common::ssh_bridge::resolve_ssh_in_place;
 use crate::dynamo::batch_write_item::{batch_write_item, BatchWriteInput};
 use crate::dynamo::cloudwatch_metrics::{get_table_metrics, CloudWatchInput};
@@ -170,13 +170,46 @@ pub async fn dynamo_api<R: Runtime>(
         }
         DynamoAuth::AccessKey { .. } => {}
     }
-    let config = build_config_builder(&credentials, None).load().await;
     let route = saved_dynamo_route(&app, options.connection_id.as_deref())?;
+    if options.operation == "GET_TABLE_METRICS" {
+        let cloudwatch_client = if let Some(route) = route {
+            let mut routed = dynamo_credentials_value(&credentials, route);
+            resolve_ssh_in_place(&app, &mut routed).await?;
+            create_cloudwatch_client(&routed, None).await?
+        } else {
+            let config = build_config_builder(&credentials, None).load().await;
+            CloudWatchClient::new(&config)
+        };
+        let period_hours = options
+            .payload
+            .as_ref()
+            .and_then(|p| p.get("period_hours"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(24);
+        let input = CloudWatchInput {
+            table_name: &options.table_name,
+            period_hours,
+        };
+        return match get_table_metrics(&cloudwatch_client, input).await {
+            Ok(response) => Ok(serde_json::to_string(&response).map_err(|e| e.to_string())?),
+            Err(e) => {
+                println!("Error: {}", e);
+                let error_response = ApiResponse {
+                    status: 500,
+                    message: e,
+                    data: None,
+                };
+                Ok(serde_json::to_string(&error_response).map_err(|e| e.to_string())?)
+            }
+        };
+    }
+
     let client = if let Some(route) = route {
         let mut routed = dynamo_credentials_value(&credentials, route);
         resolve_ssh_in_place(&app, &mut routed).await?;
         create_dynamo_client(&routed, None).await?
     } else {
+        let config = build_config_builder(&credentials, None).load().await;
         Client::new(&config)
     };
 
@@ -356,22 +389,6 @@ pub async fn dynamo_api<R: Runtime>(
                     data: None,
                 })
             }
-        }
-        "GET_TABLE_METRICS" => {
-            let cloudwatch_client = CloudWatchClient::new(&config);
-
-            let period_hours = options
-                .payload
-                .as_ref()
-                .and_then(|p| p.get("period_hours"))
-                .and_then(|v| v.as_i64())
-                .unwrap_or(24);
-
-            let input = CloudWatchInput {
-                table_name: &options.table_name,
-                period_hours,
-            };
-            get_table_metrics(&cloudwatch_client, input).await
         }
         "DESCRIBE_CONTINUOUS_BACKUPS" => {
             describe_continuous_backups(&client, &options.table_name).await
@@ -594,6 +611,18 @@ pub async fn dynamo_test_connection<R: Runtime>(
                     if let Some(v) = auth.get("sessionToken").and_then(|v| v.as_str()) {
                         if !v.is_empty() {
                             normalized.insert("sessionToken".to_string(), serde_json::json!(v));
+                        }
+                    }
+                    if matches!(kind, "sso" | "assumeRole")
+                        && normalized
+                            .get("region")
+                            .and_then(|v| v.as_str())
+                            .is_none_or(str::is_empty)
+                    {
+                        if let Some(v) = auth.get("region").and_then(|v| v.as_str()) {
+                            if !v.is_empty() {
+                                normalized.insert("region".to_string(), serde_json::json!(v));
+                            }
                         }
                     }
                 }

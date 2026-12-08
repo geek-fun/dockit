@@ -21,22 +21,26 @@ pub(crate) async fn execute_es_http(
     extra_root_certs: Option<Vec<reqwest::Certificate>>,
 ) -> Result<String, String> {
     let ssl = crate::common::es::get_es_ssl_flag(config);
-    let headers = crate::common::es::build_es_headers(config);
+    let mut headers = crate::common::es::build_es_headers(config);
     let tunnel_original_host = config
         .get("tunnelOriginalHost")
         .and_then(|v| v.as_str())
         .filter(|h| !h.is_empty());
 
-    // Tunneled connections keep the original hostname for SNI / certificate
-    // validation and only redirect TCP to the local tunnel endpoint via a
-    // DNS override (issue #472). Proxy bypass ("none") so a system proxy
-    // cannot hijack tunnel traffic.
+    // Dynamic proxy mode keeps the original host and port (TLS SNI / IP SANs /
+    // certificate validation). Fixed-target plain-HTTP / IP-literal forwards
+    // connect directly to 127.0.0.1 because hyper-util skips custom DNS
+    // resolvers for IP literals.
     let (base_url, client) = match tunnel_original_host {
         Some(original_host) => {
-            let local_port = config
+            let config_port = config
                 .get("port")
                 .and_then(|v| v.as_u64())
                 .ok_or("Missing port in connection config")? as u16;
+            let original_port = config
+                .get("tunnelOriginalPort")
+                .and_then(|v| v.as_u64())
+                .and_then(|port| u16::try_from(port).ok());
             let trimmed = original_host.trim();
             let host = trimmed
                 .trim_start_matches("http://")
@@ -54,35 +58,72 @@ pub(crate) async fn execute_es_http(
             } else {
                 "http"
             };
-            let base = format!("{}://{}:{}", protocol, host, local_port);
             let socks5_proxy = config
                 .get("socks5Proxy")
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty());
-            let client = match socks5_proxy {
-                // Socks5 mode: route through the local SOCKS5 proxy, TLS keeps
-                // the real hostname (no DNS override needed).
-                Some(proxy) => crate::common::http_client::create_http_client(
-                    "manual",
-                    Some(format!("socks5h://{}", proxy)),
-                    Some(ssl),
-                    None,
-                    None,
-                    extra_root_certs,
-                ),
-                None => crate::common::http_client::create_http_client(
-                    "none",
-                    None,
-                    Some(ssl),
-                    None,
-                    Some((
-                        host.to_string(),
-                        SocketAddr::from(([127, 0, 0, 1], local_port)),
-                    )),
-                    extra_root_certs,
-                ),
-            };
-            (base, client)
+            match socks5_proxy {
+                // Dynamic proxy mode: route through the local SOCKS5 proxy,
+                // keeping the real hostname/IP and remote port.
+                Some(proxy) => {
+                    let target_port = original_port.unwrap_or(config_port);
+                    let authority_host = if host.contains(':') && !host.starts_with('[') {
+                        format!("[{host}]")
+                    } else {
+                        host.to_string()
+                    };
+                    let base = format!("{}://{}:{}", protocol, authority_host, target_port);
+                    let client = crate::common::http_client::create_http_client(
+                        "manual",
+                        Some(format!("socks5h://{}", proxy)),
+                        Some(ssl),
+                        None,
+                        None,
+                        extra_root_certs,
+                    );
+                    (base, client)
+                }
+                None if protocol == "http" || crate::common::http_client::is_ip_literal(host) => {
+                    let default_port = if protocol == "https" { 443 } else { 80 };
+                    if !headers.contains_key(reqwest::header::HOST) {
+                        if let Some(host_header) = crate::common::http_client::format_host_header(
+                            host,
+                            original_port,
+                            default_port,
+                        ) {
+                            if let Ok(value) = reqwest::header::HeaderValue::from_str(&host_header)
+                            {
+                                headers.insert(reqwest::header::HOST, value);
+                            }
+                        }
+                    }
+                    let base = format!("{}://127.0.0.1:{}", protocol, config_port);
+                    let client = crate::common::http_client::create_http_client(
+                        "none",
+                        None,
+                        Some(ssl),
+                        None,
+                        None,
+                        extra_root_certs,
+                    );
+                    (base, client)
+                }
+                None => {
+                    let base = format!("{}://{}:{}", protocol, host, config_port);
+                    let client = crate::common::http_client::create_http_client(
+                        "none",
+                        None,
+                        Some(ssl),
+                        None,
+                        Some((
+                            host.to_string(),
+                            SocketAddr::from(([127, 0, 0, 1], config_port)),
+                        )),
+                        extra_root_certs,
+                    );
+                    (base, client)
+                }
+            }
         }
         None => {
             let base = crate::common::es::build_es_base_url(config)?;
@@ -938,6 +979,38 @@ mod tests {
             result.unwrap().contains("\"status\":200"),
             "expected 200 from TLS server"
         );
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[tokio::test]
+    async fn test_execute_es_http_tunnel_plain_http_ip_literal_reaches_local_tunnel() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/_cat/indices"))
+            .and(header("host", "198.51.100.10:9200"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"ok":true}"#))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let config = json!({
+            "host": "127.0.0.1",
+            "port": server.address().port(),
+            "protocol": "http",
+            "tunnelOriginalHost": "198.51.100.10",
+            "tunnelOriginalPort": 9200,
+        });
+
+        let result = super::execute_es_http("GET", "/_cat/indices", None, &config, None).await;
+        assert!(
+            result.is_ok(),
+            "IP-literal tunneled ES request must succeed, got: {:?}",
+            result.err()
+        );
+        assert!(result.unwrap().contains("\"ok\":true"));
     }
 
     #[cfg(not(target_os = "windows"))]

@@ -47,6 +47,21 @@ fn apply_socks5_proxy(client_options: &mut ClientOptions, socks5_port: Option<u1
     }
 }
 
+fn remote_target(config: &MongoConnectionConfig) -> (String, u16) {
+    if let MongoAuth::Uri { uri } = &config.auth {
+        if let Ok(parsed) = Url::parse(uri) {
+            if parsed.scheme() == "mongodb" {
+                if let Some(host) = parsed.host_str() {
+                    if !host.is_empty() && !host.contains(',') {
+                        return (host.to_owned(), parsed.port().unwrap_or(27017));
+                    }
+                }
+            }
+        }
+    }
+    (config.host.clone(), config.port)
+}
+
 fn build_uri_tunneled(
     config: &MongoConnectionConfig,
     tunnel_port: Option<u16>,
@@ -142,11 +157,12 @@ pub async fn mongo_test_connection(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_mongo_tunnel;
+    use crate::common::ssh_bridge::resolve_ssh_tunnel;
 
     let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
+    let (remote_host, remote_port) = remote_target(&config);
     let endpoint =
-        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
+        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &remote_host, remote_port, false).await?;
     let tp = endpoint
         .local_port
         .filter(|_| endpoint.socks5_port.is_none());
@@ -960,11 +976,12 @@ pub async fn mongo_execute_query(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_mongo_tunnel;
+    use crate::common::ssh_bridge::resolve_ssh_tunnel;
 
     let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
+    let (remote_host, remote_port) = remote_target(&config);
     let endpoint =
-        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
+        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &remote_host, remote_port, false).await?;
     let tp = endpoint
         .local_port
         .filter(|_| endpoint.socks5_port.is_none());
@@ -1033,15 +1050,16 @@ pub async fn mongo_export_documents(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_mongo_tunnel;
+    use crate::common::ssh_bridge::resolve_ssh_tunnel;
 
     crate::entitlement::ensure_local_ultimate(
         &app.state::<crate::entitlement::EntitlementState>(),
         "Import/Export",
     )?;
 
+    let (remote_host, remote_port) = remote_target(&config);
     let endpoint =
-        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
+        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &remote_host, remote_port, false).await?;
     let result = {
         let client = build_client_tunneled(
             &config,
@@ -1127,15 +1145,16 @@ pub async fn mongo_import_documents(
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
     use crate::common::response::ApiResponse;
-    use crate::common::ssh_bridge::resolve_mongo_tunnel;
+    use crate::common::ssh_bridge::resolve_ssh_tunnel;
 
     crate::entitlement::ensure_local_ultimate(
         &app.state::<crate::entitlement::EntitlementState>(),
         "Import/Export",
     )?;
 
+    let (remote_host, remote_port) = remote_target(&config);
     let endpoint =
-        resolve_mongo_tunnel(&app, ssh_tunnel.as_ref(), &config.host, config.port).await?;
+        resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &remote_host, remote_port, false).await?;
     let client = match build_client_tunneled(
         &config,
         endpoint
@@ -1380,6 +1399,32 @@ mod tests {
             uri.contains("mongo.example.com:27018"),
             "Socks5 URI must keep the real host, got: {}",
             uri
+        );
+    }
+
+    #[test]
+    fn remote_target_extracts_host_and_port_from_single_host_uri() {
+        let mut config = uri_config("mongodb://user:pass@mongo.internal:27018/app?tls=true");
+        config.host = String::new();
+        config.port = 0;
+        assert_eq!(
+            remote_target(&config),
+            ("mongo.internal".to_string(), 27018)
+        );
+
+        let default_port = uri_config("mongodb://mongo.internal/app");
+        assert_eq!(
+            remote_target(&default_port),
+            ("mongo.internal".to_string(), 27017)
+        );
+
+        let multi = uri_config("mongodb://a.internal:27017,b.internal:27017/app");
+        assert_eq!(remote_target(&multi), (multi.host.clone(), multi.port));
+
+        let non_uri = tls_config(Some(true));
+        assert_eq!(
+            remote_target(&non_uri),
+            ("mongo.example.com".to_string(), 27017)
         );
     }
 }

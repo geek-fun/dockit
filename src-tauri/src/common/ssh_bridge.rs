@@ -82,37 +82,25 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
         );
 
     // DynamoDB region-only config: derive the AWS default endpoint so the
-    // tunnel targets it and downstream clients read the rewritten local
-    // endpoint (capability path otherwise bypasses the tunnel).
+    // tunnel targets it and downstream clients read the endpoint if needed.
     if let Some(derived) = derive_region_endpoint(config) {
         if let Some(obj) = config.as_object_mut() {
             obj.insert("endpointUrl".to_string(), serde_json::json!(derived));
+            obj.insert("tunnelDerivedEndpoint".to_string(), serde_json::json!(true));
         }
     }
 
     // Read original endpointUrl before mutable borrow
     let has_endpoint_url = config.get("endpointUrl").and_then(|v| v.as_str()).is_some();
-    let scheme = config
-        .get("endpointUrl")
-        .and_then(|v| v.as_str())
-        .and_then(|u| url::Url::parse(u).ok())
-        .map(|u| u.scheme().to_string())
-        .filter(|s| s == "http" || s == "https")
-        .unwrap_or_else(|| "http".to_string());
 
     let force_port_forward = force_port_forward_for(config);
 
-    let mongo = config
-        .get("type")
-        .and_then(Value::as_str)
-        .is_some_and(|kind| kind.eq_ignore_ascii_case("mongodb"));
-    let endpoint = resolve_tunnel(
+    let endpoint = resolve_ssh_tunnel(
         app,
         ssh.as_ref(),
         &remote_host,
         remote_port,
         force_port_forward,
-        mongo,
     )
     .await?;
     if let Some(obj) = config.as_object_mut() {
@@ -126,9 +114,7 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
             obj.insert("port".to_string(), serde_json::json!(endpoint.port));
         }
         if has_endpoint_url && !socks5_mode {
-            if scheme == "https" {
-                obj.insert("tunnelLocalPort".to_string(), serde_json::json!(local_port));
-            } else if let Some(url) = obj.get("endpointUrl").and_then(|v| v.as_str()) {
+            if let Some(url) = obj.get("endpointUrl").and_then(|v| v.as_str()) {
                 let mut local = url::Url::parse(url).map_err(|e| e.to_string())?;
                 local
                     .set_host(Some("127.0.0.1"))
@@ -148,6 +134,10 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
         obj.insert(
             "tunnelOriginalHost".to_string(),
             serde_json::json!(original_host),
+        );
+        obj.insert(
+            "tunnelOriginalPort".to_string(),
+            serde_json::json!(remote_port),
         );
     }
     Ok(())
@@ -268,34 +258,18 @@ fn derive_region_endpoint(config: &Value) -> Option<String> {
 /// TunnelManager and is reused for subsequent calls with the same config.
 /// Callers use `endpoint.host` / `endpoint.port` and do NOT clean up.
 ///
-/// `force_port_forward` forces port-forward mode (plain-HTTP targets like
-/// DynamoDB Local).
+/// `force_port_forward` forces fixed-target local forwarding for cleartext
+/// HTTP targets (plain-HTTP ES/OpenSearch/EasySearch and DynamoDB Local).
+/// All other targets (HTTPS and MongoDB) always receive a loopback dynamic
+/// proxy in `socks5_port` (even when `expose_lan` keeps a fixed-target LAN
+/// listener in `local_port`), preserving the original hostname and port for
+/// TLS SNI, IP SANs, and AWS SigV4 signing.
 pub async fn resolve_ssh_tunnel<R: Runtime>(
     app: &AppHandle<R>,
     ssh: Option<&Value>,
     host: &str,
     port: u16,
     force_port_forward: bool,
-) -> Result<TunnelEndpoint, String> {
-    resolve_tunnel(app, ssh, host, port, force_port_forward, false).await
-}
-
-pub async fn resolve_mongo_tunnel<R: Runtime>(
-    app: &AppHandle<R>,
-    ssh: Option<&Value>,
-    host: &str,
-    port: u16,
-) -> Result<TunnelEndpoint, String> {
-    resolve_tunnel(app, ssh, host, port, false, true).await
-}
-
-async fn resolve_tunnel<R: Runtime>(
-    app: &AppHandle<R>,
-    ssh: Option<&Value>,
-    host: &str,
-    port: u16,
-    force_port_forward: bool,
-    mongo: bool,
 ) -> Result<TunnelEndpoint, String> {
     let direct = TunnelEndpoint {
         host: host.to_owned(),
@@ -312,6 +286,7 @@ async fn resolve_tunnel<R: Runtime>(
     // The owner follows the authored configuration. The pool separately keys
     // reuse by ordered, resolved endpoints and forwarding parameters.
     let owner = tunnel_owner(ssh, host, port, force_port_forward);
+    let proxy_owner = format!("{owner}:proxy");
     let tunnels = app.state::<TunnelManager>();
     let Some(local_port) = start_transport_layers(
         &owner,
@@ -323,11 +298,13 @@ async fn resolve_tunnel<R: Runtime>(
     )
     .await?
     else {
+        tunnels.release(&proxy_owner);
         return Ok(direct);
     };
-    let proxy_port = if mongo && !dynamic {
-        // Keep the LAN listener a fixed-target forward. The MongoDB driver
-        // uses a separate loopback proxy so TLS sees the original name.
+    let proxy_port = if !force_port_forward && !dynamic {
+        // Keep the LAN listener a fixed-target forward for external callers,
+        // and run a companion loopback proxy (SOCKS5 + HTTP CONNECT) so in-app
+        // HTTPS and MongoDB clients keep the original hostname and port.
         let loopback = layers
             .into_iter()
             .map(|layer| {
@@ -336,16 +313,9 @@ async fn resolve_tunnel<R: Runtime>(
                 crate::ssh::TransportLayerConfig::Ssh(config)
             })
             .collect::<Vec<_>>();
-        start_transport_layers(
-            &format!("{owner}:mongo"),
-            &loopback,
-            host,
-            port,
-            tunnels.inner(),
-            false,
-        )
-        .await?
+        start_transport_layers(&proxy_owner, &loopback, host, port, tunnels.inner(), false).await?
     } else {
+        tunnels.release(&proxy_owner);
         dynamic.then_some(local_port)
     };
     let proxied = proxy_port.is_some();
