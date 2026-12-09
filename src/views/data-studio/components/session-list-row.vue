@@ -216,13 +216,14 @@ const abortRename = () => {
 <style scoped>
 .session-row {
   position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
   min-height: 32px;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   cursor: pointer;
@@ -236,7 +237,7 @@ const abortRename = () => {
 }
 
 .session-row:hover {
-  background: hsl(var(--muted));
+  background: var(--list-hover-bg);
 }
 
 .session-row:active:not(.session-row--renaming) {
@@ -248,7 +249,11 @@ const abortRename = () => {
 }
 
 .session-row--active {
-  background: hsl(var(--muted));
+  background: var(--list-active-bg);
+}
+
+.session-row--active:hover {
+  background: var(--list-active-hover-bg);
 }
 
 .session-row--archived {
@@ -283,12 +288,26 @@ const abortRename = () => {
   flex: 1;
   min-width: 0;
   font-size: var(--font-size-body);
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.4;
-  color: hsl(var(--foreground));
+  color: hsl(var(--foreground) / 0.72);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color 140ms ease;
+}
+
+.session-row:hover .session-name {
+  color: hsl(var(--foreground));
+}
+
+.session-row--active .session-name {
+  font-weight: 500;
+  color: hsl(var(--foreground));
+}
+
+.session-row--active .session-time {
+  color: hsl(var(--foreground) / 0.65);
 }
 
 .session-right {

@@ -252,7 +252,7 @@ const {
   left: 0;
   top: 0;
   z-index: 2;
-  background-color: hsl(var(--border));
+  background-color: hsl(var(--primary));
   border-radius: 0 2px 2px 0;
   pointer-events: none;
   transform-origin: center center;
@@ -268,17 +268,16 @@ const {
   top: 0;
   z-index: 0;
   border-radius: 8px;
-  background-color: hsl(var(--accent));
-  box-shadow: var(--liquid-sheen);
-  opacity: 0;
+  background-color: var(--list-active-bg);
+  opacity: 1;
   pointer-events: none;
   transform-origin: center center;
-  transition: opacity 200ms ease-out;
+  transition: box-shadow 180ms ease-out;
 }
 
 .aside-liquid-wash--moving {
-  opacity: 0.9;
-  will-change: transform, width, height, opacity;
+  box-shadow: var(--liquid-sheen);
+  will-change: transform, width, height;
 }
 
 .main-nav {
@@ -336,7 +335,7 @@ const {
   bottom: 0;
   left: 0;
   width: 3px;
-  background-color: hsl(var(--border));
+  background-color: hsl(var(--primary));
   opacity: 0;
   transform: scaleY(0.45);
   transform-origin: center;

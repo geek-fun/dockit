@@ -102,9 +102,9 @@ watch(
 }
 
 .setting-tabs-list {
-  --tabs-indicator-bg: hsl(var(--accent));
-  --tabs-indicator-radius: 6px;
-  --tabs-indicator-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --tabs-indicator-bg: var(--list-active-bg);
+  --tabs-indicator-radius: 8px;
+  --tabs-indicator-shadow: none;
 }
 
 .setting-container :deep([role='tabpanel'][data-state='active']) {
