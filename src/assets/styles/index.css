@@ -80,6 +80,8 @@
     --list-hover-bg: hsl(var(--foreground) / 0.045);
     --list-active-bg: hsl(var(--foreground) / 0.09);
     --list-active-hover-bg: hsl(var(--foreground) / 0.115);
+    --press-open-opacity: 0.05;
+    --press-active-opacity: 0.075;
 
     /* File type glass icons */
     --file-icon-shadow: rgba(15, 23, 42, 0.11);
@@ -170,9 +172,13 @@
       inset 0 1px 0 hsl(var(--foreground) / 0.14);
     --liquid-sheen:
       inset 0 1px 0 hsl(0 0% 100% / 0.14), 0 4px 14px -4px hsl(0 0% 0% / 0.45);
-    --list-hover-bg: hsl(var(--foreground) / 0.06);
-    --list-active-bg: hsl(var(--foreground) / 0.12);
-    --list-active-hover-bg: hsl(var(--foreground) / 0.15);
+    --list-hover-bg: hsl(var(--muted));
+    --list-active-bg: hsl(var(--accent));
+    --list-active-hover-bg: hsl(var(--accent));
+    --tabs-pill-bg: hsl(var(--accent));
+    --tabs-pill-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.09), 0 1px 3px 0 hsl(0 0% 0% / 0.35);
+    --press-open-opacity: 0.06;
+    --press-active-opacity: 0.1;
 
     /* File type glass icons */
     --file-icon-shadow: rgba(0, 0, 0, 0.45);
@@ -280,11 +286,11 @@
   }
 
   .ui-pressable:is([data-state='open']):not(:disabled, [aria-disabled='true'], [data-disabled])::after {
-    opacity: 0.08;
+    opacity: var(--press-open-opacity, 0.05);
   }
 
   .ui-pressable:active:not(:disabled, [aria-disabled='true'], [data-disabled])::after {
-    opacity: 0.14;
+    opacity: var(--press-active-opacity, 0.075);
   }
 
   @media (prefers-reduced-motion: reduce) {
