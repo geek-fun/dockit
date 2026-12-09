@@ -2,7 +2,7 @@
   <div class="setting-container">
     <Tabs v-model="activeTab" orientation="vertical" class="h-full flex">
       <TabsList
-        class="flex flex-col h-full w-[200px] justify-start rounded-none border-r border-border bg-background p-2 gap-1"
+        class="setting-tabs-list flex flex-col h-full w-[200px] justify-start rounded-none border-r border-border bg-background p-2 gap-1"
       >
         <TabsTrigger
           value="Basic"
@@ -99,6 +99,12 @@ watch(
 .setting-container {
   height: 100%;
   width: 100%;
+}
+
+.setting-tabs-list {
+  --tabs-indicator-bg: hsl(var(--accent));
+  --tabs-indicator-radius: 6px;
+  --tabs-indicator-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05);
 }
 
 .setting-container :deep([role='tabpanel'][data-state='active']) {

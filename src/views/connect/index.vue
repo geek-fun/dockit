@@ -272,6 +272,9 @@ onUnmounted(() => {
   height: auto;
   padding: 0;
   border-bottom: 1px solid hsl(var(--border));
+  --tabs-indicator-bg: hsl(var(--card));
+  --tabs-indicator-radius: 0px;
+  --tabs-indicator-shadow: none;
 }
 
 .tab-trigger-wrapper {

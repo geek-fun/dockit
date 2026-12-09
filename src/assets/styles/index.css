@@ -75,6 +75,8 @@
     --chat-user-glass-shadow:
       0 1px 2px hsl(var(--foreground) / 0.04), 0 6px 16px -4px hsl(var(--foreground) / 0.08),
       inset 0 1px 0 hsl(0 0% 100% / 0.9);
+    --liquid-sheen:
+      inset 0 1px 0 hsl(0 0% 100% / 0.85), 0 4px 12px -4px hsl(0 0% 0% / 0.14);
 
     /* File type glass icons */
     --file-icon-shadow: rgba(15, 23, 42, 0.11);
@@ -163,6 +165,8 @@
     --chat-user-glass-shadow:
       0 1px 2px hsl(0 0% 0% / 0.28), 0 8px 20px -6px hsl(0 0% 0% / 0.48),
       inset 0 1px 0 hsl(var(--foreground) / 0.14);
+    --liquid-sheen:
+      inset 0 1px 0 hsl(0 0% 100% / 0.14), 0 4px 14px -4px hsl(0 0% 0% / 0.45);
 
     /* File type glass icons */
     --file-icon-shadow: rgba(0, 0, 0, 0.45);

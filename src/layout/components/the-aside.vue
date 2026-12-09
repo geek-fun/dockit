@@ -1,12 +1,33 @@
 <template>
-  <aside class="left-aside bg-chrome" :class="{ 'left-aside--seamless': props.hideDivider }">
+  <aside
+    ref="asideRef"
+    class="left-aside bg-chrome"
+    :class="{
+      'left-aside--seamless': props.hideDivider,
+      'left-aside--liquid-ready': asideBarVisible,
+    }"
+  >
+    <span
+      v-show="asideWashVisible"
+      aria-hidden="true"
+      class="aside-liquid-wash"
+      :class="{ 'aside-liquid-wash--moving': asideWashMoving }"
+      :style="asideWashStyle"
+    />
+    <span
+      v-show="asideBarVisible"
+      aria-hidden="true"
+      class="aside-liquid-bar"
+      :class="{ 'aside-liquid-bar--moving': asideBarMoving }"
+      :style="asideBarStyle"
+    />
     <div
       class="shrink-0 h-[var(--app-rail-top-inset,0px)]"
       data-tauri-drag-region
       aria-hidden="true"
     />
     <TooltipProvider disable-hoverable-content>
-      <div class="main-nav">
+      <div ref="mainNavRef" class="main-nav">
         <the-aside-icon
           v-for="item in mainNavList"
           :key="item.path"
@@ -61,6 +82,7 @@ import TheAsideIcon from './the-aside-icon.vue';
 import UserChip from './user-chip.vue';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { ProBadge } from '@/components/upgrade';
+import { useLiquidIndicator } from '@/composables';
 
 const props = defineProps<{
   hideDivider?: boolean;
@@ -165,10 +187,52 @@ const navClick = (item: RouteItem) => {
     }
   }
 };
+const asideRef = ref<HTMLElement | null>(null);
+const mainNavRef = ref<HTMLElement | null>(null);
+const getActiveNavButton = () =>
+  asideRef.value?.querySelector<HTMLElement>('button.icon-item.active') ?? null;
+
+const {
+  visible: asideBarVisible,
+  isMoving: asideBarMoving,
+  indicatorStyle: asideBarStyle,
+} = useLiquidIndicator({
+  containerRef: asideRef,
+  scrollRef: mainNavRef,
+  getActiveElement: getActiveNavButton,
+  watchSources: [() => route.path],
+  jellyIntensity: 0,
+  mapRect: rect => ({
+    left: 0,
+    top: rect.top,
+    width: 3,
+    height: rect.height,
+  }),
+});
+
+const {
+  visible: asideWashVisible,
+  isMoving: asideWashMoving,
+  indicatorStyle: asideWashStyle,
+} = useLiquidIndicator({
+  containerRef: asideRef,
+  scrollRef: mainNavRef,
+  getActiveElement: getActiveNavButton,
+  watchSources: [() => route.path],
+  jellyIntensity: 1,
+  mapRect: rect => ({
+    left: 8,
+    top: rect.top,
+    width: Math.max(24, rect.width - 16),
+    height: rect.height,
+  }),
+});
 </script>
 
 <style scoped>
 .left-aside {
+  position: relative;
+  isolation: isolate;
   width: var(--app-nav-rail-width);
   height: 100%;
   flex-shrink: 0;
@@ -183,9 +247,50 @@ const navClick = (item: RouteItem) => {
   border-right-color: transparent;
 }
 
+.aside-liquid-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  background-color: hsl(var(--border));
+  border-radius: 0 2px 2px 0;
+  pointer-events: none;
+  transform-origin: center center;
+}
+
+.aside-liquid-bar--moving {
+  will-change: transform, height;
+}
+
+.aside-liquid-wash {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 8px;
+  background-color: hsl(var(--accent));
+  box-shadow: var(--liquid-sheen);
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: center center;
+  transition: opacity 200ms ease-out;
+}
+
+.aside-liquid-wash--moving {
+  opacity: 0.9;
+  will-change: transform, width, height, opacity;
+}
+
 .main-nav {
+  position: relative;
+  z-index: 1;
   flex: 1;
   height: 0;
+}
+
+.samll-nav {
+  position: relative;
+  z-index: 1;
 }
 
 .icon-item {
@@ -246,6 +351,10 @@ const navClick = (item: RouteItem) => {
   transform: scaleY(1);
 }
 
+.left-aside--liquid-ready .icon-item::before {
+  opacity: 0;
+}
+
 .icon-item.active > span:first-child {
   opacity: 1;
 }
@@ -256,6 +365,7 @@ const navClick = (item: RouteItem) => {
 
 @media (prefers-reduced-motion: reduce) {
   .left-aside,
+  .aside-liquid-wash,
   .icon-item > span:first-child,
   .icon-item::before {
     transition: none;
