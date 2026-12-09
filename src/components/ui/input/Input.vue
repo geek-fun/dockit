@@ -26,7 +26,7 @@ const modelValue = useVModel(props, 'modelValue', emits, {
     v-bind="inputProps"
     :class="
       cn(
-        'flex h-8 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50',
+        'flex h-8 w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm transition-[border-color,box-shadow] duration-150 motion-reduce:transition-none file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50',
         props.class,
       )
     "

@@ -33,7 +33,7 @@
       >
         <div
           :class="[
-            'flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-all min-w-[120px]',
+            'ui-pressable flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-[border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none min-w-[120px]',
             editorConfig.fontWeight === 'normal'
               ? 'border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20'
               : 'border-input hover:border-primary/50 hover:bg-accent/50',
@@ -47,7 +47,7 @@
         </div>
         <div
           :class="[
-            'flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-all min-w-[120px]',
+            'ui-pressable flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-[border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none min-w-[120px]',
             editorConfig.fontWeight === '500'
               ? 'border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20'
               : 'border-input hover:border-primary/50 hover:bg-accent/50',
@@ -61,7 +61,7 @@
         </div>
         <div
           :class="[
-            'flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-all min-w-[120px]',
+            'ui-pressable flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-[border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none min-w-[120px]',
             editorConfig.fontWeight === 'bold'
               ? 'border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20'
               : 'border-input hover:border-primary/50 hover:bg-accent/50',

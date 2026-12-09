@@ -58,6 +58,13 @@
     /* Spacing */
     --tool-bar-height: 36px;
 
+    /* Motion */
+    --motion-press: 100ms;
+    --motion-fast: 150ms;
+    --motion-normal: 200ms;
+    --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --motion-ease-panel: cubic-bezier(0.32, 0, 0.24, 1);
+
     /* Chat user glass bubble */
     --chat-user-glass-bg: linear-gradient(
       180deg,
@@ -212,7 +219,6 @@
   /* stylelint-disable-next-line at-rule-no-unknown */
   body {
     @apply bg-background text-foreground;
-    transition: 0.3s;
     font-size: var(--font-size-form);
   }
 
@@ -240,6 +246,45 @@
 
   :where(button[aria-disabled='true'], [role='button'][aria-disabled='true']) {
     cursor: not-allowed;
+  }
+
+  /* Geometry-stable pressed scrim — invisible at rest, subtle on active press */
+  :where(.ui-pressable) {
+    position: relative;
+  }
+
+  .ui-pressable::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-color: hsl(var(--foreground));
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ui-pressable::after {
+      transition: opacity var(--motion-press, 100ms) ease-out;
+    }
+  }
+
+  .ui-pressable:is([data-state='open']):not(:disabled, [aria-disabled='true'], [data-disabled])::after {
+    opacity: 0.08;
+  }
+
+  .ui-pressable:active:not(:disabled, [aria-disabled='true'], [data-disabled])::after {
+    opacity: 0.14;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-in,
+    .animate-out,
+    .animate-spin,
+    .animate-pulse,
+    .animate-bounce {
+      animation: none !important;
+    }
   }
 
   /* macOS scrollable container utility */

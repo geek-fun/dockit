@@ -190,7 +190,10 @@ watch(searchQuery, () => {
         <template v-else>
           <span v-if="selectedLabel" class="truncate">{{ selectedLabel }}</span>
           <span v-else class="text-muted-foreground truncate">{{ placeholder }}</span>
-          <span class="i-carbon-chevron-down h-4 w-4 ml-2 shrink-0 opacity-50" />
+          <span
+            class="i-carbon-chevron-down h-4 w-4 ml-2 shrink-0 opacity-50 transition-transform duration-150 motion-reduce:transition-none"
+            :class="{ 'rotate-180': open }"
+          />
         </template>
       </Button>
     </PopoverTrigger>
@@ -220,7 +223,7 @@ watch(searchQuery, () => {
                 : undefined
             "
             :class="[
-              'relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground',
+              'ui-pressable relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-150 motion-reduce:transition-none hover:bg-accent hover:text-accent-foreground',
               option.disabled && 'pointer-events-none opacity-50',
               option.value === modelValue && 'bg-accent text-accent-foreground',
               navigableItems[highlightedIndex]?.type === 'option' &&
@@ -266,7 +269,7 @@ watch(searchQuery, () => {
             role="option"
             :data-highlighted="navigableItems[highlightedIndex]?.type === 'create' ? '' : undefined"
             :class="[
-              'relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none text-[#18a058] italic hover:bg-accent transition-colors',
+              'ui-pressable relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none text-[#18a058] italic hover:bg-accent transition-colors duration-150 motion-reduce:transition-none',
               navigableItems[highlightedIndex]?.type === 'create' && 'bg-accent',
             ]"
             @click="selectOption(searchQuery.trim())"

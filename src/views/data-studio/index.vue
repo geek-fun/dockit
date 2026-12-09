@@ -233,23 +233,25 @@
               <template #toolbar-left>
                 <div class="toolbox-row-prepend">
                   <!-- Connected source chips -->
-                  <button
-                    v-for="(source, idx) in activeSessionSources"
-                    :key="source.sourceId"
-                    class="source-chip"
-                    :disabled="isActiveArchived"
-                    :title="$t('dataStudio.modifySource.title')"
-                    @click="openModifyModal(idx)"
-                  >
-                    <span class="i-carbon-data-base h-3.5 w-3.5 shrink-0" />
-                    <span class="source-chip-name">{{ source.alias }}</span>
-                    <span class="source-chip-edit i-carbon-settings h-3 w-3" />
-                  </button>
+                  <TransitionGroup name="chip-list">
+                    <button
+                      v-for="(source, idx) in activeSessionSources"
+                      :key="source.sourceId"
+                      class="source-chip ui-pressable"
+                      :disabled="isActiveArchived"
+                      :title="$t('dataStudio.modifySource.title')"
+                      @click="openModifyModal(idx)"
+                    >
+                      <span class="i-carbon-data-base h-3.5 w-3.5 shrink-0" />
+                      <span class="source-chip-name">{{ source.alias }}</span>
+                      <span class="source-chip-edit i-carbon-settings h-3 w-3" />
+                    </button>
+                  </TransitionGroup>
 
                   <!-- Add source dropdown -->
                   <div ref="addSourcePickerRef" class="add-source-picker">
                     <button
-                      class="icon-button-sm"
+                      class="icon-button-sm ui-pressable"
                       :disabled="isActiveArchived"
                       :aria-expanded="addSourceOpen"
                       :title="$t('dataStudio.addSource.title')"
@@ -282,7 +284,7 @@
                           <button
                             v-for="conn in filteredAddConnections"
                             :key="String(conn.id)"
-                            class="add-source-item"
+                            class="add-source-item ui-pressable"
                             :class="{
                               'add-source-item--selected': addSourceSelectedId === String(conn.id),
                             }"
@@ -321,7 +323,10 @@
                           </div>
                           <div class="add-source-mode-row">
                             <button
-                              :class="['mode-btn', addSourceMode === 'Ask' && 'mode-btn--active']"
+                              :class="[
+                                'mode-btn ui-pressable',
+                                addSourceMode === 'Ask' && 'mode-btn--active',
+                              ]"
                               @click="addSourceMode = 'Ask'"
                             >
                               <span class="i-carbon-locked h-3.5 w-3.5" />
@@ -329,7 +334,7 @@
                             </button>
                             <button
                               :class="[
-                                'mode-btn',
+                                'mode-btn ui-pressable',
                                 addSourceMode === 'Inherit' && 'mode-btn--active',
                               ]"
                               @click="addSourceMode = 'Inherit'"
@@ -350,7 +355,7 @@
                             }}
                           </span>
                           <button
-                            class="add-source-connect-btn"
+                            class="add-source-connect-btn ui-pressable"
                             :disabled="!addSourceSelectedId || addingSource"
                             @click="confirmAddSource"
                           >
@@ -365,7 +370,7 @@
                   <!-- Permission mode picker -->
                   <div class="permission-picker">
                     <button
-                      class="permission-trigger"
+                      class="permission-trigger ui-pressable"
                       :disabled="activeSessionSources.length === 0 || isActiveArchived"
                       :aria-expanded="permissionMenuOpen"
                       :title="$t('dataStudio.modifySource.accessPermissions')"
@@ -392,45 +397,47 @@
                       </span>
                       <span class="i-carbon-chevron-down h-3 w-3 permission-trigger-chevron" />
                     </button>
-                    <div v-if="permissionMenuOpen" class="permission-menu">
-                      <div class="permission-menu-title">
-                        {{ $t('dataStudio.modifySource.approvalMode') }}
+                    <Transition name="menu-rise">
+                      <div v-if="permissionMenuOpen" class="permission-menu">
+                        <div class="permission-menu-title">
+                          {{ $t('dataStudio.modifySource.approvalMode') }}
+                        </div>
+                        <button
+                          class="permission-menu-item ui-pressable"
+                          :class="{
+                            'permission-menu-item--active': sessionPermissionsMode === 'Ask',
+                          }"
+                          :title="$t('dataStudio.modifySource.askHelp')"
+                          @click="setAutoMode(false)"
+                        >
+                          <span class="i-carbon-locked h-4 w-4 permission-menu-icon" />
+                          <span class="permission-menu-label">
+                            {{ $t('dataStudio.modifySource.modeDefault') }}
+                          </span>
+                          <span
+                            v-if="sessionPermissionsMode === 'Ask'"
+                            class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
+                          />
+                        </button>
+                        <button
+                          class="permission-menu-item ui-pressable"
+                          :class="{
+                            'permission-menu-item--active': sessionPermissionsMode === 'Auto',
+                          }"
+                          :title="$t('dataStudio.modifySource.autoHelp')"
+                          @click="setAutoMode(true)"
+                        >
+                          <span class="i-carbon-unlocked h-4 w-4 permission-menu-icon" />
+                          <span class="permission-menu-label">
+                            {{ $t('dataStudio.modifySource.modeFull') }}
+                          </span>
+                          <span
+                            v-if="sessionPermissionsMode === 'Auto'"
+                            class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
+                          />
+                        </button>
                       </div>
-                      <button
-                        class="permission-menu-item"
-                        :class="{
-                          'permission-menu-item--active': sessionPermissionsMode === 'Ask',
-                        }"
-                        :title="$t('dataStudio.modifySource.askHelp')"
-                        @click="setAutoMode(false)"
-                      >
-                        <span class="i-carbon-locked h-4 w-4 permission-menu-icon" />
-                        <span class="permission-menu-label">
-                          {{ $t('dataStudio.modifySource.modeDefault') }}
-                        </span>
-                        <span
-                          v-if="sessionPermissionsMode === 'Ask'"
-                          class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
-                        />
-                      </button>
-                      <button
-                        class="permission-menu-item"
-                        :class="{
-                          'permission-menu-item--active': sessionPermissionsMode === 'Auto',
-                        }"
-                        :title="$t('dataStudio.modifySource.autoHelp')"
-                        @click="setAutoMode(true)"
-                      >
-                        <span class="i-carbon-unlocked h-4 w-4 permission-menu-icon" />
-                        <span class="permission-menu-label">
-                          {{ $t('dataStudio.modifySource.modeFull') }}
-                        </span>
-                        <span
-                          v-if="sessionPermissionsMode === 'Auto'"
-                          class="i-carbon-checkmark h-3.5 w-3.5 permission-check"
-                        />
-                      </button>
-                    </div>
+                    </Transition>
                   </div>
                 </div>
               </template>
@@ -1038,8 +1045,26 @@ onBeforeUnmount(() => {
   .pin-pop-enter-active,
   .pin-pop-leave-active,
   .fade-scale-enter-active,
-  .fade-scale-leave-active {
+  .fade-scale-leave-active,
+  .chip-list-enter-active,
+  .chip-list-leave-active,
+  .icon-button-sm,
+  .permission-trigger,
+  .permission-trigger-icon,
+  .permission-trigger-chevron,
+  .permission-menu-item,
+  .source-chip,
+  .source-chip-edit,
+  .add-source-item,
+  .mode-btn,
+  .add-source-connect-btn {
     transition-duration: 0.01ms !important;
+  }
+
+  .permission-check,
+  .menu-rise-enter-active,
+  .menu-rise-leave-active {
+    animation: none !important;
   }
 }
 
@@ -1085,7 +1110,9 @@ onBeforeUnmount(() => {
   background: transparent;
   color: hsl(var(--muted-foreground));
   cursor: pointer;
-  transition: all 0.2s;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out;
 }
 
 .icon-button-sm:hover:not(:disabled) {
@@ -1116,6 +1143,10 @@ onBeforeUnmount(() => {
   font-size: var(--font-size-dense);
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    color 150ms ease-out;
 }
 
 .permission-trigger:hover {
@@ -1161,19 +1192,7 @@ onBeforeUnmount(() => {
   padding: 6px;
   min-width: 180px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-  animation: menu-rise 0.18s cubic-bezier(0.16, 1, 0.3, 1);
   transform-origin: bottom left;
-}
-
-@keyframes menu-rise {
-  from {
-    opacity: 0;
-    transform: scale(0.93) translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }
 
 .permission-menu-title {
@@ -1258,7 +1277,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
   white-space: nowrap;
   max-width: 120px;
-  transition: all 0.15s;
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out,
+    color 150ms ease-out;
 }
 
 .source-chip:hover:not(:disabled) {
@@ -1429,7 +1451,10 @@ onBeforeUnmount(() => {
   font-size: var(--font-size-dense);
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.12s;
+  transition:
+    border-color 120ms ease-out,
+    background-color 120ms ease-out,
+    color 120ms ease-out;
 }
 
 .mode-btn:hover {
@@ -1502,5 +1527,23 @@ onBeforeUnmount(() => {
     opacity: 1;
     transform: scale(1) translateY(0);
   }
+}
+
+.chip-list-enter-active {
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chip-list-leave-active {
+  transition:
+    opacity 110ms ease-out,
+    transform 110ms ease-out;
+}
+
+.chip-list-enter-from,
+.chip-list-leave-to {
+  opacity: 0;
+  transform: scale(0.92);
 }
 </style>

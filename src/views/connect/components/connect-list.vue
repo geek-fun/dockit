@@ -61,7 +61,7 @@
         <div
           v-for="profile in filteredProfiles"
           :key="'ssh-' + profile.id"
-          class="connection-card profile-card"
+          class="connection-card profile-card ui-pressable"
           @click="manageSshProfile(profile)"
         >
           <div class="card-top">
@@ -131,7 +131,7 @@
         <div
           v-for="connection in filteredConnections"
           :key="'conn-' + connection.id"
-          class="connection-card"
+          class="connection-card ui-pressable"
           @click="handleSelect('connect', connection)"
         >
           <div class="card-top">
@@ -924,11 +924,18 @@ const handleFabAction = (action: FloatingMenuAction) => {
   display: flex;
   align-items: center;
   border-radius: 4px;
+  transition:
+    color 150ms ease-out,
+    background-color 150ms ease-out;
 }
 
 .filter-clear-btn:hover {
   color: hsl(var(--foreground));
   background: hsl(var(--muted));
+}
+
+.filter-clear-btn:active {
+  background: hsl(var(--accent));
 }
 
 .sort-trigger {
@@ -1104,5 +1111,12 @@ const handleFabAction = (action: FloatingMenuAction) => {
   display: flex;
   justify-content: flex-end;
   gap: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connection-card,
+  .filter-clear-btn {
+    transition: none;
+  }
 }
 </style>

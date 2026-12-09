@@ -19,14 +19,16 @@ const itemValue = props.value || props.name || 'item';
   <AccordionItem :value="itemValue" :class="cn('border-b last:border-b-0', props.class)">
     <AccordionHeader class="flex">
       <AccordionTrigger
-        class="flex flex-1 items-center justify-between py-4 font-medium transition-all hover:underline [&[data-state=open]>svg]:rotate-180"
+        class="ui-pressable flex flex-1 items-center justify-between py-4 font-medium transition-colors duration-150 motion-reduce:transition-none hover:underline [&[data-state=open]>svg]:rotate-180"
       >
         <slot name="header">{{ title }}</slot>
-        <ChevronDown class="h-4 w-4 shrink-0 transition-transform duration-200" />
+        <ChevronDown
+          class="h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none"
+        />
       </AccordionTrigger>
     </AccordionHeader>
     <AccordionContent
-      class="overflow-hidden text-sm transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down"
+      class="overflow-hidden text-sm motion-safe:data-[state=closed]:animate-accordion-up motion-safe:data-[state=open]:animate-accordion-down"
     >
       <div class="pb-4 pt-0">
         <slot />

@@ -43,7 +43,13 @@ const statusClass = computed(() => {
     :class="cn('relative h-2 w-full overflow-hidden rounded-full bg-secondary', props.class)"
   >
     <ProgressIndicator
-      :class="cn('h-full w-full flex-1 transition-all', statusClass, indicatorClass)"
+      :class="
+        cn(
+          'h-full w-full flex-1 transition-transform duration-200 ease-out motion-reduce:transition-none',
+          statusClass,
+          indicatorClass,
+        )
+      "
       :style="{ transform: `translateX(-${100 - value}%)` }"
     />
   </ProgressRoot>

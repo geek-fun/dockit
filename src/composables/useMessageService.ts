@@ -4,8 +4,8 @@ import { Toast } from '@/components/ui/toast';
 // Default duration for messages in milliseconds
 const DEFAULT_DURATION = 3000;
 
-// Animation cleanup delay in milliseconds
-const MESSAGE_CLEANUP_DELAY = 300;
+// Animation cleanup delay in milliseconds (matches exit duration-200)
+const MESSAGE_CLEANUP_DELAY = 200;
 
 interface MessageOptions {
   closable?: boolean;
@@ -48,7 +48,8 @@ export function useMessageService(): MessageReturn {
   const createMessage = (content: string, type: MessageType, options: MessageOptions = {}) => {
     const container = getToastContainer();
     const messageEl = document.createElement('div');
-    messageEl.className = 'animate-in slide-in-from-right fade-in duration-200';
+    messageEl.className =
+      'motion-safe:animate-in motion-safe:slide-in-from-right motion-safe:fade-in duration-200';
     container.appendChild(messageEl);
 
     const duration = options.duration ?? DEFAULT_DURATION;
@@ -58,7 +59,8 @@ export function useMessageService(): MessageReturn {
     let startTime = Date.now();
 
     const cleanup = () => {
-      messageEl.className = 'animate-out slide-out-to-right fade-out duration-200';
+      messageEl.className =
+        'motion-safe:animate-out motion-safe:slide-out-to-right motion-safe:fade-out duration-200 fill-mode-forwards';
       setTimeout(() => {
         app.unmount();
         messageEl.remove();

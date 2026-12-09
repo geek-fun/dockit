@@ -385,7 +385,16 @@ const clearMetadataFile = () => {
   justify-content: center;
   font-weight: 600;
   font-size: var(--font-size-form);
-  transition: all 0.3s;
+  transition:
+    background-color 180ms ease-out,
+    border-color 180ms ease-out,
+    color 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-card .import-steps .step-progress .step-node .step-circle {
+    transition: none;
+  }
 }
 
 .step-card .import-steps .step-progress .step-node .step-circle.active {

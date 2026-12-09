@@ -206,7 +206,7 @@
           >
             <RadioGroup v-model="formValue.throughputMode" class="grid grid-cols-2 gap-3">
               <div
-                class="relative flex items-start gap-3 rounded-lg border-2 p-3 cursor-pointer transition-all"
+                class="ui-pressable relative flex items-start gap-3 rounded-lg border-2 p-3 cursor-pointer transition-[border-color,background-color] duration-150 motion-reduce:transition-none"
                 :class="
                   formValue.throughputMode === 'copy'
                     ? 'border-primary bg-primary/5'
@@ -220,7 +220,7 @@
                 </label>
               </div>
               <div
-                class="relative flex items-start gap-3 rounded-lg border-2 p-3 cursor-pointer transition-all"
+                class="ui-pressable relative flex items-start gap-3 rounded-lg border-2 p-3 cursor-pointer transition-[border-color,background-color] duration-150 motion-reduce:transition-none"
                 :class="
                   formValue.throughputMode === 'customize'
                     ? 'border-primary bg-primary/5'
@@ -259,7 +259,7 @@
           <FormItem :label="lang.t('manage.dynamo.warmThroughputMode')">
             <RadioGroup v-model="formValue.warmThroughputMode" class="grid grid-cols-2 gap-3">
               <div
-                class="relative flex items-start gap-3 rounded-lg border-2 p-3 cursor-pointer transition-all"
+                class="ui-pressable relative flex items-start gap-3 rounded-lg border-2 p-3 cursor-pointer transition-[border-color,background-color] duration-150 motion-reduce:transition-none"
                 :class="
                   formValue.warmThroughputMode === 'default'
                     ? 'border-primary bg-primary/5'
@@ -273,7 +273,7 @@
                 </label>
               </div>
               <div
-                class="relative rounded-lg border-2 p-3 transition-all cursor-pointer"
+                class="ui-pressable relative rounded-lg border-2 p-3 transition-[border-color,background-color] duration-150 motion-reduce:transition-none cursor-pointer"
                 :class="
                   formValue.warmThroughputMode === 'increase'
                     ? 'border-primary bg-primary/5'

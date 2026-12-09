@@ -450,4 +450,11 @@ onUnmounted(() => {
     transform: translateY(14px);
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .upgrade-dialog.upgrade-dialog[data-state='open'],
+  .upgrade-dialog.upgrade-dialog[data-state='closed'] {
+    animation: none;
+  }
+}
 </style>

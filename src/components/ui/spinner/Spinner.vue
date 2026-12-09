@@ -23,7 +23,7 @@ const sizeClass = {
 
 <template>
   <div v-if="show" :class="cn('flex items-center justify-center', props.class)">
-    <Loader2 :class="cn('animate-spin text-primary', sizeClass[size])" />
+    <Loader2 :class="cn('motion-safe:animate-spin text-primary', sizeClass[size])" />
     <span v-if="$slots.default" class="ml-2">
       <slot />
     </span>

@@ -233,4 +233,25 @@ onUnmounted(() => {
 .floating-button:active {
   transform: scale(0.95);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .secondary-button,
+  .floating-button,
+  .v-enter-active,
+  .v-leave-active {
+    transition: none;
+  }
+
+  .secondary-button:hover,
+  .secondary-button:active,
+  .floating-button:hover,
+  .floating-button:active {
+    transform: none;
+  }
+
+  .stagger-enter-active,
+  .stagger-leave-active {
+    animation: none;
+  }
+}
 </style>

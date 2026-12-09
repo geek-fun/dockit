@@ -11,7 +11,7 @@
           v-for="theme in themeTypes"
           :key="theme.type"
           :class="[
-            'cursor-pointer transition-all hover:border-primary/50',
+            'ui-pressable cursor-pointer transition-[border-color,box-shadow] duration-150 motion-reduce:transition-none hover:border-primary/50',
             themeType === theme.type
               ? 'border-primary ring-2 ring-primary/20'
               : 'border-border hover:shadow-md',
@@ -51,7 +51,7 @@
           v-for="langItem in langTypes"
           :key="langItem.type"
           :class="[
-            'flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-all min-w-[140px]',
+            'ui-pressable flex items-center gap-2.5 py-2.5 px-4 rounded-lg border cursor-pointer transition-[border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none min-w-[140px]',
             languageType === langItem.type
               ? 'border-primary bg-primary/5 shadow-sm ring-1 ring-primary/20'
               : 'border-input hover:border-primary/50 hover:bg-accent/50',

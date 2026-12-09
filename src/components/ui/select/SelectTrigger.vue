@@ -16,7 +16,7 @@ const props = defineProps<
     v-bind="props"
     :class="
       cn(
-        'flex h-8 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-1.5 text-sm placeholder:text-muted-foreground focus:outline-none focus:border-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1',
+        'group ui-pressable flex h-8 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-1.5 text-sm transition-[border-color,background-color,color,box-shadow] duration-150 motion-reduce:transition-none placeholder:text-muted-foreground focus:outline-none focus:border-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1',
         props.class,
       )
     "
@@ -24,7 +24,9 @@ const props = defineProps<
     <slot />
     <SelectIcon as-child>
       <slot name="icon">
-        <ChevronDown class="w-4 h-4 opacity-50" />
+        <ChevronDown
+          class="w-4 h-4 opacity-50 transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+        />
       </slot>
     </SelectIcon>
   </SelectTrigger>

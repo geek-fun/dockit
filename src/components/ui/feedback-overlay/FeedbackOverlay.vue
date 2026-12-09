@@ -17,15 +17,21 @@ withDefaults(
     class="feedback-overlay"
     :class="{ 'feedback-overlay-active': message }"
   >
-    <div v-if="message" class="feedback-message">
-      <CircleCheck v-if="success" class="h-5 w-5 shrink-0 text-primary-action" aria-hidden="true" />
-      <Loader2
-        v-else
-        class="h-5 w-5 shrink-0 text-primary-action motion-safe:animate-spin"
-        aria-hidden="true"
-      />
-      <span>{{ message }}</span>
-    </div>
+    <Transition name="feedback-fade">
+      <div v-if="message" class="feedback-message">
+        <CircleCheck
+          v-if="success"
+          class="h-5 w-5 shrink-0 text-primary-action"
+          aria-hidden="true"
+        />
+        <Loader2
+          v-else
+          class="h-5 w-5 shrink-0 text-primary-action motion-safe:animate-spin"
+          aria-hidden="true"
+        />
+        <span>{{ message }}</span>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -38,6 +44,8 @@ withDefaults(
   place-items: center;
   padding: 0.5rem;
   pointer-events: none;
+  background: transparent;
+  transition: background-color 150ms ease-out;
 }
 
 .feedback-overlay-active {
@@ -59,5 +67,31 @@ withDefaults(
   color: hsl(var(--popover-foreground));
   font-size: var(--font-size-form);
   font-weight: 500;
+}
+
+.feedback-fade-enter-active {
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.feedback-fade-leave-active {
+  transition:
+    opacity 110ms ease-out,
+    transform 110ms ease-out;
+}
+
+.feedback-fade-enter-from,
+.feedback-fade-leave-to {
+  opacity: 0;
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feedback-overlay,
+  .feedback-fade-enter-active,
+  .feedback-fade-leave-active {
+    transition: none;
+  }
 }
 </style>

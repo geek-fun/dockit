@@ -3,7 +3,7 @@
     <PopoverTrigger as-child>
       <button
         type="button"
-        class="user-nav-item"
+        class="user-nav-item ui-pressable"
         :class="{ 'user-avatar-item': userStore.isLoggedIn }"
         :aria-label="userStore.isLoggedIn ? userStore.displayName : $t('aside.user')"
         :title="userStore.isLoggedIn ? userStore.displayName : $t('aside.user')"
@@ -350,11 +350,17 @@ const handleStartFree = async () => {
 
 .user-nav-item .nav-icon {
   opacity: 0.4;
-  transition: 0.3s;
+  transition: opacity var(--motion-fast, 150ms) ease-out;
 }
 
 .user-nav-item:hover .nav-icon {
   opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .user-nav-item .nav-icon {
+    transition: none;
+  }
 }
 
 .user-avatar-item {

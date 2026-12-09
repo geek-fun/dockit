@@ -35,7 +35,7 @@ const modelValue = computed({
     :disabled="disabled"
     :class="
       cn(
-        'peer h-4 w-4 shrink-0 rounded-sm border border-primary focus-visible:outline-none focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
+        'ui-pressable peer h-4 w-4 shrink-0 rounded-sm border border-primary transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
         props.class,
       )
     "

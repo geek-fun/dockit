@@ -3,16 +3,19 @@
     <!-- Header actions render in AppUtilityPane's title row -->
     <Teleport to="#app-pane-header-actions" defer>
       <button
-        class="header-icon-btn"
+        class="header-icon-btn ui-pressable"
         :title="$t('dataStudio.history.newChat')"
+        :aria-label="$t('dataStudio.history.newChat')"
         @click="handleNewSession"
       >
         <span class="i-carbon-add h-4 w-4" />
       </button>
       <button
-        class="header-icon-btn"
+        class="header-icon-btn ui-pressable"
         :class="{ 'header-icon-btn--active': historyPanelOpen }"
         :title="$t('dataStudio.history.title')"
+        :aria-label="$t('dataStudio.history.title')"
+        :aria-pressed="historyPanelOpen"
         @click="historyPanelOpen = !historyPanelOpen"
       >
         <span class="i-carbon-time h-4 w-4" />
@@ -305,6 +308,10 @@ onMounted(async () => {
   .history-slide-leave-active {
     transition-duration: 0.01ms !important;
   }
+
+  .header-icon-btn {
+    transition: none;
+  }
 }
 
 .header-icon-btn {
@@ -318,7 +325,14 @@ onMounted(async () => {
   background: transparent;
   color: hsl(var(--muted-foreground));
   cursor: pointer;
-  transition: all 0.15s;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out;
+}
+
+.header-icon-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px hsl(var(--ring));
 }
 
 .header-icon-btn:hover {

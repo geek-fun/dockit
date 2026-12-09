@@ -1556,6 +1556,12 @@ defineExpose({
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
 .sort-indicator {
   margin-left: 0.25rem;
   font-size: var(--font-size-dense);
