@@ -1,4 +1,5 @@
-use crate::common::ssh_bridge::resolve_ssh_tunnel;
+use crate::common::dynamo::{create_cloudwatch_client, create_dynamo_client};
+use crate::common::ssh_bridge::resolve_ssh_in_place;
 use crate::dynamo::batch_write_item::{batch_write_item, BatchWriteInput};
 use crate::dynamo::cloudwatch_metrics::{get_table_metrics, CloudWatchInput};
 use crate::dynamo::continuous_backups::describe_continuous_backups;
@@ -31,7 +32,7 @@ use aws_sdk_dynamodb::config::Credentials;
 use aws_sdk_dynamodb::Client;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::Manager;
+use tauri::{Manager, Runtime};
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind")]
@@ -155,13 +156,11 @@ fn build_config_builder(
 }
 
 #[tauri::command]
-pub async fn dynamo_api(
-    app: tauri::AppHandle,
+pub async fn dynamo_api<R: Runtime>(
+    app: tauri::AppHandle<R>,
     credentials: DynamoCredentials,
     options: DynamoOptions,
 ) -> Result<String, String> {
-    let tunnel_port =
-        crate::common::ssh_bridge::gated_tunnel_port(&app, options.connection_id.as_deref()).await;
     match &credentials.auth {
         DynamoAuth::Profile { .. } | DynamoAuth::Sso { .. } | DynamoAuth::AssumeRole { .. } => {
             crate::entitlement::ensure_local_ultimate(
@@ -171,9 +170,48 @@ pub async fn dynamo_api(
         }
         DynamoAuth::AccessKey { .. } => {}
     }
-    let config = build_config_builder(&credentials, tunnel_port).load().await;
+    let route = saved_dynamo_route(&app, options.connection_id.as_deref())?;
+    if options.operation == "GET_TABLE_METRICS" {
+        let cloudwatch_client = if let Some(route) = route {
+            let mut routed = dynamo_credentials_value(&credentials, route);
+            resolve_ssh_in_place(&app, &mut routed).await?;
+            create_cloudwatch_client(&routed, None).await?
+        } else {
+            let config = build_config_builder(&credentials, None).load().await;
+            CloudWatchClient::new(&config)
+        };
+        let period_hours = options
+            .payload
+            .as_ref()
+            .and_then(|p| p.get("period_hours"))
+            .and_then(|v| v.as_i64())
+            .unwrap_or(24);
+        let input = CloudWatchInput {
+            table_name: &options.table_name,
+            period_hours,
+        };
+        return match get_table_metrics(&cloudwatch_client, input).await {
+            Ok(response) => Ok(serde_json::to_string(&response).map_err(|e| e.to_string())?),
+            Err(e) => {
+                println!("Error: {}", e);
+                let error_response = ApiResponse {
+                    status: 500,
+                    message: e,
+                    data: None,
+                };
+                Ok(serde_json::to_string(&error_response).map_err(|e| e.to_string())?)
+            }
+        };
+    }
 
-    let client = Client::new(&config);
+    let client = if let Some(route) = route {
+        let mut routed = dynamo_credentials_value(&credentials, route);
+        resolve_ssh_in_place(&app, &mut routed).await?;
+        create_dynamo_client(&routed, None).await?
+    } else {
+        let config = build_config_builder(&credentials, None).load().await;
+        Client::new(&config)
+    };
 
     let result = match options.operation.as_str() {
         "LIST_TABLES" => list_tables(&client).await,
@@ -352,22 +390,6 @@ pub async fn dynamo_api(
                 })
             }
         }
-        "GET_TABLE_METRICS" => {
-            let cloudwatch_client = CloudWatchClient::new(&config);
-
-            let period_hours = options
-                .payload
-                .as_ref()
-                .and_then(|p| p.get("period_hours"))
-                .and_then(|v| v.as_i64())
-                .unwrap_or(24);
-
-            let input = CloudWatchInput {
-                table_name: &options.table_name,
-                period_hours,
-            };
-            get_table_metrics(&cloudwatch_client, input).await
-        }
         "DESCRIBE_CONTINUOUS_BACKUPS" => {
             describe_continuous_backups(&client, &options.table_name).await
         }
@@ -480,15 +502,81 @@ pub async fn dynamo_api(
     }
 }
 
+fn saved_dynamo_route<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    id: Option<&str>,
+) -> Result<Option<serde_json::Value>, String> {
+    use tauri_plugin_store::StoreExt;
+    let Some(id) = id else { return Ok(None) };
+    let store = app.store(".store.dat").map_err(|e| e.to_string())?;
+    let route = store.get("connections").and_then(|value| {
+        value.as_array().and_then(|connections| {
+            connections
+                .iter()
+                .find(|config| {
+                    config["id"].as_str() == Some(id)
+                        || config["id"]
+                            .as_u64()
+                            .is_some_and(|value| id == value.to_string())
+                })
+                .and_then(|config| config.get("sshTunnel"))
+                .cloned()
+        })
+    });
+    Ok(route)
+}
+
+fn dynamo_credentials_value(
+    credentials: &DynamoCredentials,
+    route: serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    let (mut auth, fallback_region) = match &credentials.auth {
+        DynamoAuth::AccessKey {
+            access_key_id,
+            secret_access_key,
+        } => (
+            json!({"authKind":"accessKey","accessKeyId":access_key_id,"secretAccessKey":secret_access_key}),
+            "",
+        ),
+        DynamoAuth::Profile { profile_name } => {
+            (json!({"authKind":"profile","profileName":profile_name}), "")
+        }
+        DynamoAuth::Sso {
+            access_key_id,
+            secret_access_key,
+            session_token,
+            region,
+        }
+        | DynamoAuth::AssumeRole {
+            access_key_id,
+            secret_access_key,
+            session_token,
+            region,
+        } => (
+            json!({"authKind":"sso","accessKeyId":access_key_id,"secretAccessKey":secret_access_key,"sessionToken":session_token}),
+            region.as_str(),
+        ),
+    };
+    auth["type"] = json!("DYNAMODB");
+    auth["region"] = json!(if credentials.region.is_empty() {
+        fallback_region
+    } else {
+        &credentials.region
+    });
+    auth["endpointUrl"] = json!(credentials.endpoint_url);
+    auth["sshTunnel"] = route;
+    auth
+}
+
 // ── DynamoDB Test Connection ───────────────────────────────────────────
 
 #[tauri::command]
-pub async fn dynamo_test_connection(
-    app: tauri::AppHandle,
+pub async fn dynamo_test_connection<R: Runtime>(
+    app: tauri::AppHandle<R>,
     config: serde_json::Value,
     ssh_tunnel: Option<serde_json::Value>,
 ) -> Result<crate::common::response::ApiResponse<serde_json::Value>, String> {
-    use crate::common::dynamo::create_dynamo_client;
     use crate::common::response::ApiResponse;
 
     // Normalize the frontend connection config into the flat format
@@ -525,6 +613,18 @@ pub async fn dynamo_test_connection(
                             normalized.insert("sessionToken".to_string(), serde_json::json!(v));
                         }
                     }
+                    if matches!(kind, "sso" | "assumeRole")
+                        && normalized
+                            .get("region")
+                            .and_then(|v| v.as_str())
+                            .is_none_or(str::is_empty)
+                    {
+                        if let Some(v) = auth.get("region").and_then(|v| v.as_str()) {
+                            if !v.is_empty() {
+                                normalized.insert("region".to_string(), serde_json::json!(v));
+                            }
+                        }
+                    }
                 }
                 "profile" => {
                     if let Some(v) = auth.get("profileName").and_then(|v| v.as_str()) {
@@ -536,51 +636,13 @@ pub async fn dynamo_test_connection(
         }
     }
 
-    let (remote_host, remote_port) = crate::common::ssh_bridge::extract_remote_target(&config);
-    let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
-    let endpoint_is_http = config
-        .get("endpointUrl")
-        .and_then(|v| v.as_str())
-        .map(|u| u.starts_with("http://"))
-        .unwrap_or(false);
-    let tunnel = resolve_ssh_tunnel(
-        &app,
-        ssh_tunnel.as_ref(),
-        &remote_host,
-        remote_port,
-        endpoint_is_http,
-    )
-    .await?;
-    if let Some(socks5_port) = tunnel.socks5_port {
-        // Socks5/CONNECT mode (dual-protocol tunnel): the AWS SDK supports
-        // HTTP CONNECT proxies, so route through the tunnel with the real
-        // endpoint URL — TLS and SigV4 signing both use the real hostname.
-        normalized.insert(
-            "socks5Proxy".to_string(),
-            serde_json::json!(format!("127.0.0.1:{}", socks5_port)),
-        );
-        if normalized.get("endpointUrl").is_none() {
-            normalized.insert(
-                "endpointUrl".to_string(),
-                serde_json::json!(format!(
-                    "https://{}{}",
-                    tunnel.host,
-                    if tunnel.port == 443 {
-                        String::new()
-                    } else {
-                        format!(":{}", tunnel.port)
-                    }
-                )),
-            );
-        }
-    } else {
-        normalized.insert(
-            "endpointUrl".to_string(),
-            serde_json::json!(format!("http://{}:{}", tunnel.host, tunnel.port)),
-        );
+    normalized.insert("type".into(), serde_json::json!("DYNAMODB"));
+    if let Some(route) = ssh_tunnel {
+        normalized.insert("sshTunnel".into(), route);
     }
-
-    let client = create_dynamo_client(&serde_json::Value::Object(normalized), None).await?;
+    let mut normalized = serde_json::Value::Object(normalized);
+    resolve_ssh_in_place(&app, &mut normalized).await?;
+    let client = create_dynamo_client(&normalized, None).await?;
     let response = list_tables(&client).await?;
 
     let table_names = response

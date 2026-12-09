@@ -1,7 +1,7 @@
 //! Bridge between SSH transport layers and dockit's connection resolution.
 //! Called by client factories BEFORE creating any database client.
 
-use crate::ssh::config::{SshConnectionConfig, TransportLayerConfig};
+use crate::ssh::config::SshConnectionConfig;
 use crate::ssh::{start_transport_layers, TunnelManager};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
@@ -15,111 +15,7 @@ pub struct TunnelEndpoint {
     /// Local SOCKS5 proxy port when the tunnel runs in Socks5 mode
     /// (drivers keep the real hostname; None = port-forward mode).
     pub socks5_port: Option<u16>,
-}
-
-/// Build a deterministic tunnel key from SSH config + remote target.
-/// Same SSH profile/config + same target → same key → tunnel reused.
-fn tunnel_key(ssh: Option<&Value>, host: &str, port: u16) -> String {
-    let ssh = match ssh {
-        Some(v) => v,
-        None => return format!("direct:{}:{}", host, port),
-    };
-
-    // profileIds are deterministic — use sorted IDs as key
-    if let Some(ids) = ssh.get("profileIds").and_then(|v| v.as_array()) {
-        let mut sorted: Vec<&str> = ids.iter().filter_map(|v| v.as_str()).collect();
-        sorted.sort();
-        return format!("ssh:profiles:{}:{}:{}", sorted.join(","), host, port);
-    }
-
-    // Inline config — use host:port:username:authMethod as key
-    if let Some(inline) = ssh.get("inline") {
-        let ih = inline.get("host").and_then(|v| v.as_str()).unwrap_or("");
-        let ip = inline.get("port").and_then(|v| v.as_u64()).unwrap_or(0);
-        let iu = inline
-            .get("username")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let ia = inline
-            .get("auth_method")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        return format!("ssh:inline:{}:{}:{}:{}:{}:{}", ih, ip, iu, ia, host, port);
-    }
-
-    format!("ssh:unknown:{}:{}", host, port)
-}
-
-/// Resolve connection target through SSH tunnel if enabled.
-/// Returns `(host, port, socks5_mode)` — `(127.0.0.1, local_port)` for
-/// port-forward, or `(real_host, local_proxy_port, true)` for SOCKS5.
-///
-/// `force_port_forward` forces port-forward mode for plain-HTTP targets
-/// (DynamoDB Local): the AWS SDK sends origin-form HTTP requests (not
-/// CONNECT) through an HTTP proxy, which our SOCKS5/CONNECT tunnel cannot
-/// forward. force_port_forward (distinct from expose_lan — it does NOT
-/// widen the bind address) switches the tunnel to port-forward mode, so
-/// the client talks plain HTTP to 127.0.0.1:{local_port} and SSH forwards
-/// it. https (ES, AWS DynamoDB) and mongodb:// (Mongo) targets keep
-/// SOCKS5/CONNECT.
-pub async fn resolve_connection_target<R: Runtime>(
-    app: &AppHandle<R>,
-    config: &Value,
-    connection_id: &str,
-    tunnels: &TunnelManager,
-    force_port_forward: bool,
-) -> Result<(String, u16, bool), String> {
-    let ssh_config: Option<SshConnectionConfig> = config
-        .get("sshTunnel")
-        .and_then(|v| serde_json::from_value(v.clone()).ok());
-
-    let ssh_config = match ssh_config {
-        Some(c) if c.enabled => c,
-        _ => {
-            let host = config["host"].as_str().unwrap_or("localhost").to_string();
-            let port = config["port"].as_u64().unwrap_or(0) as u16;
-            return Ok((host, port, false));
-        }
-    };
-
-    let layers = build_transport_layers(app, &ssh_config)?;
-    let remote_host = config["host"].as_str().unwrap_or("localhost").to_string();
-    let remote_port = config["port"].as_u64().unwrap_or(0) as u16;
-
-    // Socks5 only when the last hop is NOT exposed to the LAN and the caller
-    // did not force port-forward (plain-HTTP targets). Both exposeLan and
-    // force_port_forward select PortForward in effective_tunnel_mode, so the
-    // mode is fully derived — no persisted tunnelMode field, no config mutation.
-    let socks5_mode = layers
-        .last()
-        .map(|layer| match layer {
-            TransportLayerConfig::Ssh(c) => !c.expose_lan && !force_port_forward,
-        })
-        .unwrap_or(false);
-
-    match start_transport_layers(
-        connection_id,
-        &layers,
-        &remote_host,
-        remote_port,
-        tunnels,
-        force_port_forward,
-    )
-    .await
-    {
-        Ok(Some(local_port)) => {
-            if socks5_mode {
-                // Socks5 mode: the host stays real (TLS sees it); the port
-                // slot carries the LOCAL SOCKS5 listener port so callers can
-                // wire the proxy. The real remote port is known by callers.
-                Ok((remote_host, local_port, true))
-            } else {
-                Ok(("127.0.0.1".to_string(), local_port, false))
-            }
-        }
-        Ok(None) => Ok((remote_host, remote_port, false)),
-        Err(e) => Err(e),
-    }
+    pub local_port: Option<u16>,
 }
 
 /// SSH tunnels need a confirmed session and an active plan; without both, the
@@ -144,23 +40,7 @@ pub fn effective_ssh_tunnel<R: Runtime>(
 }
 
 pub(crate) fn ssh_tunnel_allowed<R: Runtime>(app: &AppHandle<R>) -> bool {
-    use tauri::Manager;
-    let entitlement = app.state::<crate::entitlement::EntitlementState>();
-    entitlement.session_confirmed() && entitlement.local_entitled()
-}
-
-/// An existing tunnel port is visible only while this run may use SSH.
-pub(crate) async fn gated_tunnel_port<R: Runtime>(
-    app: &AppHandle<R>,
-    connection_id: Option<&str>,
-) -> Option<u16> {
-    if !ssh_tunnel_allowed(app) {
-        return None;
-    }
-    let cid = connection_id?;
-    app.state::<crate::ssh::TunnelManager>()
-        .local_port(cid)
-        .await
+    crate::entitlement::gate_ssh_tunnel(app).is_ok()
 }
 
 /// Resolve the SSH tunnel for a connection config in place: when enabled,
@@ -191,33 +71,28 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
     }
 
     let (remote_host, remote_port) = extract_remote_target(config);
+    let original_host = config
+        .get("host")
+        .and_then(Value::as_str)
+        .and_then(|host| url::Url::parse(host.trim()).ok())
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .map_or_else(
+            || remote_host.clone(),
+            |url| format!("{}://{remote_host}", url.scheme()),
+        );
 
     // DynamoDB region-only config: derive the AWS default endpoint so the
-    // tunnel targets it and downstream clients read the rewritten local
-    // endpoint (capability path otherwise bypasses the tunnel).
+    // tunnel targets it and downstream clients read the endpoint if needed.
     if let Some(derived) = derive_region_endpoint(config) {
         if let Some(obj) = config.as_object_mut() {
             obj.insert("endpointUrl".to_string(), serde_json::json!(derived));
+            obj.insert("tunnelDerivedEndpoint".to_string(), serde_json::json!(true));
         }
     }
 
     // Read original endpointUrl before mutable borrow
     let has_endpoint_url = config.get("endpointUrl").and_then(|v| v.as_str()).is_some();
-    let scheme = config
-        .get("endpointUrl")
-        .and_then(|v| v.as_str())
-        .and_then(|u| url::Url::parse(u).ok())
-        .map(|u| u.scheme().to_string())
-        .filter(|s| s == "http" || s == "https")
-        .unwrap_or_else(|| "http".to_string());
 
-    // Force port-forward ONLY for DynamoDB plain-HTTP (local) targets.
-    // The AWS SDK emits origin-form HTTP (not CONNECT) to a proxy, which our
-    // SOCKS5/CONNECT tunnel cannot forward — so route it through a local
-    // port-forward. ES and MongoDB never trigger this (gated by `type`),
-    // so they keep SOCKS5/CONNECT. https DynamoDB (AWS) also keeps
-    // SOCKS5/CONNECT (SigV4 + TLS need the real host). See
-    // `force_port_forward_for` and `resolve_connection_target`.
     let force_port_forward = force_port_forward_for(config);
 
     let endpoint = resolve_ssh_tunnel(
@@ -228,17 +103,27 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
         force_port_forward,
     )
     .await?;
-    let socks5_mode = endpoint.socks5_port.is_some();
     if let Some(obj) = config.as_object_mut() {
+        obj.remove("sshTunnel");
+        let Some(local_port) = endpoint.local_port else {
+            return Ok(());
+        };
+        let socks5_mode = endpoint.socks5_port.is_some();
         if !socks5_mode {
             obj.insert("host".to_string(), serde_json::json!(endpoint.host));
             obj.insert("port".to_string(), serde_json::json!(endpoint.port));
         }
         if has_endpoint_url && !socks5_mode {
-            obj.insert(
-                "endpointUrl".to_string(),
-                serde_json::json!(format!("{}://{}:{}", scheme, endpoint.host, endpoint.port)),
-            );
+            if let Some(url) = obj.get("endpointUrl").and_then(|v| v.as_str()) {
+                let mut local = url::Url::parse(url).map_err(|e| e.to_string())?;
+                local
+                    .set_host(Some("127.0.0.1"))
+                    .map_err(|e| e.to_string())?;
+                local
+                    .set_port(Some(local_port))
+                    .map_err(|_| "Invalid local tunnel port")?;
+                obj.insert("endpointUrl".to_string(), serde_json::json!(local.as_str()));
+            }
         }
         if let Some(socks5_port) = endpoint.socks5_port {
             obj.insert(
@@ -246,50 +131,36 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
                 serde_json::json!(format!("127.0.0.1:{}", socks5_port)),
             );
         }
-        // Preserve the original remote hostname so TLS clients can keep using
-        // it for SNI / certificate validation while TCP goes through the
-        // local tunnel endpoint (see execute_es_http / fetch_api). Only when
-        // a tunnel is actually established (endpoint host is 127.0.0.1) —
-        // otherwise the config still points at the remote host directly.
-        let stripped_host = remote_host
-            .trim_start_matches("http://")
-            .trim_start_matches("https://");
-        if (endpoint.host == "127.0.0.1" || endpoint.socks5_port.is_some())
-            && !stripped_host.is_empty()
-        {
-            obj.insert(
-                "tunnelOriginalHost".to_string(),
-                serde_json::json!(stripped_host),
-            );
-        }
-        obj.remove("sshTunnel");
+        obj.insert(
+            "tunnelOriginalHost".to_string(),
+            serde_json::json!(original_host),
+        );
+        obj.insert(
+            "tunnelOriginalPort".to_string(),
+            serde_json::json!(remote_port),
+        );
     }
     Ok(())
 }
 
-/// Decide whether to force port-forward tunnel mode for a connection.
-///
-/// Only DynamoDB plain-HTTP (local) targets need it: the AWS SDK emits
-/// origin-form HTTP (not CONNECT) to a proxy, which a SOCKS5 proxy cannot
-/// forward, so the client must talk plain HTTP to a local port-forward.
-/// `type == "DYNAMODB"` is the primary gate (ES and MongoDB never force),
-/// and within DynamoDB only `http://` (Local) forces — `https://` (AWS)
-/// keeps SOCKS5/CONNECT so SigV4 signing and TLS see the real host.
-/// Mirrors the `endpoint_is_http` check in `dynamo_client::dynamo_test_connection`.
+/// Use a fixed-target local listener for cleartext HTTP endpoints.
 fn force_port_forward_for(config: &Value) -> bool {
-    let is_dynamodb = config
+    match config
         .get("type")
-        .and_then(|v| v.as_str())
-        .map(|t| t.eq_ignore_ascii_case("DYNAMODB"))
-        .unwrap_or(false);
-    if !is_dynamodb {
-        return false;
+        .and_then(Value::as_str)
+        .map(str::to_ascii_uppercase)
+        .as_deref()
+    {
+        Some("DYNAMODB") => config
+            .get("endpointUrl")
+            .and_then(Value::as_str)
+            .and_then(|endpoint| url::Url::parse(endpoint).ok())
+            .is_some_and(|url| url.scheme() == "http"),
+        Some("ELASTICSEARCH" | "OPENSEARCH" | "EASYSEARCH") => {
+            crate::common::es::build_es_base_url(config).is_ok_and(|url| url.starts_with("http://"))
+        }
+        _ => false,
     }
-    config
-        .get("endpointUrl")
-        .and_then(|v| v.as_str())
-        .map(|u| u.starts_with("http://"))
-        .unwrap_or(false)
 }
 
 /// Inverse of the `socks5Proxy` injection in `resolve_ssh_in_place` —
@@ -315,17 +186,35 @@ pub fn extract_remote_target(config: &Value) -> (String, u16) {
         None => return ("localhost".into(), 443),
     };
 
+    if let Some(uri) = obj.get("uri").and_then(Value::as_str) {
+        if let Ok(url) = url::Url::parse(uri) {
+            if url.scheme() == "mongodb" {
+                if let Some(host) = url.host_str() {
+                    return (host.to_owned(), url.port().unwrap_or(27017));
+                }
+            }
+        }
+    }
+
     if let (Some(host), Some(port)) = (
         obj.get("host").and_then(|v| v.as_str()),
         obj.get("port").and_then(|v| v.as_u64()),
     ) {
-        return (host.to_string(), port as u16);
+        let host = host.trim();
+        if let Ok(url) = url::Url::parse(host) {
+            if matches!(url.scheme(), "http" | "https") {
+                if let Some(host) = url.host_str() {
+                    return (host.to_owned(), url.port().unwrap_or(port as u16));
+                }
+            }
+        }
+        return (host.to_owned(), port as u16);
     }
 
     if let Some(url_str) = obj.get("endpointUrl").and_then(|v| v.as_str()) {
         if let Ok(parsed) = url::Url::parse(url_str) {
             let host = parsed.host_str().unwrap_or("localhost").to_string();
-            let port = parsed.port().unwrap_or(443);
+            let port = parsed.port_or_known_default().unwrap_or(443);
             return (host, port);
         }
     }
@@ -369,8 +258,12 @@ fn derive_region_endpoint(config: &Value) -> Option<String> {
 /// TunnelManager and is reused for subsequent calls with the same config.
 /// Callers use `endpoint.host` / `endpoint.port` and do NOT clean up.
 ///
-/// `force_port_forward` forces port-forward mode (plain-HTTP targets like
-/// DynamoDB Local; see `resolve_connection_target`).
+/// `force_port_forward` forces fixed-target local forwarding for cleartext
+/// HTTP targets (plain-HTTP ES/OpenSearch/EasySearch and DynamoDB Local).
+/// All other targets (HTTPS and MongoDB) always receive a loopback dynamic
+/// proxy in `socks5_port` (even when `expose_lan` keeps a fixed-target LAN
+/// listener in `local_port`), preserving the original hostname and port for
+/// TLS SNI, IP SANs, and AWS SigV4 signing.
 pub async fn resolve_ssh_tunnel<R: Runtime>(
     app: &AppHandle<R>,
     ssh: Option<&Value>,
@@ -378,90 +271,77 @@ pub async fn resolve_ssh_tunnel<R: Runtime>(
     port: u16,
     force_port_forward: bool,
 ) -> Result<TunnelEndpoint, String> {
-    let ssh_enabled = ssh
-        .and_then(|s| s.get("enabled"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-
-    if !ssh_enabled {
-        return Ok(TunnelEndpoint {
-            host: host.to_string(),
-            port,
-            socks5_port: None,
-        });
-    }
-
-    let cid = tunnel_key(ssh, host, port);
-    let tunnels: tauri::State<crate::ssh::TunnelManager> = app.state();
-    let conn_val = serde_json::json!({
-        "host": host,
-        "port": port,
-        "sshTunnel": ssh,
-    });
-    let (h, p, socks5_mode) =
-        resolve_connection_target(app, &conn_val, &cid, tunnels.inner(), force_port_forward)
-            .await?;
-    let socks5_port = if socks5_mode { Some(p) } else { None };
+    let direct = TunnelEndpoint {
+        host: host.to_owned(),
+        port,
+        socks5_port: None,
+        local_port: None,
+    };
+    let Some(ssh) = ssh.filter(|_| ssh_tunnel_allowed(app)) else {
+        return Ok(direct);
+    };
+    let config = SshConnectionConfig::decode(ssh.clone())?;
+    let layers = crate::ssh::transport::saved_layers(app, config)?;
+    let dynamic = crate::ssh::transport::dynamic_forward(&layers, !force_port_forward);
+    // The owner follows the authored configuration. The pool separately keys
+    // reuse by ordered, resolved endpoints and forwarding parameters.
+    let owner = tunnel_owner(ssh, host, port, force_port_forward);
+    let proxy_owner = format!("{owner}:proxy");
+    let tunnels = app.state::<TunnelManager>();
+    let Some(local_port) = start_transport_layers(
+        &owner,
+        &layers,
+        host,
+        port,
+        tunnels.inner(),
+        force_port_forward,
+    )
+    .await?
+    else {
+        tunnels.release(&proxy_owner);
+        return Ok(direct);
+    };
+    let proxy_port = if !force_port_forward && !dynamic {
+        // Keep the LAN listener a fixed-target forward for external callers,
+        // and run a companion loopback proxy (SOCKS5 + HTTP CONNECT) so in-app
+        // HTTPS and MongoDB clients keep the original hostname and port.
+        let loopback = layers
+            .into_iter()
+            .map(|layer| {
+                let crate::ssh::TransportLayerConfig::Ssh(mut config) = layer;
+                config.expose_lan = false;
+                crate::ssh::TransportLayerConfig::Ssh(config)
+            })
+            .collect::<Vec<_>>();
+        start_transport_layers(&proxy_owner, &loopback, host, port, tunnels.inner(), false).await?
+    } else {
+        tunnels.release(&proxy_owner);
+        dynamic.then_some(local_port)
+    };
+    let proxied = proxy_port.is_some();
     Ok(TunnelEndpoint {
-        // In Socks5 mode h is the real host and p is the LOCAL proxy port;
-        // the endpoint port must stay the real remote port for URI building.
-        host: h,
-        port: if socks5_mode { port } else { p },
-        socks5_port,
+        host: if proxied {
+            host.to_owned()
+        } else {
+            "127.0.0.1".into()
+        },
+        port: if proxied { port } else { local_port },
+        socks5_port: proxy_port,
+        local_port: Some(local_port),
     })
 }
 
-/// Build transport layer configs from the SSH connection config.
-/// Each profile_id represents one hop in the chain, processed in order.
-fn build_transport_layers<R: Runtime>(
-    app: &AppHandle<R>,
-    ssh: &SshConnectionConfig,
-) -> Result<Vec<TransportLayerConfig>, String> {
-    let mut layers = if !ssh.profile_ids.is_empty() {
-        ssh.profile_ids
-            .iter()
-            .map(|pid| load_profile_as_tunnel(app, pid))
-            .collect::<Result<Vec<_>, _>>()?
-    } else if let Some(ref inline) = ssh.inline {
-        vec![TransportLayerConfig::Ssh(inline.clone())]
-    } else {
-        Vec::new()
-    };
-    // The system proxy applies to the first hop only (the local TCP
-    // connection to the bastion). `start_chain` forces it off for later hops.
-    if ssh.use_system_proxy {
-        if let Some(TransportLayerConfig::Ssh(first)) = layers.first_mut() {
-            first.use_system_proxy = true;
-        }
-    }
-    Ok(layers)
+fn tunnel_owner(ssh: &Value, host: &str, port: u16, force_local: bool) -> String {
+    use std::{collections::hash_map::RandomState, hash::BuildHasher, sync::LazyLock};
+    static HASHER: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    format!(
+        "ssh:{:016x}",
+        HASHER.hash_one((ssh.to_string(), host, port, force_local))
+    )
 }
 
-fn load_profile_as_tunnel<R: Runtime>(
-    app: &AppHandle<R>,
-    profile_id: &str,
-) -> Result<TransportLayerConfig, String> {
-    use tauri_plugin_store::StoreExt;
-
-    let store = app
-        .store(".store.dat")
-        .map_err(|e| format!("Failed to open store: {}", e))?;
-
-    let all_profiles = store
-        .get("sshProfiles")
-        .and_then(|v| v.as_array().cloned())
-        .ok_or_else(|| "No SSH profiles found".to_string())?;
-
-    let profile_json = all_profiles
-        .iter()
-        .find(|p| p.get("id").and_then(|v| v.as_str()) == Some(profile_id))
-        .ok_or_else(|| format!("SSH profile '{}' not found", profile_id))?;
-
-    let profile: crate::ssh::config::SshProfile = serde_json::from_value(profile_json.clone())
-        .map_err(|e| format!("Failed to parse SSH profile '{}': {}", profile_id, e))?;
-
-    Ok(TransportLayerConfig::Ssh(profile.to_tunnel_config()))
-}
+#[cfg(test)]
+mod forwarding_tests;
 
 #[cfg(test)]
 mod tests {
@@ -469,59 +349,17 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn test_tunnel_key_none_returns_direct() {
-        assert_eq!(tunnel_key(None, "localhost", 9200), "direct:localhost:9200");
-    }
-
-    #[test]
-    fn test_tunnel_key_profile_ids_sorted() {
-        let ssh = json!({"profileIds": ["z-pid", "a-pid", "m-pid"]});
-        let key = tunnel_key(Some(&ssh), "db.host", 27017);
-        assert_eq!(key, "ssh:profiles:a-pid,m-pid,z-pid:db.host:27017");
-    }
-
-    #[test]
-    fn test_tunnel_key_inline_config() {
-        let ssh = json!({
-            "inline": {
-                "host": "bastion.host",
-                "port": 2222,
-                "username": "jump-user",
-                "auth_method": "key",
-            }
-        });
-        let key = tunnel_key(Some(&ssh), "target.host", 5432);
-        assert_eq!(
-            key,
-            "ssh:inline:bastion.host:2222:jump-user:key:target.host:5432"
+    fn tunnel_owner_preserves_hop_order_and_forwarding_mode() {
+        let first = json!({"profileIds": ["a", "b"]});
+        let reversed = json!({"profileIds": ["b", "a"]});
+        assert_ne!(
+            tunnel_owner(&first, "db", 80, false),
+            tunnel_owner(&reversed, "db", 80, false)
         );
-    }
-
-    #[test]
-    fn test_tunnel_key_inline_missing_auth_method_defaults_empty() {
-        let ssh = json!({
-            "inline": {
-                "host": "bastion",
-                "port": 22,
-                "username": "ubuntu",
-            }
-        });
-        let key = tunnel_key(Some(&ssh), "rds.host", 3306);
-        assert_eq!(key, "ssh:inline:bastion:22:ubuntu::rds.host:3306");
-    }
-
-    #[test]
-    fn test_tunnel_key_unknown_when_no_profile_ids_or_inline() {
-        let ssh = json!({"enabled": true});
-        let key = tunnel_key(Some(&ssh), "some.host", 8080);
-        assert_eq!(key, "ssh:unknown:some.host:8080");
-    }
-
-    #[test]
-    fn test_tunnel_key_single_profile_id() {
-        let ssh = json!({"profileIds": ["single-pid"]});
-        let key = tunnel_key(Some(&ssh), "es.host", 9200);
-        assert_eq!(key, "ssh:profiles:single-pid:es.host:9200");
+        assert_ne!(
+            tunnel_owner(&first, "db", 80, false),
+            tunnel_owner(&first, "db", 80, true)
+        );
     }
 
     #[test]
@@ -597,7 +435,7 @@ mod tests {
         let config = json!({"endpointUrl": "http://bastion.internal"});
         let (host, port) = extract_remote_target(&config);
         assert_eq!(host, "bastion.internal");
-        assert_eq!(port, 443);
+        assert_eq!(port, 80);
     }
 
     #[test]
@@ -678,12 +516,15 @@ mod tests {
     }
 
     #[test]
-    fn test_force_port_forward_for_es_false() {
+    fn search_endpoints_use_local_forward_for_plain_http() {
         assert!(!force_port_forward_for(
             &json!({"type": "ELASTICSEARCH", "host": "es.example.com", "port": 9200, "protocol": "https"})
         ));
-        assert!(!force_port_forward_for(
+        assert!(force_port_forward_for(
             &json!({"type": "OPENSEARCH", "host": "es.example.com", "port": 9200, "protocol": "http"})
+        ));
+        assert!(force_port_forward_for(
+            &json!({"type": "EASYSEARCH", "host": "http://es.example.com", "port": 9200, "protocol": "https"})
         ));
     }
 
@@ -836,26 +677,5 @@ mod tests {
 
         assert!(config.get("sshTunnel").is_none());
         assert_eq!(config["host"], "db.internal");
-    }
-
-    #[tokio::test]
-    async fn gated_tunnel_port_stays_hidden_without_a_live_plan() {
-        let blocked = mock_app(crate::entitlement::EntitlementState::load(None));
-        assert!(gated_tunnel_port(blocked.handle(), Some("conn-1"))
-            .await
-            .is_none());
-
-        let paid = crate::entitlement::EntitlementState::load(None);
-        paid.confirm_session();
-        paid.grant_active_plan_for_test();
-        let app = tauri::test::mock_builder()
-            .manage(paid)
-            .manage(crate::ssh::TunnelManager::new())
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .expect("mock app");
-        assert!(gated_tunnel_port(app.handle(), None).await.is_none());
-        assert!(gated_tunnel_port(app.handle(), Some("missing"))
-            .await
-            .is_none());
     }
 }

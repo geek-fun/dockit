@@ -108,6 +108,7 @@
     "eslint-plugin-vue": "^10.12.1",
     "globals": "^17.14.0",
     "husky": "^9.1.7",
+    "jsdom": "^27.4.0",
     "prettier": "^3.7.4",
     "radix-vue": "^1.9.17",
     "tailwind-merge": "^3.4.0",

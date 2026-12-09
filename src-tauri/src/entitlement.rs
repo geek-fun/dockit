@@ -347,6 +347,15 @@ pub fn ensure_local_ultimate(state: &EntitlementState, feature: &str) -> Result<
     }
 }
 
+pub(crate) fn gate_ssh_tunnel<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
+    use tauri::Manager;
+    let state = app.state::<EntitlementState>();
+    if !state.session_confirmed() {
+        return Err(entitlement_required_error("SSH tunnel"));
+    }
+    ensure_local_ultimate(&state, "SSH tunnel")
+}
+
 async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, SubscriptionsError> {
     let url = format!("{}/api/v1/subscriptions", console::api_base_url());
     let response = console::client()

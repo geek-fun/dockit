@@ -222,6 +222,9 @@ pub fn run() {
             crate::ssh::commands::save_ssh_profile,
             crate::ssh::commands::delete_ssh_profile,
             crate::ssh::commands::test_ssh_connection,
+            crate::ssh::commands::test_ssh_route,
+            crate::ssh::commands::unpin_ssh_host,
+            crate::ssh::commands::ssh_host_fingerprint,
             crate::ssh::commands::list_ssh_config_hosts,
             crate::common::http_client::detect_system_proxy,
             crate::consume_pending_auth,
@@ -278,6 +281,7 @@ pub fn run() {
                 storage::db::recover_stuck_sessions(&conn)?;
             }
             app.manage(agent_db);
+            crate::ssh::init_store_dir(&app_data_dir);
             app.manage(crate::ssh::TunnelManager::new());
             app.manage(crate::mcp_bridge::McpServerHandle::new());
 

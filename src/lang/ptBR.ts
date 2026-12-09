@@ -1,4 +1,16 @@
 export const ptBR = {
+  sshTrust: {
+    title: 'Chave de host SSH',
+    loading: 'Lendo impressão digital…',
+    firstUse: 'A impressão digital é salva na primeira conexão.',
+    clear: 'Limpar impressão digital',
+    confirm:
+      'Limpar a impressão digital de {host}:{port}? Verifique a nova chave antes de reconectar.',
+    readFailed: 'Não foi possível ler a impressão digital.',
+    clearFailed: 'Não foi possível limpar a impressão digital.',
+    cancel: 'Cancelar',
+    clearing: 'Limpando…',
+  },
   aiPermissions: {
     ultimateOnly: 'Configurações de IA por conexão exigem o Ultimate',
     accessLevel: 'Nível de acesso',

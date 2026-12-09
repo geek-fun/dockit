@@ -1,4 +1,16 @@
 export const enUS = {
+  sshTrust: {
+    title: 'SSH host key',
+    loading: 'Reading fingerprint…',
+    firstUse: 'The fingerprint is saved on first connection.',
+    clear: 'Clear fingerprint',
+    confirm:
+      'Clear the saved fingerprint for {host}:{port}? Verify the new key before reconnecting.',
+    readFailed: 'Could not read the fingerprint.',
+    clearFailed: 'Could not clear the fingerprint.',
+    cancel: 'Cancel',
+    clearing: 'Clearing…',
+  },
   aiPermissions: {
     ultimateOnly: 'Per-connection AI settings require Ultimate',
     accessLevel: 'Access level',

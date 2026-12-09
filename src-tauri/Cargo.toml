@@ -27,16 +27,13 @@ tauri-plugin-system-info = { git = "https://github.com/HuakunShen/tauri-plugin-s
 url = "2"
 
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "system-proxy", "socks"] }
-hyper-util = { version = "0.1", default-features = false, features = ["client", "client-proxy", "client-proxy-system"] }
 tokio = { version = "1", features = ["full"] }
-http = "1.4.0"
-percent-encoding = "2.3.1"
 log = "0.4.29"
 futures = "0.3.31"
 aws-config = { version = "1.8.16", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process", "sso"] }
 aws-sdk-dynamodb = { version = "1.111.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-cloudwatch = { version = "1.110.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
-aws-smithy-http-client = { version = "1.2", default-features = false, features = ["default-client"] }
+aws-smithy-http-client = { version = "1.5", default-features = false, features = ["default-client"] }
 aws-sdk-sts = { version = "1.103.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-ssooidc = { version = "1.100.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-sso = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
@@ -49,12 +46,9 @@ sha2 = "0.11"
 async-trait = "0.1"
 sqlparser = "0.64"
 # Use a release tag; Cargo.lock pins the resolved Git revision.
-data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", tag = "v0.3.2" }
+data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", tag = "v0.3.2", features = ["net"] }
 axum = "0.8"
 portpicker = "0.1.1"
-pageant = "0.2"
-russh = "0.65"
-fast-socks5 = "1.0"
 
 [dev-dependencies]
 wiremock = "0.6"
@@ -62,6 +56,7 @@ mockall = "0.15"
 tauri = { version = "2.10", features = ["test"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = "0.26"
+tempfile = "3"
 
 [features]
 # This feature is used for production builds or when a dev server is not specified, DO NOT REMOVE!!
@@ -72,6 +67,3 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2.10"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-process = "2"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-system-configuration = "0.8"

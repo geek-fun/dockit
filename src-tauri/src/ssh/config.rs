@@ -15,13 +15,13 @@ pub struct SshProfile {
     #[serde(default)]
     pub username: String,
     /// "password" | "key" | "agent" | "none" | "" (auto-probe)
-    #[serde(default)]
+    #[serde(default, alias = "auth_method")]
     pub auth_method: String,
     #[serde(default)]
     pub password: String,
-    #[serde(default)]
+    #[serde(default, alias = "privateKey")]
     pub key_path: String,
-    #[serde(default)]
+    #[serde(default, alias = "privateKeyPassphrase")]
     pub key_passphrase: String,
     #[serde(default)]
     pub use_ssh_agent: bool,
@@ -31,20 +31,10 @@ pub struct SshProfile {
     pub connect_timeout_secs: u64,
     #[serde(default = "default_keepalive_interval_secs")]
     pub keepalive_interval_secs: u64,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub verify_host_key: bool,
     #[serde(default)]
     pub expose_lan: bool,
-}
-
-/// How a transport layer forwards traffic to the remote server.
-/// PortForward = local port forward (v1, driver connects to 127.0.0.1).
-/// Socks5 = local SOCKS5 proxy; drivers keep the real hostname (v2).
-/// Not persisted — derived at tunnel start: expose_lan forces PortForward.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TunnelMode {
-    PortForward,
-    Socks5,
 }
 
 /// SSH tunnel configuration derived from SshProfile at tunnel start time.
@@ -59,13 +49,13 @@ pub struct SshTunnelConfig {
     pub port: u16,
     #[serde(default)]
     pub username: String,
-    #[serde(default)]
+    #[serde(default, alias = "auth_method")]
     pub auth_method: String,
     #[serde(default)]
     pub password: String,
-    #[serde(default)]
+    #[serde(default, alias = "privateKey")]
     pub key_path: String,
-    #[serde(default)]
+    #[serde(default, alias = "privateKeyPassphrase")]
     pub key_passphrase: String,
     #[serde(default)]
     pub use_ssh_agent: bool,
@@ -75,7 +65,7 @@ pub struct SshTunnelConfig {
     pub connect_timeout_secs: u64,
     #[serde(default = "default_keepalive_interval_secs")]
     pub keepalive_interval_secs: u64,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub verify_host_key: bool,
     #[serde(default)]
     pub expose_lan: bool,
@@ -97,6 +87,32 @@ pub struct SshConnectionConfig {
     pub inline: Option<SshTunnelConfig>,
     #[serde(default)]
     pub use_system_proxy: bool,
+}
+
+impl SshConnectionConfig {
+    pub fn decode(value: serde_json::Value) -> Result<Self, String> {
+        let mut config: Self = serde_json::from_value(value.clone())
+            .map_err(|e| format!("Invalid SSH route settings: {e}"))?;
+        if config
+            .inline
+            .as_ref()
+            .is_some_and(|inline| inline.host.trim().is_empty())
+        {
+            config.inline = None;
+        }
+        if config.inline.is_none()
+            && value
+                .get("host")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|host| !host.trim().is_empty())
+        {
+            config.inline = Some(
+                serde_json::from_value(value)
+                    .map_err(|e| format!("Invalid inline SSH settings: {e}"))?,
+            );
+        }
+        Ok(config)
+    }
 }
 
 /// Transport layer configuration — tagged enum for serde.
@@ -121,19 +137,7 @@ impl TransportLayerConfig {
     }
 }
 
-/// SSH config host entry from ~/.ssh/config parsing.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SshConfigHostEntry {
-    pub host: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub host_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub port: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub user: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub identity_file: Option<String>,
-}
+pub use data_studio_agent::net::ssh_config::SshConfigHostEntry;
 
 // ── Defaults & constants ──
 
@@ -149,10 +153,6 @@ pub const fn default_connect_timeout_secs() -> u64 {
 pub const fn default_keepalive_interval_secs() -> u64 {
     30
 }
-pub const INITIAL_RECONNECT_DELAY_SECS: u64 = 5;
-pub const MAX_RECONNECT_DELAY_SECS: u64 = 60;
-pub const MAX_RECONNECT_ATTEMPTS: u32 = 10;
-pub const IDLE_PING_TIMEOUT_SECS: u64 = 10;
 
 // ── Conversions ──
 
@@ -351,5 +351,29 @@ mod tests {
         assert!(cfg.use_system_proxy);
         let json = serde_json::to_string(&cfg).unwrap();
         assert!(json.contains("\"useSystemProxy\":true"));
+    }
+
+    #[test]
+    fn decode_ignores_blank_inline_hosts_and_accepts_legacy_flat_host() {
+        for raw in [
+            serde_json::json!({"enabled": true, "profileIds": [], "host": ""}),
+            serde_json::json!({"enabled": true, "host": "   "}),
+            serde_json::json!({"enabled": true, "host": null}),
+            serde_json::json!({"enabled": true, "inline": {"host": "  "}}),
+        ] {
+            let decoded = SshConnectionConfig::decode(raw.clone()).unwrap();
+            assert!(
+                decoded.inline.is_none(),
+                "blank host must not decode as inline hop: {raw}"
+            );
+        }
+
+        let legacy = SshConnectionConfig::decode(
+            serde_json::json!({"enabled": true, "host": "bastion.corp", "port": 2222}),
+        )
+        .unwrap();
+        let inline = legacy.inline.expect("legacy flat host should decode");
+        assert_eq!(inline.host, "bastion.corp");
+        assert_eq!(inline.port, 2222);
     }
 }

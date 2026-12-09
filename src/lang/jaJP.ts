@@ -1,4 +1,15 @@
 export const jaJP = {
+  sshTrust: {
+    title: 'SSH ホスト鍵',
+    loading: 'フィンガープリントを読み込み中…',
+    firstUse: '初回接続時にフィンガープリントを保存します。',
+    clear: 'フィンガープリントを消去',
+    confirm: '{host}:{port} の指紋を消去しますか？再接続前に新しい鍵を確認してください。',
+    readFailed: '指紋を読み込めませんでした。',
+    clearFailed: '指紋を消去できませんでした。',
+    cancel: 'キャンセル',
+    clearing: '消去中…',
+  },
   aiPermissions: {
     ultimateOnly: '接続ごとのAI設定にはUltimateが必要です',
     accessLevel: 'アクセスレベル',

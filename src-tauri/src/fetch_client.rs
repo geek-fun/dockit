@@ -3,8 +3,8 @@ use std::net::SocketAddr;
 use std::str::FromStr;
 use std::sync::OnceLock;
 
-use crate::common::http_client::create_http_client;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use crate::common::http_client::{create_http_client, format_host_header, is_ip_literal};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, HOST};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -30,6 +30,7 @@ pub struct FetchApiOptions {
 /// (port-forward mode) or through the local SOCKS5 proxy (Socks5 mode).
 struct TunnelTarget {
     hostname: String,
+    original_port: Option<u16>,
     local_port: u16,
     socks5_proxy: Option<String>,
 }
@@ -168,10 +169,13 @@ async fn fetch_raw(
         options.agent.http_proxy.clone()
     };
     let has_explicit_proxy = proxy_url.as_deref().is_some_and(|p| !p.is_empty());
+    let mut request_url = url.to_string();
+    let mut headers = headermap_from_hashmap(options.headers.iter());
     let client = if let Some(t) = tunnel {
-        // Tunneled requests keep the original hostname for TLS. Socks5 mode
-        // routes through the explicit proxy; port-forward mode uses a DNS
-        // override to the local tunnel port.
+        // Tunneled requests route HTTPS through the local dynamic proxy
+        // (preserving TLS SNI, IP SANs, and original port). Fixed-target
+        // plain-HTTP / IP-literal forwards connect directly to 127.0.0.1
+        // because hyper-util skips custom DNS resolvers for IP literals.
         match t.socks5_proxy {
             Some(proxy) => create_http_client(
                 "manual",
@@ -181,14 +185,51 @@ async fn fetch_raw(
                 None,
                 extra_root_certs,
             ),
-            None => create_http_client(
-                "none",
-                None,
-                Some(options.agent.ssl),
-                None,
-                Some((t.hostname, SocketAddr::from(([127, 0, 0, 1], t.local_port)))),
-                extra_root_certs,
-            ),
+            None => {
+                let normalized_url = if request_url.contains("://") {
+                    request_url.clone()
+                } else {
+                    format!("http://{request_url}")
+                };
+                let parsed = url::Url::parse(&normalized_url).ok();
+                let is_plain_http = parsed
+                    .as_ref()
+                    .is_some_and(|parsed| parsed.scheme() == "http");
+                if is_plain_http || is_ip_literal(&t.hostname) {
+                    if let Some(mut direct) = parsed {
+                        let default_port = if direct.scheme() == "https" { 443 } else { 80 };
+                        let _ = direct.set_host(Some("127.0.0.1"));
+                        let _ = direct.set_port(Some(t.local_port));
+                        request_url = direct.to_string();
+                        if !headers.contains_key(HOST) {
+                            if let Some(host_header) =
+                                format_host_header(&t.hostname, t.original_port, default_port)
+                            {
+                                if let Ok(value) = HeaderValue::from_str(&host_header) {
+                                    headers.insert(HOST, value);
+                                }
+                            }
+                        }
+                    }
+                    create_http_client(
+                        "none",
+                        None,
+                        Some(options.agent.ssl),
+                        None,
+                        None,
+                        extra_root_certs,
+                    )
+                } else {
+                    create_http_client(
+                        "none",
+                        None,
+                        Some(options.agent.ssl),
+                        None,
+                        Some((t.hostname, SocketAddr::from(([127, 0, 0, 1], t.local_port)))),
+                        extra_root_certs,
+                    )
+                }
+            }
         }
     } else if has_explicit_proxy {
         create_http_client(
@@ -214,9 +255,9 @@ async fn fetch_raw(
     let response = client
         .request(
             reqwest::Method::from_bytes(options.method.as_bytes()).unwrap(),
-            url,
+            &request_url,
         )
-        .headers(headermap_from_hashmap(options.headers.iter()))
+        .headers(headers)
         .body(options.body.clone().unwrap_or_default())
         .send()
         .await;
@@ -289,26 +330,33 @@ async fn resolve_url_via_ssh(
     let host = parsed.host_str().unwrap_or("localhost").to_string();
     let port = parsed.port_or_known_default().unwrap_or(9200);
 
-    let endpoint = resolve_ssh_tunnel(app, Some(ssh_config), &host, port, false).await?;
-    let ssh_enabled = ssh_config
-        .get("enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    // Only treat the request as tunneled when a tunnel was actually
-    // established (endpoint host is 127.0.0.1); with no enabled layers the
-    // endpoint equals the remote target and we must connect directly.
-    let socks5_proxy = endpoint.socks5_port.map(|p| format!("127.0.0.1:{}", p));
-    let tunnel_established = endpoint.host == "127.0.0.1" || endpoint.socks5_port.is_some();
-    let tunnel = (ssh_enabled && tunnel_established).then_some(TunnelTarget {
-        hostname: host,
-        local_port: endpoint.port,
+    let endpoint = resolve_ssh_tunnel(
+        app,
+        Some(ssh_config),
+        &host,
+        port,
+        parsed.scheme() == "http",
+    )
+    .await?;
+    let local_port = endpoint.local_port;
+    let socks5_proxy = endpoint.socks5_port.map(|p| format!("127.0.0.1:{p}"));
+    let tunnel = local_port.map(|local_port| TunnelTarget {
+        hostname: host.clone(),
+        original_port: Some(port),
+        local_port,
         socks5_proxy,
     });
 
-    // Socks5 mode keeps the URL untouched (real host + real port): the
-    // proxy routes TCP, TLS still sees the real hostname.
-    let final_url = if ssh_enabled && endpoint.socks5_port.is_none() {
+    // Dynamic proxy mode keeps the URL untouched (real host + real port):
+    // TLS sees the real hostname/IP. Fixed-target cleartext HTTP / IP-literal
+    // forwards rewrite to 127.0.0.1:<local_port> directly.
+    let final_url = if local_port.is_some() && endpoint.socks5_port.is_none() {
         let mut tunneled = parsed;
+        if tunneled.scheme() == "http" || is_ip_literal(&host) {
+            tunneled
+                .set_host(Some("127.0.0.1"))
+                .map_err(|_| "Failed to set tunnel host".to_string())?;
+        }
         tunneled
             .set_port(Some(endpoint.port))
             .map_err(|_| "Failed to set tunnel port".to_string())?;
@@ -338,6 +386,7 @@ mod tests {
         let addr = spawn_tls_server().await;
         let tunnel = TunnelTarget {
             hostname: "es.example.com".to_string(),
+            original_port: None,
             local_port: addr.port(),
             socks5_proxy: None,
         };
@@ -371,7 +420,12 @@ mod tests {
     /// URL keeps the real hostname (wiremock as the target server).
     #[tokio::test]
     async fn test_fetch_raw_socks5_via_real_socks5_proxy() {
-        use crate::ssh::socks5::{run_socks5_server, DuplexStream, OutboundFn};
+        use async_trait::async_trait;
+        use data_studio_agent::net::{
+            dial::Dialer,
+            forward::{start_dynamic, DynamicProtocol},
+            DuplexStream, NetError,
+        };
         use std::sync::Arc;
         use wiremock::matchers::method;
         use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -382,25 +436,30 @@ mod tests {
             .mount(&server)
             .await;
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let socks_port = listener.local_addr().unwrap().port();
-        // Outbound pins to the wiremock server regardless of the CONNECT
-        // target — proves the request reached the proxy with the real
-        // hostname intact (socks5h would otherwise resolve it remotely).
-        let target_addr = *server.address();
-        let outbound: OutboundFn = Arc::new(move |_host: &str, _port: u16| {
-            let target = target_addr;
-            Box::pin(async move {
-                let stream = tokio::net::TcpStream::connect((target.ip(), target.port()))
+        struct TestDialer(SocketAddr);
+        #[async_trait]
+        impl Dialer for TestDialer {
+            async fn dial(&self, host: &str, port: u16) -> Result<Box<dyn DuplexStream>, NetError> {
+                assert_eq!(host, "es.example.com");
+                assert_eq!(port, self.0.port());
+                let stream = tokio::net::TcpStream::connect(self.0)
                     .await
-                    .map_err(|e| e.to_string())?;
-                Ok(Box::new(stream) as Box<dyn DuplexStream>)
-            })
-        });
-        tokio::spawn(run_socks5_server(listener, outbound));
+                    .map_err(|e| NetError::Connect(e.to_string()))?;
+                Ok(Box::new(stream))
+            }
+        }
+        let proxy = start_dynamic(
+            Arc::new(TestDialer(*server.address())),
+            ([127, 0, 0, 1], 0).into(),
+            DynamicProtocol::Socks5,
+        )
+        .await
+        .unwrap();
+        let socks_port = proxy.listen.port();
 
         let tunnel = TunnelTarget {
             hostname: "es.example.com".to_string(),
+            original_port: None,
             local_port: 0,
             socks5_proxy: Some(format!("127.0.0.1:{}", socks_port)),
         };
@@ -445,6 +504,7 @@ mod tests {
 
         let tunnel = TunnelTarget {
             hostname: "es.example.com".to_string(),
+            original_port: None,
             local_port: server.address().port(),
             socks5_proxy: None,
         };
@@ -472,5 +532,55 @@ mod tests {
             result.err()
         );
         assert!(result.unwrap().contains("hello"));
+    }
+
+    #[tokio::test]
+    async fn test_fetch_raw_tunnel_plain_http_ip_literals_reach_local_tunnel() {
+        use wiremock::matchers::{header, method};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for (raw_host, expected_host_header) in [
+            ("198.51.100.10", "198.51.100.10:9200"),
+            ("[2001:db8::1]", "[2001:db8::1]:9200"),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(header("host", expected_host_header))
+                .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"ip":"ok"}"#))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let tunnel = TunnelTarget {
+                hostname: raw_host.to_string(),
+                original_port: Some(9200),
+                local_port: server.address().port(),
+                socks5_proxy: None,
+            };
+            let options = FetchApiOptions {
+                method: "GET".to_string(),
+                headers: HashMap::new(),
+                body: None,
+                agent: Agent {
+                    ssl: false,
+                    http_proxy: None,
+                },
+            };
+
+            let result = fetch_raw(
+                &format!("http://{}:{}/", raw_host, server.address().port()),
+                &options,
+                Some(tunnel),
+                None,
+            )
+            .await;
+
+            assert!(
+                result.is_ok(),
+                "tunneled HTTP IP literal ({raw_host}) must reach local tunnel, got: {:?}",
+                result.err()
+            );
+            assert!(result.unwrap().contains("\"ip\":\"ok\""));
+        }
     }
 }

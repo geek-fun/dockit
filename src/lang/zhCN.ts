@@ -1,4 +1,15 @@
 export const zhCN = {
+  sshTrust: {
+    title: 'SSH 主机密钥',
+    loading: '正在读取指纹…',
+    firstUse: '首次连接时保存指纹。',
+    clear: '清除指纹',
+    confirm: '清除 {host}:{port} 的已保存指纹？请在重新连接前确认新密钥。',
+    readFailed: '无法读取指纹。',
+    clearFailed: '无法清除指纹。',
+    cancel: '取消',
+    clearing: '正在清除…',
+  },
   aiPermissions: {
     ultimateOnly: '逐连接 AI 设置需要 Ultimate',
     accessLevel: '访问级别',

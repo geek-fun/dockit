@@ -1,4 +1,16 @@
 export const esES = {
+  sshTrust: {
+    title: 'Clave de host SSH',
+    loading: 'Leyendo huella…',
+    firstUse: 'La huella se guarda en la primera conexión.',
+    clear: 'Borrar huella',
+    confirm:
+      '¿Borrar la huella guardada de {host}:{port}? Verifica la clave nueva antes de reconectar.',
+    readFailed: 'No se pudo leer la huella.',
+    clearFailed: 'No se pudo borrar la huella.',
+    cancel: 'Cancelar',
+    clearing: 'Borrando…',
+  },
   aiPermissions: {
     ultimateOnly: 'La configuración de IA por conexión requiere Ultimate',
     accessLevel: 'Nivel de acceso',
