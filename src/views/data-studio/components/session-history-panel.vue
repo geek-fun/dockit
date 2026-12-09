@@ -93,7 +93,17 @@
     </div>
 
     <!-- Scrollable sections -->
-    <div class="session-sections macos-scrollable">
+    <div
+      ref="sectionsScrollRef"
+      class="session-sections macos-scrollable"
+      :class="{ 'session-sections--gliding': activeRowMoving }"
+    >
+      <span
+        v-show="activeRowMoving && activeRowVisible"
+        aria-hidden="true"
+        class="session-liquid-pill"
+        :style="activeRowStyle"
+      />
       <!-- Empty search status -->
       <p
         v-if="
@@ -296,7 +306,7 @@ import {
 } from '@/common';
 import { useAppStore } from '@/store';
 import { useDataStudioStore, type AgentSession } from '@/store/dataStudioStore';
-import { useMessageService } from '@/composables';
+import { useLiquidIndicator, useMessageService } from '@/composables';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -333,6 +343,18 @@ const { chatConfig } = storeToRefs(appStore);
 const dataStudioStore = useDataStudioStore();
 const { sessions, sidebarSearchQuery } = storeToRefs(dataStudioStore);
 const message = useMessageService();
+
+const sectionsScrollRef = ref<HTMLElement | null>(null);
+const {
+  visible: activeRowVisible,
+  isMoving: activeRowMoving,
+  indicatorStyle: activeRowStyle,
+} = useLiquidIndicator({
+  containerRef: sectionsScrollRef,
+  getActiveElement: () =>
+    sectionsScrollRef.value?.querySelector<HTMLElement>('.session-row--active') ?? null,
+  watchSources: [() => props.activeSessionId, () => dataStudioStore.activeSession?.id],
+});
 
 const pinnedExpanded = ref(true);
 const archivedExpanded = ref(false);
@@ -643,6 +665,8 @@ const handleCommitRename = async (session: AgentSession, rawValue: string) => {
 }
 
 .session-sections {
+  position: relative;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -650,6 +674,24 @@ const handleCommitRename = async (session: AgentSession, rawValue: string) => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.session-liquid-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  border-radius: 8px;
+  background-color: var(--list-active-bg);
+  box-shadow: var(--liquid-sheen);
+  pointer-events: none;
+  transform-origin: center center;
+  will-change: transform, width, height;
+}
+
+.session-sections--gliding :deep(.session-row--active) {
+  background: transparent;
+  transition: none;
 }
 
 .session-section {

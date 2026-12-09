@@ -77,6 +77,9 @@
       inset 0 1px 0 hsl(0 0% 100% / 0.9);
     --liquid-sheen:
       inset 0 1px 0 hsl(0 0% 100% / 0.85), 0 4px 12px -4px hsl(0 0% 0% / 0.14);
+    --list-hover-bg: hsl(var(--foreground) / 0.045);
+    --list-active-bg: hsl(var(--foreground) / 0.09);
+    --list-active-hover-bg: hsl(var(--foreground) / 0.115);
 
     /* File type glass icons */
     --file-icon-shadow: rgba(15, 23, 42, 0.11);
@@ -167,6 +170,9 @@
       inset 0 1px 0 hsl(var(--foreground) / 0.14);
     --liquid-sheen:
       inset 0 1px 0 hsl(0 0% 100% / 0.14), 0 4px 14px -4px hsl(0 0% 0% / 0.45);
+    --list-hover-bg: hsl(var(--foreground) / 0.06);
+    --list-active-bg: hsl(var(--foreground) / 0.12);
+    --list-active-hover-bg: hsl(var(--foreground) / 0.15);
 
     /* File type glass icons */
     --file-icon-shadow: rgba(0, 0, 0, 0.45);
