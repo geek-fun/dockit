@@ -356,6 +356,7 @@ const {
 
 .icon-item.active > span:first-child {
   opacity: 1;
+  color: hsl(var(--primary));
 }
 
 .icon-item:hover > span:first-child {

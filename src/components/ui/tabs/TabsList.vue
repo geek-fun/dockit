@@ -74,8 +74,8 @@ const { visible, isMoving, indicatorStyle } = useLiquidIndicator({
 
 .tabs-liquid-pill {
   border-radius: var(--tabs-indicator-radius, calc(var(--radius) - 4px));
-  background-color: var(--tabs-indicator-bg, hsl(var(--background)));
-  box-shadow: var(--tabs-indicator-shadow, 0 1px 2px 0 rgb(0 0 0 / 0.05));
+  background-color: var(--tabs-indicator-bg, var(--tabs-pill-bg, hsl(var(--background))));
+  box-shadow: var(--tabs-indicator-shadow, var(--tabs-pill-shadow, 0 1px 2px 0 rgb(0 0 0 / 0.05)));
   transform-origin: center center;
   transition: box-shadow 180ms ease-out;
 }
