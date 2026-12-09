@@ -429,7 +429,15 @@ const executeImport = async () => {
   border: 1px solid hsl(var(--border));
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .execution-card .strategy-section .strategy-options .strategy-option {
+    transition: none;
+  }
 }
 
 .execution-card .strategy-section .strategy-options .strategy-option:hover {

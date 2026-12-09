@@ -1300,4 +1300,17 @@ details[open] .activity-chevron {
   background: hsl(var(--muted));
   color: hsl(var(--foreground));
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .dot,
+  .activity-icon-pulsing,
+  .compaction-icon-pulsing {
+    animation: none;
+  }
+
+  .activity-chevron,
+  .compaction-chevron {
+    transition: none;
+  }
+}
 </style>

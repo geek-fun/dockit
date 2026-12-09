@@ -1463,4 +1463,11 @@ defineExpose({
     opacity: 0.5;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .status-dot {
+    animation: none;
+  }
+}
 </style>

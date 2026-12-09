@@ -43,7 +43,7 @@
             />
           </template>
         </app-main-bar>
-        <div class="flex-1 min-h-0 overflow-hidden">
+        <div ref="routeContent" class="flex-1 min-h-0 overflow-hidden">
           <router-main />
         </div>
       </main>
@@ -67,12 +67,15 @@
             @toggle="toggleUtilityPanel"
           />
         </template>
-        <chatbot-box v-if="renderedPanel === 'chat-bot'" />
-        <task-manager-box
-          v-else-if="renderedPanel === 'task-manager'"
-          id="task-manager-pane"
-          @close="closeUtilityPanel"
-        />
+        <Transition name="pane-swap" mode="out-in">
+          <chatbot-box v-if="renderedPanel === 'chat-bot'" key="chat-bot" />
+          <task-manager-box
+            v-else-if="renderedPanel === 'task-manager'"
+            id="task-manager-pane"
+            key="task-manager"
+            @close="closeUtilityPanel"
+          />
+        </Transition>
       </app-utility-pane>
     </div>
   </div>
@@ -131,6 +134,7 @@ const activePanel = computed(() =>
 const renderedPanel = ref<UtilityPanel | null>(null);
 const isResizingUtilityPane = ref(false);
 const mainTrack = ref<HTMLElement | null>(null);
+const routeContent = ref<HTMLElement | null>(null);
 const mainUtilityButtons = ref<InstanceType<typeof AppUtilityButtons> | null>(null);
 const paneUtilityButtons = ref<InstanceType<typeof AppUtilityButtons> | null>(null);
 
@@ -155,6 +159,12 @@ const utilityResizeLabel = computed(() =>
 );
 
 let closeCleanupTimer: ReturnType<typeof setTimeout> | undefined;
+let routeFadeAnimation: Animation | undefined;
+
+const cancelRouteFade = (): void => {
+  routeFadeAnimation?.cancel();
+  routeFadeAnimation = undefined;
+};
 
 const clearCloseTimer = (): void => {
   if (closeCleanupTimer !== undefined) {
@@ -165,6 +175,30 @@ const clearCloseTimer = (): void => {
 
 const prefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+watch(
+  () => route.name,
+  (nextName, prevName) => {
+    if (!nextName || !prevName || nextName === prevName) return;
+    cancelRouteFade();
+    if (prefersReducedMotion()) return;
+    const el = routeContent.value;
+    if (!el || typeof el.animate !== 'function') return;
+    const currentOpacity = Number.parseFloat(getComputedStyle(el).opacity);
+    const startOpacity =
+      Number.isFinite(currentOpacity) && currentOpacity < 0.99
+        ? Math.max(0.84, currentOpacity)
+        : 0.84;
+    routeFadeAnimation = el.animate([{ opacity: startOpacity }, { opacity: 1 }], {
+      duration: 150,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    });
+    routeFadeAnimation.onfinish = () => {
+      routeFadeAnimation = undefined;
+    };
+  },
+  { flush: 'post' },
+);
 
 watch(activePanel, next => {
   clearCloseTimer();
@@ -232,6 +266,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearCloseTimer();
+  cancelRouteFade();
   void resizeListener?.then(unlisten => unlisten?.());
 });
 </script>
@@ -301,6 +336,19 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
+.pane-swap-enter-active {
+  transition: opacity 130ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.pane-swap-leave-active {
+  transition: opacity 85ms ease-in;
+}
+
+.pane-swap-enter-from,
+.pane-swap-leave-to {
+  opacity: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .app-shell,
   .app-shell--pane-open {
@@ -310,6 +358,11 @@ onBeforeUnmount(() => {
   .app-shell--leading-split,
   .app-shell--leading-collapsed {
     --app-leading-motion: 0ms;
+  }
+
+  .pane-swap-enter-active,
+  .pane-swap-leave-active {
+    transition: none;
   }
 }
 </style>

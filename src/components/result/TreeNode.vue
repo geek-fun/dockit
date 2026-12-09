@@ -3,7 +3,7 @@
     <component
       :is="isExpandable ? 'button' : 'div'"
       class="tree-node-row"
-      :class="{ 'tree-node-row--expanded': expanded }"
+      :class="{ 'tree-node-row--expanded': expanded, 'ui-pressable': isExpandable }"
       :type="isExpandable ? 'button' : undefined"
       :aria-expanded="isExpandable ? expanded : undefined"
       :aria-controls="isExpandable ? childrenId : undefined"
@@ -92,6 +92,7 @@ const toggle = () => {
   padding: 0.125rem 0;
   cursor: default;
   border-radius: 0.125rem;
+  transition: background-color 150ms ease-out;
 }
 
 button.tree-node-row {
@@ -125,9 +126,19 @@ button.tree-node-row:active {
   visibility: hidden;
 }
 
+.tree-toggle > span {
+  transition: transform 150ms ease-out;
+}
+
 .tree-toggle .rotated {
   transform: rotate(90deg);
-  transition: transform 0.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-node-row,
+  .tree-toggle > span {
+    transition: none;
+  }
 }
 
 .tree-key {

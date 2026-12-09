@@ -14,7 +14,7 @@
         >
           <button
             type="button"
-            class="icon-item"
+            class="icon-item ui-pressable"
             :class="{
               active: isActive(item),
             }"
@@ -36,7 +36,7 @@
         >
           <button
             type="button"
-            class="icon-item"
+            class="icon-item ui-pressable"
             :class="{
               active: isActive(item),
             }"
@@ -212,7 +212,7 @@ const navClick = (item: RouteItem) => {
 
 .icon-item > span:first-child {
   opacity: 0.4;
-  transition: 0.3s;
+  transition: opacity var(--motion-fast, 150ms) ease-out;
 }
 
 .icon-item:focus-visible {
@@ -220,15 +220,11 @@ const navClick = (item: RouteItem) => {
   outline-offset: -2px;
 }
 
-.icon-item:active {
-  background: hsl(var(--accent));
-}
-
 .icon-item.active {
   position: relative;
 }
 
-.icon-item.active::before {
+.icon-item::before {
   content: '';
   position: absolute;
   top: 0;
@@ -236,6 +232,18 @@ const navClick = (item: RouteItem) => {
   left: 0;
   width: 3px;
   background-color: hsl(var(--border));
+  opacity: 0;
+  transform: scaleY(0.45);
+  transform-origin: center;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-fast, 150ms) ease-out,
+    transform var(--motion-fast, 150ms) var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.icon-item.active::before {
+  opacity: 1;
+  transform: scaleY(1);
 }
 
 .icon-item.active > span:first-child {
@@ -244,5 +252,13 @@ const navClick = (item: RouteItem) => {
 
 .icon-item:hover > span:first-child {
   opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .left-aside,
+  .icon-item > span:first-child,
+  .icon-item::before {
+    transition: none;
+  }
 }
 </style>

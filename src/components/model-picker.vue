@@ -3,7 +3,10 @@
     <PopoverTrigger as-child>
       <Button variant="ghost" :class="triggerClasses">
         <span class="truncate text-left">{{ selectedLabel }}</span>
-        <span class="i-carbon-chevron-down ml-1 h-3 w-3 shrink-0 opacity-70" />
+        <span
+          class="i-carbon-chevron-down ml-1 h-3 w-3 shrink-0 opacity-70 transition-transform duration-150 motion-reduce:transition-none"
+          :class="{ 'rotate-180': open }"
+        />
       </Button>
     </PopoverTrigger>
     <PopoverContent align="end" :class="panelClasses">
@@ -36,7 +39,7 @@
             <button
               v-for="model in recentModels"
               :key="`recent-${model.id}`"
-              class="model-picker-row"
+              class="model-picker-row ui-pressable"
               :class="{ selected: model.id === modelValue }"
               @click="selectModel(model.id)"
             >
@@ -64,7 +67,7 @@
               v-for="(model, modelIndex) in group.models"
               :id="`model-option-${rowIndexFor(groupIndex, modelIndex)}`"
               :key="model.id"
-              class="model-picker-row"
+              class="model-picker-row ui-pressable"
               :class="{
                 selected: model.id === modelValue,
                 active: activeIndex === rowIndexFor(groupIndex, modelIndex),
@@ -305,6 +308,14 @@ const selectModel = (value: string) => {
   padding: 6px 8px;
   text-align: left;
   color: hsl(var(--foreground));
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-picker-row {
+    transition: none;
+  }
 }
 
 .model-picker-row:hover {

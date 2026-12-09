@@ -2,7 +2,7 @@
   <div class="context-indicator" :class="severityClass">
     <button
       type="button"
-      class="context-indicator__trigger"
+      class="context-indicator__trigger ui-pressable"
       :title="tooltip"
       @click="togglePopover"
     >
@@ -23,65 +23,67 @@
       </span>
     </button>
 
-    <div v-if="open" class="context-indicator__popover" @click.stop>
-      <header class="context-indicator__popover-header">
-        <span class="context-indicator__popover-title">
-          {{ t('dataStudio.contextIndicator.popoverTitle') }}
-        </span>
-        <span class="context-indicator__popover-model">{{ usage?.model ?? '—' }}</span>
-      </header>
-
-      <div v-if="autoCompactOff && usage?.should_compact" class="context-indicator__warning">
-        <span class="i-carbon-warning-alt h-3.5 w-3.5" />
-        <span>{{ t('dataStudio.contextIndicator.warningText') }}</span>
-      </div>
-
-      <dl class="context-indicator__grid">
-        <div>
-          <dt>{{ t('dataStudio.contextIndicator.labelUsed') }}</dt>
-          <dd>{{ formatTokens(usage?.used_tokens ?? 0) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dataStudio.contextIndicator.labelCapacity') }}</dt>
-          <dd>{{ formatTokens(usage?.capacity ?? 0) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dataStudio.contextIndicator.labelWindow') }}</dt>
-          <dd>{{ formatTokens(usage?.context_window ?? 0) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dataStudio.contextIndicator.labelReservedOut') }}</dt>
-          <dd>{{ formatTokens(usage?.output_reserve ?? 0) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dataStudio.contextIndicator.labelAutoCompactAt') }}</dt>
-          <dd>{{ formatTokens(usage?.trigger_at ?? 0) }}</dd>
-        </div>
-        <div>
-          <dt>{{ t('dataStudio.contextIndicator.labelStatus') }}</dt>
-          <dd>{{ statusText }}</dd>
-        </div>
-      </dl>
-
-      <footer v-if="!readOnly" class="context-indicator__popover-footer">
-        <button
-          type="button"
-          class="context-indicator__action"
-          :disabled="compacting"
-          @click="onCompact"
-        >
-          <Spinner v-if="compacting" size="sm" />
-          <span v-else class="i-carbon-clean h-3.5 w-3.5" />
-          <span>
-            {{
-              compacting
-                ? t('dataStudio.contextIndicator.compacting')
-                : t('dataStudio.contextIndicator.compactNow')
-            }}
+    <Transition name="context-popover">
+      <div v-if="open" class="context-indicator__popover" @click.stop>
+        <header class="context-indicator__popover-header">
+          <span class="context-indicator__popover-title">
+            {{ t('dataStudio.contextIndicator.popoverTitle') }}
           </span>
-        </button>
-      </footer>
-    </div>
+          <span class="context-indicator__popover-model">{{ usage?.model ?? '—' }}</span>
+        </header>
+
+        <div v-if="autoCompactOff && usage?.should_compact" class="context-indicator__warning">
+          <span class="i-carbon-warning-alt h-3.5 w-3.5" />
+          <span>{{ t('dataStudio.contextIndicator.warningText') }}</span>
+        </div>
+
+        <dl class="context-indicator__grid">
+          <div>
+            <dt>{{ t('dataStudio.contextIndicator.labelUsed') }}</dt>
+            <dd>{{ formatTokens(usage?.used_tokens ?? 0) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('dataStudio.contextIndicator.labelCapacity') }}</dt>
+            <dd>{{ formatTokens(usage?.capacity ?? 0) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('dataStudio.contextIndicator.labelWindow') }}</dt>
+            <dd>{{ formatTokens(usage?.context_window ?? 0) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('dataStudio.contextIndicator.labelReservedOut') }}</dt>
+            <dd>{{ formatTokens(usage?.output_reserve ?? 0) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('dataStudio.contextIndicator.labelAutoCompactAt') }}</dt>
+            <dd>{{ formatTokens(usage?.trigger_at ?? 0) }}</dd>
+          </div>
+          <div>
+            <dt>{{ t('dataStudio.contextIndicator.labelStatus') }}</dt>
+            <dd>{{ statusText }}</dd>
+          </div>
+        </dl>
+
+        <footer v-if="!readOnly" class="context-indicator__popover-footer">
+          <button
+            type="button"
+            class="context-indicator__action ui-pressable"
+            :disabled="compacting"
+            @click="onCompact"
+          >
+            <Spinner v-if="compacting" size="sm" />
+            <span v-else class="i-carbon-clean h-3.5 w-3.5" />
+            <span>
+              {{
+                compacting
+                  ? t('dataStudio.contextIndicator.compacting')
+                  : t('dataStudio.contextIndicator.compactNow')
+              }}
+            </span>
+          </button>
+        </footer>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -341,9 +343,31 @@ defineExpose({ refresh });
     animation: none;
   }
 
-  .context-indicator__bar-fill {
+  .context-indicator__trigger,
+  .context-indicator__bar-fill,
+  .context-indicator__action,
+  .context-popover-enter-active,
+  .context-popover-leave-active {
     transition: none;
   }
+}
+
+.context-popover-enter-active {
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.context-popover-leave-active {
+  transition:
+    opacity 110ms ease-out,
+    transform 110ms ease-out;
+}
+
+.context-popover-enter-from,
+.context-popover-leave-to {
+  opacity: 0;
+  transform: translateY(4px) scale(0.97);
 }
 
 @keyframes context-pulse {

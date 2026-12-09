@@ -2239,6 +2239,18 @@ onMounted(async () => {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .status-dot,
+  .shard-loading-icon {
+    animation: none;
+  }
+
+  .sortable-header {
+    transition: none;
+  }
+}
+
 /* Sortable headers */
 .sortable-header {
   cursor: pointer;

@@ -8,7 +8,7 @@
           <!-- Segmented Control Switch (fixed) -->
           <div class="mode-switch-wrapper">
             <div class="segmented-control" role="radiogroup" :aria-label="$t('aside.importExport')">
-              <label :class="['segment-label', { active: activeMode === 'import' }]">
+              <label :class="['segment-label ui-pressable', { active: activeMode === 'import' }]">
                 <span class="segment-text">{{ $t('importExport.import') }}</span>
                 <input
                   v-model="activeMode"
@@ -18,7 +18,7 @@
                   value="import"
                 />
               </label>
-              <label :class="['segment-label', { active: activeMode === 'export' }]">
+              <label :class="['segment-label ui-pressable', { active: activeMode === 'export' }]">
                 <span class="segment-text">{{ $t('importExport.export') }}</span>
                 <input
                   v-model="activeMode"
@@ -170,7 +170,10 @@ watch(
   padding: 0 8px;
   font-size: var(--font-size-body);
   font-weight: 500;
-  transition: all 0.2s ease;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out;
   color: hsl(var(--muted-foreground));
 }
 
@@ -196,5 +199,11 @@ watch(
 .segment-label:focus-within:has(:focus-visible) {
   outline: 2px solid hsl(var(--foreground));
   outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segment-label {
+    transition: none;
+  }
 }
 </style>

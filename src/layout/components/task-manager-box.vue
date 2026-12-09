@@ -3,7 +3,7 @@
     <!-- Header actions render in the window bar above the pane -->
     <Teleport to="#app-pane-header-actions" defer>
       <button
-        class="clear-btn"
+        class="clear-btn ui-pressable"
         :disabled="!hasDismissable"
         @click="importExportStore.clearCompletedTasks()"
       >
@@ -26,7 +26,7 @@
               </div>
               <button
                 v-if="task.status !== 'running'"
-                class="dismiss-btn"
+                class="dismiss-btn ui-pressable"
                 @click="importExportStore.removeTask(task.id)"
               >
                 <span class="i-carbon-close h-4 w-4" />
@@ -83,7 +83,7 @@
 
             <div class="task-footer">
               <span class="task-time">{{ formatTime(task.startTime) }}</span>
-              <button class="goto-btn" @click="goToImportExport(task)">
+              <button class="goto-btn ui-pressable" @click="goToImportExport(task)">
                 {{ $t('taskManager.goToTask') }}
                 <span class="i-carbon-arrow-right h-3 w-3 ml-1" />
               </button>
@@ -163,7 +163,7 @@ const goToImportExport = (task: BackgroundTask) => {
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 4px;
-  transition: color 0.2s;
+  transition: color 150ms ease-out;
 }
 
 .clear-btn:hover:not(:disabled) {
@@ -247,7 +247,7 @@ const goToImportExport = (task: BackgroundTask) => {
   border-radius: 4px;
   display: flex;
   align-items: center;
-  transition: color 0.2s;
+  transition: color 150ms ease-out;
 }
 
 .dismiss-btn:hover {
@@ -366,10 +366,18 @@ const goToImportExport = (task: BackgroundTask) => {
   display: flex;
   align-items: center;
   padding: 0;
-  transition: opacity 0.2s;
+  transition: opacity 150ms ease-out;
 }
 
 .goto-btn:hover {
   opacity: 0.8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clear-btn,
+  .dismiss-btn,
+  .goto-btn {
+    transition: none;
+  }
 }
 </style>

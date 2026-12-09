@@ -44,13 +44,16 @@
     </template>
 
     <template v-else>
-      <h1
-        class="text-body font-semibold min-w-0 select-none truncate"
-        :title="pageTitle"
-        data-tauri-drag-region
-      >
-        {{ pageTitle }}
-      </h1>
+      <Transition name="bar-title" mode="out-in">
+        <h1
+          :key="pageTitle"
+          class="text-body font-semibold min-w-0 select-none truncate"
+          :title="pageTitle"
+          data-tauri-drag-region
+        >
+          {{ pageTitle }}
+        </h1>
+      </Transition>
 
       <div class="flex-1 shrink-0 h-full min-w-6" data-tauri-drag-region />
 
@@ -95,6 +98,7 @@ defineProps<{
   padding-inline-start: max(8px, var(--app-traffic-light-clearance, 0px));
   padding-inline-end: 8px;
   border-bottom: 1px solid transparent;
+  transition: border-bottom-color var(--app-leading-motion, 0ms);
 }
 
 .app-main-bar-leading--collapsed {
@@ -112,5 +116,31 @@ defineProps<{
 .app-main-bar-main--open {
   border-left: 1px solid var(--workspace-divider);
   border-top-left-radius: var(--radius);
+}
+
+.bar-title-enter-active {
+  transition:
+    opacity 130ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 130ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.bar-title-leave-active {
+  transition: opacity 85ms ease-in;
+}
+
+.bar-title-enter-from {
+  opacity: 0;
+  transform: translateY(2px);
+}
+
+.bar-title-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-title-enter-active,
+  .bar-title-leave-active {
+    transition: none;
+  }
 }
 </style>

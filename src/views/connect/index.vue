@@ -19,7 +19,7 @@
         </TabsTrigger>
         <button
           v-if="index > 0"
-          class="tab-close-btn"
+          class="tab-close-btn ui-pressable"
           @click.stop="handleTabChange(panel.name, 'CLOSE')"
         >
           <X class="w-3 h-3" />
@@ -321,16 +321,46 @@ onUnmounted(() => {
   transform: translateY(-50%);
   background: none;
   border: none;
+  border-radius: 4px;
   cursor: pointer;
   font-size: var(--font-size-form);
   line-height: 1;
   padding: 2px 4px;
   color: inherit;
   opacity: 0.6;
+  transition: opacity 150ms ease-out;
 }
 
 .tab-close-btn:hover {
   opacity: 1;
+}
+
+.tab-close-btn:focus-visible {
+  outline: 1px solid hsl(var(--ring));
+  opacity: 1;
+}
+
+.connect-tab-container :deep([role='tabpanel'][data-state='active']) {
+  animation: connect-tab-in 140ms var(--motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@keyframes connect-tab-in {
+  from {
+    opacity: 0.88;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-close-btn {
+    transition: none;
+  }
+
+  .connect-tab-container :deep([role='tabpanel'][data-state='active']) {
+    animation: none;
+  }
 }
 
 .tab-pane-container {

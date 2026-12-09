@@ -31,7 +31,7 @@ const typeClasses = computed(() => {
   <div
     :class="
       cn(
-        'pointer-events-auto relative flex w-full items-center justify-between space-x-4 overflow-hidden rounded-md border p-4 shadow-lg transition-all',
+        'pointer-events-auto relative flex w-full items-center justify-between space-x-4 overflow-hidden rounded-md border p-4 shadow-lg transition-[opacity,transform] duration-200 motion-reduce:transition-none',
         typeClasses,
       )
     "
@@ -41,7 +41,7 @@ const typeClasses = computed(() => {
     </div>
     <button
       v-if="closable"
-      class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-50 hover:opacity-100 focus:outline-none"
+      class="ui-pressable inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-50 transition-opacity duration-150 motion-reduce:transition-none hover:opacity-100 focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       @click="emit('close')"
     >
       <X class="h-4 w-4" />

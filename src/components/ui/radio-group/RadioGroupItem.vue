@@ -16,7 +16,7 @@ const props = defineProps<
     v-bind="props"
     :class="
       cn(
-        'aspect-square h-4 w-4 rounded-full border border-primary text-primary focus:outline-none focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50',
+        'ui-pressable aspect-square h-4 w-4 rounded-full border border-primary text-primary transition-colors duration-150 motion-reduce:transition-none focus:outline-none focus-visible:border-ring disabled:cursor-not-allowed disabled:opacity-50',
         props.class,
       )
     "
