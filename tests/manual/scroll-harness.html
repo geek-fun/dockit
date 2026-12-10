@@ -95,13 +95,13 @@
     <p class="sub">
       Exercises the real scroll decision module (<code>/src/common/scrollStickiness.ts</code>) against a
       real scrollable DOM. The mini controller replicates chat-panel.vue wiring: a native <code>scroll</code>
-      listener feeds <code>decideStickOnScroll</code>, appends call <code>shouldRestickOnLengthChange</code>,
+      listener feeds <code>decideStickOnScroll</code>, appends call <code>shouldScrollOnAppend</code>,
       and a simulated virtua churn fires a programmatic scroll without user intent.
     </p>
 
     <div class="controls">
       <button id="btn-append" type="button">Append Message</button>
-      <button id="btn-append-user" type="button">Append User Message</button>
+      <button id="btn-append-user" type="button">Send User Message</button>
       <button id="btn-remove" type="button">Remove Last Message</button>
       <button id="btn-tool-result" type="button">Simulate Tool Result Growth (in-place)</button>
       <button id="btn-churn-down" type="button">Simulate Virtua Churn (scrollTop + 10)</button>
@@ -125,7 +125,7 @@
       import {
         isNearBottom,
         decideStickOnScroll,
-        shouldRestickOnLengthChange,
+        shouldScrollOnAppend,
         computeStreamingSignature,
         isStatusDoneTransition,
         STICKY_THRESHOLD_PX,
@@ -137,7 +137,12 @@
       const verdictEl = document.getElementById('verdict');
 
       let stickToBottom = true;
-      let lastScrollTop = 0;
+      const readScrollPosition = () => ({
+        top: viewport.scrollTop,
+        height: viewport.scrollHeight,
+        viewportHeight: viewport.clientHeight,
+      });
+      let lastScrollPosition = readScrollPosition();
       let msgCount = viewport.querySelectorAll('.msg').length;
 
       const log = line => {
@@ -150,7 +155,7 @@
         const distance = viewport.scrollHeight - (viewport.scrollTop + viewport.clientHeight);
         stateEl.textContent =
           `stickToBottom: ${stickToBottom}\n` +
-          `scrollTop: ${viewport.scrollTop} / lastScrollTop: ${lastScrollTop}\n` +
+          `scrollTop: ${viewport.scrollTop} / lastScrollTop: ${lastScrollPosition.top}\n` +
           `scrollHeight: ${viewport.scrollHeight} / clientHeight: ${viewport.clientHeight}\n` +
           `distanceToBottom: ${distance} (threshold ${STICKY_THRESHOLD_PX})\n` +
           `isNearBottom: ${isNearBottom(viewport.scrollHeight, viewport.scrollTop, viewport.clientHeight)}\n` +
@@ -159,17 +164,18 @@
 
       const scrollToBottom = reason => {
         viewport.scrollTop = viewport.scrollHeight;
+        lastScrollPosition = readScrollPosition();
         log(`scrollToBottom (${reason}): scrollTop=${viewport.scrollTop}`);
         render();
       };
 
       const onScroll = () => {
-        const nearBottom = isNearBottom(viewport.scrollHeight, viewport.scrollTop, viewport.clientHeight);
-        const decision = decideStickOnScroll(viewport.scrollTop, lastScrollTop, nearBottom);
+        const position = readScrollPosition();
+        const decision = decideStickOnScroll(position, lastScrollPosition);
         if (decision === 'stick') stickToBottom = true;
         else if (decision === 'release') stickToBottom = false;
-        log(`scroll event: scrollTop=${viewport.scrollTop} nearBottom=${nearBottom} → ${decision} (stickToBottom=${stickToBottom})`);
-        lastScrollTop = viewport.scrollTop;
+        log(`scroll event: scrollTop=${viewport.scrollTop} → ${decision} (stickToBottom=${stickToBottom})`);
+        lastScrollPosition = position;
         render();
       };
 
@@ -182,14 +188,18 @@
         viewport.appendChild(el);
         const oldLen = msgCount;
         msgCount++;
-        if (shouldRestickOnLengthChange(msgCount, oldLen)) stickToBottom = true;
-        log(`append (len ${oldLen}→${msgCount}): restick=${shouldRestickOnLengthChange(msgCount, oldLen)} stickToBottom=${stickToBottom}`);
-        if (stickToBottom) scrollToBottom('append');
+        const shouldScroll = shouldScrollOnAppend(stickToBottom, msgCount, oldLen);
+        log(`append (len ${oldLen}→${msgCount}): follow=${shouldScroll}`);
+        if (shouldScroll) scrollToBottom('append');
+        else lastScrollPosition = readScrollPosition();
         render();
       };
 
       document.getElementById('btn-append').addEventListener('click', () => appendMessage(false));
-      document.getElementById('btn-append-user').addEventListener('click', () => appendMessage(true));
+      document.getElementById('btn-append-user').addEventListener('click', () => {
+        stickToBottom = true;
+        appendMessage(true);
+      });
 
       document.getElementById('btn-remove').addEventListener('click', () => {
         const nodes = viewport.querySelectorAll('.msg');
@@ -197,7 +207,8 @@
         nodes[nodes.length - 1].remove();
         const oldLen = msgCount;
         msgCount--;
-        log(`remove (len ${oldLen}→${msgCount}): restick=${shouldRestickOnLengthChange(msgCount, oldLen)}`);
+        lastScrollPosition = readScrollPosition();
+        log(`remove (len ${oldLen}→${msgCount}): follow=${shouldScrollOnAppend(stickToBottom, msgCount, oldLen)}`);
         render();
       });
 
@@ -213,6 +224,7 @@
         last.style.height = grew ? '140px' : '60px';
         log(`tool-result in-place growth: ${grew ? 'grow' : 'shrink'} → stickToBottom=${stickToBottom}`);
         if (grew && stickToBottom) scrollToBottom('tool-result');
+        else lastScrollPosition = readScrollPosition();
         render();
       });
 
@@ -239,8 +251,8 @@
 
       document.getElementById('btn-reset').addEventListener('click', () => {
         stickToBottom = true;
-        lastScrollTop = 0;
         viewport.scrollTop = 0;
+        lastScrollPosition = readScrollPosition();
         log('RESET');
         render();
       });
@@ -251,7 +263,7 @@
           return stickToBottom;
         },
         get lastScrollTop() {
-          return lastScrollTop;
+          return lastScrollPosition.top;
         },
         get scrollTop() {
           return viewport.scrollTop;
@@ -278,7 +290,7 @@
         pure: {
           isNearBottom,
           decideStickOnScroll,
-          shouldRestickOnLengthChange,
+          shouldScrollOnAppend,
           computeStreamingSignature,
           isStatusDoneTransition,
           STICKY_THRESHOLD_PX,

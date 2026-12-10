@@ -7,6 +7,12 @@ export const SCROLL_UP_THRESHOLD_PX = 2;
 
 export type ScrollStickDecision = 'stick' | 'release' | 'keep';
 
+export type ScrollPosition = {
+  top: number;
+  height: number;
+  viewportHeight: number;
+};
+
 export type ScrollableMessage = {
   content?: string;
   thinking?: string;
@@ -25,29 +31,24 @@ export const isNearBottom = (
   threshold: number = STICKY_THRESHOLD_PX,
 ): boolean => scrollHeight - (scrollTop + clientHeight) <= threshold;
 
-// Decides the next sticky state from a scroll event.
-// - 'stick'   when the viewport is near the bottom (resume auto-scroll)
-// - 'release' only on genuine upward scroll while NOT near the bottom.
-//             virtua's programmatic corrections (item-add pinning, estimate→
-//             measured size adjustments) produce stationary, downward, or
-//             micro-upward movement — those return 'keep' so stickToBottom
-//             is never falsely released by library-internal scrolling.
-// - 'keep'    otherwise — leave the current state unchanged.
 export const decideStickOnScroll = (
-  currentScrollTop: number,
-  lastScrollTop: number,
-  nearBottom: boolean,
+  position: ScrollPosition,
+  previous: ScrollPosition,
   scrollUpThreshold: number = SCROLL_UP_THRESHOLD_PX,
 ): ScrollStickDecision => {
-  if (nearBottom) return 'stick';
-  if (currentScrollTop < lastScrollTop - scrollUpThreshold) return 'release';
+  // Virtualizer measurements can move the viewport as well as resize the transcript.
+  if (position.height !== previous.height || position.viewportHeight !== previous.viewportHeight)
+    return 'keep';
+  if (isNearBottom(position.height, position.top, position.viewportHeight)) return 'stick';
+  if (position.top < previous.top - scrollUpThreshold) return 'release';
   return 'keep';
 };
 
-// Re-stick only when messages are APPENDED (n > old). Decreases (compaction
-// trim, orphaned-streaming-message removal) must not yank the viewport.
-export const shouldRestickOnLengthChange = (newLen: number, oldLen: number): boolean =>
-  newLen > oldLen;
+export const shouldScrollOnAppend = (
+  stickToBottom: boolean,
+  newLen: number,
+  oldLen: number,
+): boolean => stickToBottom && newLen > oldLen;
 
 // Watch-key signature for the last message. Covers every source of visual
 // growth: content/thinking length, status (streaming → done = answer ready),

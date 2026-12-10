@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isNearBottom,
   decideStickOnScroll,
-  shouldRestickOnLengthChange,
+  shouldScrollOnAppend,
   computeStreamingSignature,
   isStatusDoneTransition,
   STICKY_THRESHOLD_PX,
@@ -38,33 +38,47 @@ describe('isNearBottom', () => {
 });
 
 describe('decideStickOnScroll', () => {
+  const at = (top: number, height = 1000, viewportHeight = 400) => ({
+    top,
+    height,
+    viewportHeight,
+  });
+
   it("returns 'stick' when near the bottom (scroll back resumes auto-scroll)", () => {
-    expect(decideStickOnScroll(568, 100, true)).toBe('stick');
+    expect(decideStickOnScroll(at(568), at(100))).toBe('stick');
   });
 
   it("returns 'release' on genuine upward scroll while not near the bottom", () => {
-    expect(decideStickOnScroll(100, 500, false)).toBe('release');
+    expect(decideStickOnScroll(at(100), at(500))).toBe('release');
   });
 
   it("returns 'keep' when stationary and not near the bottom (virtua churn)", () => {
-    expect(decideStickOnScroll(500, 500, false)).toBe('keep');
+    expect(decideStickOnScroll(at(500), at(500))).toBe('keep');
   });
 
   it("returns 'keep' on downward scroll while not near the bottom (virtua correction)", () => {
-    expect(decideStickOnScroll(510, 500, false)).toBe('keep');
+    expect(decideStickOnScroll(at(510), at(500))).toBe('keep');
+  });
+
+  it('keeps following when virtua remeasures items and moves upward out of the threshold', () => {
+    expect(decideStickOnScroll(at(3833, 4463, 592), at(3924, 4516, 592))).toBe('keep');
+  });
+
+  it('preserves the follow state when resizing brings the bottom into view', () => {
+    expect(decideStickOnScroll(at(500, 1000, 510), at(500))).toBe('keep');
   });
 
   it("returns 'keep' on micro-upward scroll within the threshold (virtua jitter)", () => {
-    expect(decideStickOnScroll(498, 500, false)).toBe('keep');
+    expect(decideStickOnScroll(at(498), at(500))).toBe('keep');
   });
 
   it("gives 'stick' priority over upward movement when near the bottom", () => {
-    expect(decideStickOnScroll(100, 500, true)).toBe('stick');
+    expect(decideStickOnScroll(at(568), at(600))).toBe('stick');
   });
 
   it('honors a custom scroll-up threshold', () => {
-    expect(decideStickOnScroll(490, 500, false, 5)).toBe('release');
-    expect(decideStickOnScroll(490, 500, false, 20)).toBe('keep');
+    expect(decideStickOnScroll(at(490), at(500), 5)).toBe('release');
+    expect(decideStickOnScroll(at(490), at(500), 20)).toBe('keep');
   });
 
   it('exposes the scroll-up threshold constant', () => {
@@ -72,21 +86,25 @@ describe('decideStickOnScroll', () => {
   });
 });
 
-describe('shouldRestickOnLengthChange', () => {
-  it('returns true when a message is added', () => {
-    expect(shouldRestickOnLengthChange(5, 4)).toBe(true);
+describe('shouldScrollOnAppend', () => {
+  it('follows appended messages when pinned to the bottom', () => {
+    expect(shouldScrollOnAppend(true, 5, 4)).toBe(true);
   });
 
-  it('returns true for the first message', () => {
-    expect(shouldRestickOnLengthChange(1, 0)).toBe(true);
+  it('follows the first message when pinned to the bottom', () => {
+    expect(shouldScrollOnAppend(true, 1, 0)).toBe(true);
+  });
+
+  it('preserves the reading position when a background message is appended', () => {
+    expect(shouldScrollOnAppend(false, 5, 4)).toBe(false);
   });
 
   it('returns false when a message is removed (compaction/trim)', () => {
-    expect(shouldRestickOnLengthChange(3, 4)).toBe(false);
+    expect(shouldScrollOnAppend(true, 3, 4)).toBe(false);
   });
 
   it('returns false when length is unchanged', () => {
-    expect(shouldRestickOnLengthChange(4, 4)).toBe(false);
+    expect(shouldScrollOnAppend(true, 4, 4)).toBe(false);
   });
 });
 

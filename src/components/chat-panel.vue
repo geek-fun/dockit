@@ -38,6 +38,7 @@
           :data="messages"
           :scroll-ref="viewportEl"
           :item-size="160"
+          :start-margin="CHAT_TOP_PADDING_PX"
         >
           <div class="chat-thread-column">
             <AgentMessageBubble
@@ -189,7 +190,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -209,7 +210,7 @@ import { useMessageService } from '@/composables';
 import {
   isNearBottom as checkIsNearBottom,
   decideStickOnScroll,
-  shouldRestickOnLengthChange,
+  shouldScrollOnAppend,
   computeStreamingSignature,
   isStatusDoneTransition,
   extractChatTurns,
@@ -218,6 +219,7 @@ import {
   saveBookmarkedTurnIds,
   toggleBookmarkedTurnId,
   type ChatTurnItem,
+  type ScrollPosition,
 } from '@/common';
 
 const { t } = useI18n();
@@ -279,12 +281,12 @@ const emit = defineEmits<{
 }>();
 
 const scrollbarRef = ref<{ viewportElement: HTMLElement | null } | null>(null);
-const viewportEl = ref<HTMLElement | null>(null);
+const viewportEl = computed(() => scrollbarRef.value?.viewportElement ?? null);
 const virtualizerRef = ref<{
   findItemIndex: (offset: number) => number;
   scrollToIndex: (
     index: number,
-    options?: { align?: 'start' | 'center' | 'end' | 'nearest' },
+    options?: { align?: 'start' | 'center' | 'end' | 'nearest'; offset?: number },
   ) => void;
 } | null>(null);
 const contextIndicatorRef = ref<{ refresh: () => Promise<void> } | null>(null);
@@ -342,9 +344,17 @@ const modelVerified = ref<boolean | null>(null);
 // this component only wires DOM/rAF/Virtualizer calls to it.
 
 const stickToBottom = ref(true);
-let lastScrollTop = 0;
-let statusDoneTimer: ReturnType<typeof setTimeout> | undefined;
-let appendScrollTimer: ReturnType<typeof setTimeout> | undefined;
+const CHAT_TOP_PADDING_PX = 16;
+const CHAT_BOTTOM_PADDING_PX = 20;
+const readScrollPosition = (el: HTMLElement): ScrollPosition => ({
+  top: el.scrollTop,
+  height: el.scrollHeight,
+  viewportHeight: el.clientHeight,
+});
+let lastScrollPosition: ScrollPosition | undefined;
+let scrollRafId = 0;
+let settleRafId = 0;
+let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 const chatTurns = computed(() => extractChatTurns(props.messages));
 const showHistoryMinimap = computed(
@@ -369,8 +379,6 @@ const handleToggleBookmark = (turnId: string) => {
   if (bookmarkStorageKey.value) saveBookmarkedTurnIds(bookmarkStorageKey.value, updated);
 };
 
-const getViewport = (): HTMLElement | null => scrollbarRef.value?.viewportElement ?? null;
-
 const syncActiveTurnFromViewport = (el: HTMLElement) => {
   if (chatTurns.value.length === 0) {
     activeTurnIndex.value = -1;
@@ -389,40 +397,30 @@ const syncActiveTurnFromViewport = (el: HTMLElement) => {
 const handleJumpToTurn = (turn: ChatTurnItem) => {
   stickToBottom.value = false;
   activeTurnIndex.value = turn.turnIndex;
-  if (virtualizerRef.value) {
-    virtualizerRef.value.scrollToIndex(turn.messageIndex, { align: 'start' });
-    requestAnimationFrame(() => {
-      const el = getViewport();
-      if (el) lastScrollTop = el.scrollTop;
-    });
-  }
+  virtualizerRef.value?.scrollToIndex(turn.messageIndex, { align: 'start' });
 };
 
 const handleViewportScroll = () => {
-  const el = getViewport();
+  const el = viewportEl.value;
   if (!el) return;
-  const nearBottom = checkIsNearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
-  const decision = decideStickOnScroll(el.scrollTop, lastScrollTop, nearBottom);
+  const position = readScrollPosition(el);
+  const previous = lastScrollPosition;
+  lastScrollPosition = position;
+  const decision = decideStickOnScroll(position, previous ?? position);
   if (decision === 'stick') stickToBottom.value = true;
   else if (decision === 'release') stickToBottom.value = false;
-  lastScrollTop = el.scrollTop;
   syncActiveTurnFromViewport(el);
 };
 
-let scrollRafId = 0;
-let mountRetryTimer: ReturnType<typeof setTimeout> | undefined;
-
-// Batched variant: queues only if no rAF is pending. Used during streaming
-// where content grows incrementally — the pending rAF will already capture
-// the latest scrollHeight when it fires. Cancelling would starve the scroll
-// because each chunk would cancel the previous rAF before it fires.
 const scrollToBottomBatched = () => {
   if (!stickToBottom.value || scrollRafId) return;
   scrollRafId = requestAnimationFrame(() => {
     scrollRafId = 0;
-    const el = getViewport();
-    if (!el) return;
+    const el = viewportEl.value;
+    if (!el || !stickToBottom.value) return;
     el.scrollTop = el.scrollHeight;
+    lastScrollPosition = readScrollPosition(el);
+    syncActiveTurnFromViewport(el);
   });
 };
 
@@ -431,40 +429,40 @@ const scrollToBottomBatched = () => {
 // or long messages that exceed the estimated item-size=160).
 // Falls back to DOM scroll when the Virtualizer is not mounted.
 const scrollToLastMessage = () => {
+  if (!stickToBottom.value) return;
   if (virtualizerRef.value && props.messages.length > 0) {
-    virtualizerRef.value.scrollToIndex(props.messages.length - 1, { align: 'end' });
+    virtualizerRef.value.scrollToIndex(props.messages.length - 1, {
+      align: 'end',
+      offset: CHAT_BOTTOM_PADDING_PX,
+    });
   } else {
-    const el = getViewport();
-    if (el) el.scrollTop = el.scrollHeight;
+    scrollToBottomBatched();
   }
+};
+
+const settleAtBottom = () => {
+  cancelAnimationFrame(settleRafId);
+  settleRafId = requestAnimationFrame(() => {
+    settleRafId = requestAnimationFrame(() => {
+      settleRafId = 0;
+      scrollToLastMessage();
+    });
+  });
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(scrollToLastMessage, 300);
 };
 
 const forceScrollToBottom = () => {
   stickToBottom.value = true;
-  if (scrollRafId) cancelAnimationFrame(scrollRafId);
-  scrollRafId = 0;
-  scrollToLastMessage();
+  if (viewportEl.value) settleAtBottom();
 };
 
-// Scroll on new messages — force to capture layout changes.
-// Re-stick ONLY on message append (n > old): a user who scrolled up to read
-// history must not be yanked to the bottom by background length changes.
-// Length decreases (compaction trim / orphaned-streaming-message removal)
-// must not re-stick either — shouldRestickOnLengthChange returns false.
-// Scroll via the Virtualizer API (like onMounted): virtua measures an
-// appended item asynchronously, so DOM scrollHeight is stale on the first
-// frame and a DOM scroll would land short of the new message.
 watch(
   () => props.messages.length,
   (n, old) => {
-    if (shouldRestickOnLengthChange(n, old ?? 0)) stickToBottom.value = true;
-    if (!stickToBottom.value) return;
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => scrollToLastMessage());
-    });
-    clearTimeout(appendScrollTimer);
-    appendScrollTimer = setTimeout(() => scrollToLastMessage(), 300);
+    if (shouldScrollOnAppend(stickToBottom.value, n, old)) settleAtBottom();
   },
+  { flush: 'post' },
 );
 
 // Scroll on streaming content changes in the last message — batched.
@@ -490,11 +488,9 @@ watch(
     return msgs[msgs.length - 1].status;
   },
   (newStatus, oldStatus) => {
-    if (isStatusDoneTransition(oldStatus, newStatus) && stickToBottom.value) {
-      scrollToLastMessage();
-      statusDoneTimer = setTimeout(() => scrollToLastMessage(), 300);
-    }
+    if (isStatusDoneTransition(oldStatus, newStatus) && stickToBottom.value) settleAtBottom();
   },
+  { flush: 'post' },
 );
 
 // ChatPanel persists across session switches (neither parent remounts it via
@@ -505,7 +501,7 @@ watch(
     reloadBookmarks();
     forceScrollToBottom();
   },
-  { immediate: true },
+  { immediate: true, flush: 'post' },
 );
 
 watch(
@@ -632,30 +628,32 @@ watch(
   },
 );
 
-onMounted(async () => {
-  await nextTick();
-  const el = getViewport();
-  viewportEl.value = el;
-  el?.addEventListener('scroll', handleViewportScroll, { passive: true });
-  // virtua's Virtualizer needs extra frames after mount to initialize its
-  // internal layout engine. Double rAF ensures scrollToIndex has correct
-  // internal state when called.
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      forceScrollToBottom();
+watch(
+  viewportEl,
+  (el, _previous, onCleanup) => {
+    if (!el) return;
+    lastScrollPosition = readScrollPosition(el);
+    el.addEventListener('scroll', handleViewportScroll, { passive: true });
+    // virtua can publish the new scroll height a frame after a message update.
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.value) scrollToBottomBatched();
+      else lastScrollPosition = readScrollPosition(el);
     });
-  });
-  // Safety retry after Virtualizer fully settles
-  mountRetryTimer = setTimeout(() => forceScrollToBottom(), 300);
-});
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    forceScrollToBottom();
+    onCleanup(() => {
+      observer.disconnect();
+      el.removeEventListener('scroll', handleViewportScroll);
+    });
+  },
+  { flush: 'post' },
+);
 
 onBeforeUnmount(() => {
-  const el = getViewport();
-  el?.removeEventListener('scroll', handleViewportScroll);
-  if (scrollRafId) cancelAnimationFrame(scrollRafId);
-  clearTimeout(mountRetryTimer);
-  clearTimeout(statusDoneTimer);
-  clearTimeout(appendScrollTimer);
+  cancelAnimationFrame(scrollRafId);
+  cancelAnimationFrame(settleRafId);
+  clearTimeout(settleTimer);
 });
 </script>
 
@@ -690,8 +688,8 @@ onBeforeUnmount(() => {
 .chat-messages :deep([data-radix-scroll-area-viewport]) > div {
   /* Virtua may render at an exact fit; this ensures the last bubble has
      breathing room above the input toolbar during streaming. */
-  padding-top: 16px;
-  padding-bottom: 20px;
+  padding-top: calc(v-bind(CHAT_TOP_PADDING_PX) * 1px);
+  padding-bottom: calc(v-bind(CHAT_BOTTOM_PADDING_PX) * 1px);
 }
 
 .chat-thread-column {
