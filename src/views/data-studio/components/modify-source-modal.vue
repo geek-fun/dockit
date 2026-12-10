@@ -18,12 +18,14 @@ import { useDataStudioStore } from '@/store/dataStudioStore';
 
 type SourceMode = 'inherit' | 'custom';
 
-const props = defineProps<{ open: boolean; sourceIdx: number }>();
+const props = defineProps<{ open: boolean; sessionId: string; sourceId: string }>();
 const emit = defineEmits<{ 'update:open': [value: boolean] }>();
 const { t } = useI18n();
 const store = useDataStudioStore();
-const source = computed(
-  () => store.activeSession?.sources.filter(s => !s.detached)[props.sourceIdx],
+const source = computed(() =>
+  store.activeSession?.id === props.sessionId
+    ? store.activeSession.sources.find(s => s.sourceId === props.sourceId && !s.detached)
+    : undefined,
 );
 const base = ref<AiPermissions>({});
 const local = ref<AiPermissions>({});
@@ -74,7 +76,7 @@ const load = async () => {
   }
 };
 watch(
-  () => [props.open, source.value?.sourceId],
+  () => [props.open, props.sessionId, source.value?.sourceId],
   () => {
     if (props.open) void load();
   },
@@ -84,15 +86,14 @@ const update = (action: AiAction, checked: boolean) => {
   local.value = { ...local.value, [action]: checked };
 };
 const save = async () => {
-  const session = store.activeSession;
   const current = source.value;
-  if (!session || !current || loading.value || saving.value || !loaded.value) return;
+  if (!current || loading.value || saving.value || !loaded.value) return;
   saving.value = true;
   error.value = '';
   failedAction.value = 'save';
   try {
     if (mode.value === 'inherit') {
-      await store.updateSessionSourceMode(session.id, current.sourceId, 'inherit');
+      await store.updateSessionSourceMode(props.sessionId, current.sourceId, 'inherit');
     } else {
       const permissions = {
         read: local.value.read === true,
@@ -101,7 +102,7 @@ const save = async () => {
         delete: local.value.delete === true,
         manage: local.value.manage === true,
       };
-      await store.updateSessionSourcePermissions(session.id, current.sourceId, permissions);
+      await store.updateSessionSourcePermissions(props.sessionId, current.sourceId, permissions);
     }
     emit('update:open', false);
   } catch (e) {
@@ -111,14 +112,13 @@ const save = async () => {
   }
 };
 const detach = async () => {
-  const session = store.activeSession;
   const current = source.value;
-  if (!session || !current || saving.value) return;
+  if (!current || saving.value) return;
   saving.value = true;
   error.value = '';
   failedAction.value = 'detach';
   try {
-    await store.detachSourceFromSession(session.id, current.sourceId);
+    await store.detachSourceFromSession(props.sessionId, current.sourceId);
     emit('update:open', false);
   } catch (e) {
     error.value = String(e);
@@ -131,7 +131,7 @@ const retry = () =>
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="emit('update:open', $event)">
+  <Dialog :open="open && Boolean(source)" @update:open="emit('update:open', $event)">
     <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[480px]">
       <DialogHeader>
         <div class="flex items-center gap-3">

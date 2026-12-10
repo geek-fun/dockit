@@ -86,7 +86,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { platform } from '@tauri-apps/plugin-os';
-import { useWindowSize } from '@vueuse/core';
+import { usePreferredReducedMotion, useWindowSize } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
@@ -114,6 +114,7 @@ const route = useRoute();
 const { t } = useI18n();
 const entitlementStore = useEntitlementStore();
 const dataStudioStore = useDataStudioStore();
+const reducedMotion = usePreferredReducedMotion();
 
 const workspaceTitle = computed(() =>
   typeof route.meta.titleKey === 'string' ? t(route.meta.titleKey) : 'DocKit',
@@ -173,15 +174,13 @@ const clearCloseTimer = (): void => {
   }
 };
 
-const prefersReducedMotion = (): boolean =>
-  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
 watch(
   () => route.name,
   (nextName, prevName) => {
     if (!nextName || !prevName || nextName === prevName) return;
+    selectedPanel.value = null;
     cancelRouteFade();
-    if (prefersReducedMotion()) return;
+    if (reducedMotion.value === 'reduce') return;
     const el = routeContent.value;
     if (!el || typeof el.animate !== 'function') return;
     const currentOpacity = Number.parseFloat(getComputedStyle(el).opacity);
@@ -200,13 +199,17 @@ watch(
   { flush: 'post' },
 );
 
+watch(reducedMotion, preference => {
+  if (preference === 'reduce') cancelRouteFade();
+});
+
 watch(activePanel, next => {
   clearCloseTimer();
   if (next) {
     renderedPanel.value = next;
     return;
   }
-  if (prefersReducedMotion()) {
+  if (reducedMotion.value === 'reduce') {
     renderedPanel.value = null;
     return;
   }
