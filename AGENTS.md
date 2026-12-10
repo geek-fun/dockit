@@ -163,6 +163,7 @@ Before implementing any fix, trace the FULL pipeline end-to-end. Document each l
 | Issue Domain | Pipeline Layers (trace in order) |
 |---|---|
 | **LLM response rendering** | Rust `stream_chat` SSE parsing → Rust `insert_message` DB write → TS `hydrateMessage` → TS `agent-message-bubble.vue` rendering |
+| **Chat scroll** | Shared Rust agent loop emits deltas and tool or status events through the Tauri adapter → `agentRuntime.ts` updates Pinia → the active session supplies `ChatPanel` → message bubbles and confirmation cards render → virtua measures items → the Radix viewport follows its measured bottom |
 | **LLM request construction** | TS `buildSystemPrompt` → `useChatAgent` settings → Rust `build_llm_messages` → Rust `formatter.build_request` → HTTP |
 | **Chat settings persistence** | `aigc.vue` setter → `appStore.saveChatSettings` → `storeApi.setSecret` → Tauri `.store.dat` → `fetchLlmSettings` load |
 | **Provider validation** | `aigc.vue` test → `chatBotApi.validateConfig` → Rust `validate_llm_config` → HTTP request → response parsing |
@@ -175,31 +176,32 @@ The `ChatPanel` component (`src/components/chat-panel.vue`) implements a specifi
 
 | Scenario | Expected Behavior | Implementation |
 |---|---|---|
-| **Panel opens** | Scroll to bottom immediately | `onMounted`: `stickToBottom = true` + double `rAF` after `nextTick` → `scrollToLastMessage()` (Virtualizer `scrollToIndex` with `align: 'end'`) + 300ms `setTimeout` retry (catches Virtualizer layout settling) |
-| **New message arrives** | Auto-scroll if user is near bottom | `watch(messages.length)` → `shouldRestickOnLengthChange(n, old)` re-sticks ONLY on append (`n > old`) → double-`rAF` `scrollToLastMessage()` (Virtualizer API) + 300ms retry (`appendScrollTimer`, cleared in `onBeforeUnmount`). Length decreases (compaction trim, orphaned-streaming-message removal) do NOT re-stick |
+| **Panel opens** | Scroll to bottom immediately | On viewport mount, enable follow and call `settleAtBottom()`, which uses a double `rAF` and a 300ms retry with virtua's `scrollToIndex` |
+| **New message arrives** | Auto-scroll if user is near bottom | `shouldScrollOnAppend(stickToBottom, n, old)` schedules the virtua scroll only when already following and messages were appended. Length changes preserve the current follow state |
 | **Content streaming** | Auto-scroll if user is near bottom | `watch(computeStreamingSignature(last message))` → `stickToBottom` guard → rAF-batched `scrollToBottomBatched()` (DOM scroll). Signature covers content len, thinking len, message status, and per-tool-call state (status, result len, requiresConfirmation) so tool results and confirmation cards also scroll |
-| **User scrolls up** | Freeze auto-scroll — stay where they are | `handleViewportScroll` → `decideStickOnScroll()` sets `stickToBottom = false` ONLY on genuine upward scroll (`scrollTop < lastScrollTop - 2` AND not near bottom). virtua programmatic scroll corrections (item-add pinning, 160px-estimate→measured adjustments) produce stationary/downward/micro-upward movement → `'keep'`, so they never falsely release the stick |
-| **User scrolls back to bottom** | Resume auto-scrolling | `decideStickOnScroll()` returns `'stick'` when distance ≤ 32px (`isNearBottom`), re-sticking regardless of prior state |
+| **Transcript or viewport resizes** | Keep following if already pinned | `ResizeObserver` on the Radix viewport and its content wrapper schedules a scroll after the actual size change, including virtua measurements and composer resizing |
+| **User scrolls up** | Freeze auto-scroll — stay where they are | `handleViewportScroll` → `decideStickOnScroll()` releases follow only on upward movement greater than 2px outside the bottom threshold with unchanged scroll geometry. Layout adjustments preserve the current follow state |
+| **User scrolls back to bottom** | Resume auto-scrolling | On a scroll with unchanged geometry, `decideStickOnScroll()` resumes follow when the distance to bottom is 32px or less |
 | **User sends a message** | Force scroll to bottom, resume auto-scrolling | `handleSend` calls `forceScrollToBottom()` before emitting |
 | **User clicks continue** | Force scroll to bottom, resume auto-scrolling | `handleContinue` calls `forceScrollToBottom()` before emitting |
-| **Message status → done** | Final scroll to bottom + settle after virtua post-measure | `watch(last message status)` → `isStatusDoneTransition(old, new)` && `stickToBottom` → `scrollToLastMessage()` (virtua API) + 300ms delayed re-scroll (`statusDoneTimer`, cleared in `onBeforeUnmount`) |
-| **Session switch** | Force scroll to bottom on session change | `watch(() => props.sessionId)` → `forceScrollToBottom()`. ChatPanel persists across session switches (no `:key`/`v-if` in either parent), so `onMounted` does not re-run — this watcher is required |
+| **Message status → done** | Final scroll to bottom + settle after virtua post-measure | `isStatusDoneTransition(old, new)` and `stickToBottom` schedule `settleAtBottom()` |
+| **Session switch** | Force scroll to bottom on session change | `watch(() => props.sessionId)` → `forceScrollToBottom()`. ChatPanel persists across session switches, so the session watcher runs after the DOM update |
 
 **Key variables in the component:**
 - `stickToBottom` (`Ref<boolean>`) — controls whether auto-scroll is active
-- `lastScrollTop` (`number`) — previous viewport `scrollTop`, used by `decideStickOnScroll` to detect genuine upward scroll
+- `lastScrollPosition` — tracks the previous scroll offset, transcript height, and viewport height for distinguishing scrolls from layout changes
 - `scrollRafId` — rAF batching guard, prevents redundant scroll calls within one frame
-- `statusDoneTimer` (`ReturnType<typeof setTimeout>`) — 300ms delayed re-scroll after `status → 'done'`, cleared in `onBeforeUnmount`
+- `settleRafId` and `settleTimer` — cancelable callbacks for the virtualized scroll, both cleared on unmount
 - `virtualizerRef` — ref to virtua's Virtualizer component, exposes `scrollToIndex(index)` for reliable scroll-to-last-item (used in `scrollToLastMessage` and `forceScrollToBottom`)
 
-**Scroll decision logic** lives in `src/common/scrollStickiness.ts` (pure functions: `isNearBottom`, `decideStickOnScroll`, `shouldRestickOnLengthChange`, `computeStreamingSignature`, `isStatusDoneTransition`; constants `STICKY_THRESHOLD_PX = 32`, `SCROLL_UP_THRESHOLD_PX = 2`), unit-tested in `tests/common/scrollStickiness.test.ts`. The component contains only thin DOM/rAF/Virtualizer wiring. A browser harness at `tests/manual/scroll-harness.html` (served via `npx vite`) exercises the same module against a real scrollable DOM for manual QA.
+**Scroll decision logic** lives in `src/common/scrollStickiness.ts` (pure functions: `isNearBottom`, `decideStickOnScroll`, `shouldScrollOnAppend`, `computeStreamingSignature`, `isStatusDoneTransition`; constants `STICKY_THRESHOLD_PX = 32`, `SCROLL_UP_THRESHOLD_PX = 2`), unit-tested in `tests/common/scrollStickiness.test.ts`. The component contains only thin DOM/rAF/Virtualizer wiring. A browser harness at `tests/manual/scroll-harness.html` (served via `npx vite`) exercises the same module against a real scrollable DOM for manual QA.
 
 **When modifying this behavior:**
 - Never remove the scroll event listener (`'scroll'` on viewport element) — it's the only mechanism that detects user scroll-up
 - Never remove the `stickToBottom` guard in `scrollToBottomBatched()` — without it, the panel would jump to bottom while user is reading history
 - Always call `forceScrollToBottom()` before `emit('send', ...)` in send/continue handlers — this ensures the user's action overrides any scroll-up state
-- `forceScrollToBottom()`, `onMounted` and the append watcher use `scrollToLastMessage()` (Virtualizer `scrollToIndex` API) for scroll-to-bottom — do NOT revert to DOM `scrollTop = scrollHeight` for mount/force/append scroll. The Virtualizer computes `scrollHeight` asynchronously and DOM scroll is unreliable before item sizes are measured (an appended message scrolled by DOM `scrollHeight` lands short of the new message).
-- Streaming scroll (`scrollToBottomBatched`) uses DOM `scrollTop = scrollHeight` — this works during streaming because virtua has already rendered the items and updates `scrollHeight` incrementally
+- Use `scrollToLastMessage()` for mount, explicit follow, and append. Pass the transcript’s top padding as virtua's `startMargin` and bottom padding as the `scrollToIndex` end offset so its target stays within the follow threshold.
+- Use DOM `scrollTop = scrollHeight` for streaming and measured size changes. Recheck the follow state when the animation frame or delayed retry runs so either callback respects a subsequent scroll up.
 - Keep the pure decision functions in `src/common/scrollStickiness.ts` — do not re-inline threshold/decision logic into the component (it would lose unit-test coverage)
 
 ### Known Failure Modes (from real bugs)
@@ -213,4 +215,5 @@ The `ChatPanel` component (`src/components/chat-panel.vue`) implements a specifi
 | **Quick UI additions when infrastructure exists** | Before adding a new indicator/label/component, search for existing infrastructure: check `agent-message-bubble.vue`, `context-indicator.vue`, `useChatAgent.ts` phase setters. The "Preparing..." indicator already exists — just needs scroll. |
 | **Proxy ignored in agent loop** | `loop_runner.rs` and `compact.rs` read `proxyMode` from settings. When touching proxy code, verify both paths AND all 10 `create_http_client` call sites. |
 | **ChatPanel scroll broken by refactor** | When modifying `chat-panel.vue`, always preserve the scroll contract table above. Common mistakes: removing the scroll event listener, removing `stickToBottom` guard, or removing `forceScrollToBottom()` before `emit('send')`. |
-| **Auto-scroll stops after virtua layout churn** | `handleViewportScroll` used to flip `stickToBottom = false` on ANY scroll event, including virtua's own programmatic corrections (item-add pinning, 160px-estimate→measured adjustments) — leaving the viewport >32px from the bottom right after `send` → all subsequent auto-scrolls suppressed for the run. Fixed by `decideStickOnScroll`, which only releases on genuine upward scroll (`scrollTop < lastScrollTop - 2` && not near bottom); virtua churn returns `'keep'`. Keep using the pure function — never revert to unconditional `stickToBottom = isNearBottom(el)` |
+| **Virtualized scroll stops short of the viewport bottom** | Keep virtua's start margin and scroll offset in sync with the transcript padding. Observe the rendered height for changes that arrive after the first scroll frame. |
+| **Auto-scroll stops after virtua layout churn** | `handleViewportScroll` used to flip `stickToBottom = false` on ANY scroll event, including virtua's own programmatic corrections (item-add pinning, 160px-estimate→measured adjustments) — leaving the viewport >32px from the bottom right after `send` → all subsequent auto-scrolls suppressed for the run. Use stable scroll geometry and `decideStickOnScroll` to distinguish upward scrolling from layout corrections. |
