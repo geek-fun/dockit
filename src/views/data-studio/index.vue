@@ -233,14 +233,14 @@
               <template #toolbar-left>
                 <div class="toolbox-row-prepend">
                   <!-- Connected source chips -->
-                  <TransitionGroup name="chip-list">
+                  <TransitionGroup name="chip-list" @before-leave="disableLeavingSourceChip">
                     <button
-                      v-for="(source, idx) in activeSessionSources"
-                      :key="source.sourceId"
+                      v-for="{ source, sessionId } in sourceChips"
+                      :key="`${sessionId}:${source.sourceId}`"
                       class="source-chip ui-pressable"
                       :disabled="isActiveArchived"
                       :title="$t('dataStudio.modifySource.title')"
-                      @click="openModifyModal(idx)"
+                      @click="openModifyModal(sessionId, source.sourceId)"
                     >
                       <span class="i-carbon-data-base h-3.5 w-3.5 shrink-0" />
                       <span class="source-chip-name">{{ source.alias }}</span>
@@ -370,15 +370,12 @@
                   <!-- Permission mode picker -->
                   <div class="permission-picker">
                     <button
+                      ref="permissionTrigger"
                       class="permission-trigger ui-pressable"
                       :disabled="activeSessionSources.length === 0 || isActiveArchived"
                       :aria-expanded="permissionMenuOpen"
                       :title="$t('dataStudio.modifySource.accessPermissions')"
-                      @click.stop="
-                        activeSessionSources.length > 0 &&
-                        !isActiveArchived &&
-                        (permissionMenuOpen = !permissionMenuOpen)
-                      "
+                      @click.stop="togglePermissionMenu"
                     >
                       <span
                         class="h-4 w-4 permission-trigger-icon"
@@ -398,7 +395,11 @@
                       <span class="i-carbon-chevron-down h-3 w-3 permission-trigger-chevron" />
                     </button>
                     <Transition name="menu-rise">
-                      <div v-if="permissionMenuOpen" class="permission-menu">
+                      <div
+                        v-show="permissionMenuOpen"
+                        class="permission-menu"
+                        :inert="!permissionMenuOpen"
+                      >
                         <div class="permission-menu-title">
                           {{ $t('dataStudio.modifySource.approvalMode') }}
                         </div>
@@ -453,7 +454,12 @@
       </div>
 
       <!-- Modals -->
-      <ModifySourceModal v-model:open="showModifyModal" :source-idx="selectedSourceIdx" />
+      <ModifySourceModal
+        v-if="sourceToModify"
+        v-model:open="showModifyModal"
+        :session-id="sourceToModify.sessionId"
+        :source-id="sourceToModify.sourceId"
+      />
       <DeleteSessionDialog
         :open="Boolean(pendingDeleteSession)"
         :session-title="pendingDeleteTitle"
@@ -576,8 +582,9 @@ const handleConfirmation = (
 };
 
 const showModifyModal = ref(false);
-const selectedSourceIdx = ref<number>(-1);
-const permissionMenuOpen = ref(false);
+const sourceToModify = ref<{ sessionId: string; sourceId: string }>();
+const permissionTrigger = ref<HTMLButtonElement | null>(null);
+const permissionMenuSessionId = ref<string>();
 const pendingDeleteSessionId = ref<string | null>(null);
 
 const activeSessionTitle = computed(() =>
@@ -587,6 +594,17 @@ const activeSessionTitle = computed(() =>
 );
 
 const isActiveArchived = computed(() => activeSession.value?.archived_at != null);
+const permissionMenuOpen = computed(
+  () =>
+    permissionMenuSessionId.value !== undefined &&
+    permissionMenuSessionId.value === activeSession.value?.id &&
+    !isActiveArchived.value &&
+    activeSessionSources.value.length > 0,
+);
+const sourceChips = computed(() => {
+  const sessionId = activeSession.value?.id;
+  return sessionId ? activeSessionSources.value.map(source => ({ source, sessionId })) : [];
+});
 
 const archivedBannerMessage = computed(() => {
   const archivedAt = activeSession.value?.archived_at;
@@ -709,10 +727,15 @@ const emptyHint = computed(() =>
 
 const sessionPermissionsMode = computed(() => activeSession.value?.permissionsMode ?? 'Ask');
 
+const togglePermissionMenu = () => {
+  permissionMenuSessionId.value = permissionMenuOpen.value ? undefined : activeSession.value?.id;
+};
+
 const setAutoMode = (auto: boolean) => {
-  permissionMenuOpen.value = false;
-  const sessionId = activeSession.value?.id;
-  if (!sessionId) return;
+  const sessionId = permissionMenuSessionId.value;
+  if (!sessionId || !permissionMenuOpen.value) return;
+  permissionMenuSessionId.value = undefined;
+  permissionTrigger.value?.focus();
   dataStudioStore
     .setSessionPermissionsMode(sessionId, auto ? 'Auto' : 'Ask')
     .catch(error => message.error(String(error)));
@@ -720,7 +743,7 @@ const setAutoMode = (auto: boolean) => {
 
 const closeOpenMenus = (e: MouseEvent) => {
   const target = e.target as HTMLElement;
-  if (!target.closest('.permission-picker')) permissionMenuOpen.value = false;
+  if (!target.closest('.permission-picker')) permissionMenuSessionId.value = undefined;
 };
 
 const syncAllProviderModels = () => {
@@ -800,6 +823,9 @@ watch([() => activeSession.value?.id, () => activeSession.value?.model_id], () =
 watch(
   () => dataStudioStore.activeSessionId,
   sessionId => {
+    permissionMenuSessionId.value = undefined;
+    showModifyModal.value = false;
+    sourceToModify.value = undefined;
     if (sessionId) {
       void dataStudioStore.loadConfirmationRulesFromDb(sessionId).catch(() => {});
     }
@@ -834,9 +860,18 @@ const openAiSettings = () => {
   void router.push({ path: '/setting', query: { tab: 'AI' } });
 };
 
-const openModifyModal = (index: number) => {
-  if (isActiveArchived.value) return;
-  selectedSourceIdx.value = index;
+const disableLeavingSourceChip = (element: Element) => {
+  if (element instanceof HTMLButtonElement) element.inert = true;
+};
+
+const openModifyModal = (sessionId: string, sourceId: string) => {
+  if (
+    activeSession.value?.id !== sessionId ||
+    isActiveArchived.value ||
+    !activeSessionSources.value.some(source => source.sourceId === sourceId)
+  )
+    return;
+  sourceToModify.value = { sessionId, sourceId };
   showModifyModal.value = true;
 };
 

@@ -1,6 +1,6 @@
 <template>
   <app-provider>
-    <router-main />
+    <router-view />
     <version-detect />
   </app-provider>
 </template>
@@ -9,7 +9,6 @@
 import { listen } from '@tauri-apps/api/event';
 import { onMounted, onBeforeUnmount } from 'vue';
 import AppProvider from './components/AppProvider.vue';
-import RouterMain from './components/RouterMain.vue';
 import VersionDetect from './components/VersionDetect.vue';
 import { openUpgradeDialog } from '@/components/upgrade/upgradeDialogService';
 import { initAgentRuntime, disposeAgentRuntime } from '@/composables/agentRuntime';

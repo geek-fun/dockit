@@ -47,15 +47,12 @@ const editor = ref<InstanceType<typeof ConnectionPermissionEditor> | null>(null)
 const saving = ref(false);
 const error = ref('');
 const ruleRemoved = ref(false);
-const sourceIdx = computed(() =>
-  store.activeSession?.id === props.sessionId
-    ? store.activeSession.sources
-        .filter(source => !source.detached)
-        .findIndex(source => source.sourceId === props.denial.sourceId)
-    : -1,
-);
-const reviewConversation = computed(
-  () => props.denial.source === 'conversation' && sourceIdx.value >= 0,
+const conversationSource = computed(() =>
+  props.denial.source === 'conversation' && store.activeSession?.id === props.sessionId
+    ? store.activeSession.sources.find(
+        source => !source.detached && source.sourceId === props.denial.sourceId,
+      )
+    : undefined,
 );
 watch(
   () => [props.open, props.denial],
@@ -104,9 +101,10 @@ const removeRule = async () => {
 
 <template>
   <ModifySourceModal
-    v-if="reviewConversation"
+    v-if="conversationSource"
     :open="open"
-    :source-idx="sourceIdx"
+    :session-id="sessionId"
+    :source-id="conversationSource.sourceId"
     @update:open="emit('update:open', $event)"
   />
   <Dialog v-else :open="open" @update:open="emit('update:open', $event)">

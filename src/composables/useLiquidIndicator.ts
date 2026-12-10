@@ -1,5 +1,6 @@
 import type { CSSProperties, Ref, WatchSource } from 'vue';
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { usePreferredReducedMotion } from '@vueuse/core';
 import {
   DEFAULT_LIQUID_SPRING,
   retargetLiquidState,
@@ -21,9 +22,6 @@ export type UseLiquidIndicatorOptions = {
   mapRect?: (rect: IndicatorRect, activeEl: HTMLElement, container: HTMLElement) => IndicatorRect;
 };
 
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
 const measureRelativeRect = (
   activeEl: HTMLElement,
   container: HTMLElement,
@@ -41,6 +39,7 @@ const measureRelativeRect = (
 };
 
 export const useLiquidIndicator = (options: UseLiquidIndicatorOptions) => {
+  const reducedMotion = usePreferredReducedMotion();
   const config: LiquidSpringConfig = {
     ...DEFAULT_LIQUID_SPRING,
     jellyIntensity: options.jellyIntensity ?? DEFAULT_LIQUID_SPRING.jellyIntensity,
@@ -159,7 +158,7 @@ export const useLiquidIndicator = (options: UseLiquidIndicatorOptions) => {
       syncOptions?.immediate ||
       !visible.value ||
       !springState ||
-      prefersReducedMotion() ||
+      reducedMotion.value === 'reduce' ||
       (!changedTarget && !isMoving.value)
     ) {
       applySnap(nextRect);
@@ -183,6 +182,10 @@ export const useLiquidIndicator = (options: UseLiquidIndicatorOptions) => {
     springState = retargetLiquidState(springState, nextRect);
     startLoop();
   };
+
+  watch(reducedMotion, preference => {
+    if (preference === 'reduce' && isMoving.value) sync({ immediate: true });
+  });
 
   const scheduleSync = (immediate = false) => {
     void nextTick(() => sync({ immediate }));
