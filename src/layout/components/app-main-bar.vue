@@ -2,7 +2,11 @@
   <header
     role="banner"
     class="app-main-bar shrink-0 h-10 relative overflow-hidden isolate"
-    :class="leadingTrack ? 'app-main-bar--split' : 'flex items-center'"
+    :class="
+      leadingTrack
+        ? 'app-main-bar--split'
+        : ['flex items-center', { 'app-main-bar--native-controls': showWindowControls }]
+    "
     data-tauri-drag-region
   >
     <template v-if="leadingTrack">
@@ -20,7 +24,10 @@
 
       <div
         class="app-main-bar-main bg-background flex h-full min-w-0 items-center"
-        :class="{ 'app-main-bar-main--open': leadingTrack === 'open' }"
+        :class="{
+          'app-main-bar-main--open': leadingTrack === 'open',
+          'app-main-bar-main--native-controls': showWindowControls,
+        }"
         data-tauri-drag-region
       >
         <div
@@ -34,12 +41,14 @@
         <div
           id="app-main-bar-actions"
           class="flex shrink-0 gap-1 items-center"
-          :class="{ 'pr-1': Boolean($slots.utilities) }"
+          :class="{ 'pr-1': Boolean($slots.utilities) || showWindowControls }"
         />
 
         <div v-if="$slots.utilities" class="flex shrink-0 h-full items-center">
           <slot name="utilities" />
         </div>
+
+        <window-controls v-if="showWindowControls" class="shrink-0" />
       </div>
     </template>
 
@@ -57,16 +66,25 @@
 
       <div class="flex-1 shrink-0 h-full min-w-6" data-tauri-drag-region />
 
-      <div v-if="$slots.utilities" class="flex shrink-0 h-full items-center">
+      <div
+        v-if="$slots.utilities"
+        class="flex shrink-0 h-full items-center"
+        :class="{ 'pr-1': showWindowControls }"
+      >
         <slot name="utilities" />
       </div>
+
+      <window-controls v-if="showWindowControls" class="shrink-0" />
     </template>
   </header>
 </template>
 
 <script setup lang="ts">
+import WindowControls from './window-controls.vue';
+
 defineProps<{
   pageTitle: string;
+  showWindowControls: boolean;
   leadingTrack?: 'open' | 'collapsed';
 }>();
 </script>
@@ -75,6 +93,10 @@ defineProps<{
 .app-main-bar {
   padding-inline-start: max(12px, var(--app-traffic-light-clearance, 0px));
   padding-inline-end: 8px;
+}
+
+.app-main-bar--native-controls {
+  padding-inline-end: 0;
 }
 
 .app-main-bar:not(.app-main-bar--split)::after {
@@ -111,6 +133,10 @@ defineProps<{
   border-bottom: 1px solid var(--workspace-divider);
   border-top-left-radius: 0;
   transition: border-top-left-radius var(--app-leading-motion, 0ms);
+}
+
+.app-main-bar-main--native-controls {
+  padding-inline-end: 0;
 }
 
 .app-main-bar-main--open {
