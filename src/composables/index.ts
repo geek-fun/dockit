@@ -21,3 +21,4 @@ export { useEditorInsertCode } from './useEditorInsertCode';
 export { useDialogResult, formatApiError } from './useDialogResult';
 export { useHighlightTheme } from './useHighlightTheme';
 export { useLiquidIndicator } from './useLiquidIndicator';
+export { useWindowControls } from './useWindowControls';

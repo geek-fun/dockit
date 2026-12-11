@@ -32,7 +32,11 @@
           { 'app-main--split': Boolean(leadingTrack) },
         ]"
       >
-        <app-main-bar :page-title="workspaceTitle" :leading-track="leadingTrack">
+        <app-main-bar
+          :page-title="workspaceTitle"
+          :show-window-controls="showWindowControls"
+          :leading-track="leadingTrack"
+        >
           <template v-if="!activePanel" #utilities>
             <app-utility-buttons
               ref="mainUtilityButtons"
@@ -78,6 +82,7 @@
         </Transition>
       </app-utility-pane>
     </div>
+    <linux-resize-handles />
   </div>
 </template>
 
@@ -97,6 +102,7 @@ import AppMainBar from './components/app-main-bar.vue';
 import AppUtilityButtons, { type UtilityPanel } from './components/app-utility-buttons.vue';
 import AppUtilityPane from './components/app-utility-pane.vue';
 import ChatbotBox from './components/chatbot-box.vue';
+import LinuxResizeHandles from './components/linux-resize-handles.vue';
 import TaskManagerBox from './components/task-manager-box.vue';
 import TheAside from './components/the-aside.vue';
 
@@ -249,6 +255,7 @@ const toggleUtilityPanel = (panel: UtilityPanel): void => {
 };
 
 const isMac = isTauri() && platform() === 'macos';
+const showWindowControls = isTauri() && platform() !== 'macos';
 const reserveTrafficLights = ref(isMac);
 let resizeListener: Promise<UnlistenFn | undefined> | undefined;
 

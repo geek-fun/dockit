@@ -339,6 +339,18 @@ pub fn run() {
                 }
             }
 
+            // On non-macOS, remove native window decorations BEFORE showing
+            // the window so there is no flash of the native title bar
+            #[cfg(not(target_os = "macos"))]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_decorations(false);
+            }
+
+            // Show the window after full initialization
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+            }
+
             Ok(())
         })
         .build(tauri::generate_context!())
