@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Lunomi provider preset** — Select one of four chat models in AI settings. The preset is disabled by default.
 - **WorldRouter provider preset** — WorldRouter (OpenAI compatible, base URL `https://inference-api.worldrouter.ai/v1`) is available as an opt-in AI provider in settings
 - **Impact Relay provider preset** — Impact Relay (OpenAI compatible, base URL `https://api.impact-relay.com/v1`) is available as an opt-in AI provider in settings
 

@@ -803,6 +803,12 @@ const providerPresets: Record<
     baseUrl: 'https://llmtr.com/v1',
     apiCompatibility: 'openai-compatible',
   },
+  lunomi: {
+    label: 'Lunomi',
+    authMode: 'api-key',
+    baseUrl: 'https://api.lunomi.io/v1',
+    apiCompatibility: 'openai-compatible',
+  },
   morse: {
     label: 'Morse',
     authMode: 'api-key',
@@ -910,6 +916,7 @@ const PROVIDER_ICONS: Record<string, string> = {
   uberllm: 'i-lucide-box',
   onomeo: 'i-lucide-box',
   llmtr: 'i-lucide-box',
+  lunomi: 'i-lucide-box',
   morse: 'i-lucide-box',
   worldrouter: 'i-lucide-box',
   'impact-relay': 'i-lucide-box',
