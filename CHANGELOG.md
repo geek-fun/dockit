@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **airub provider preset** — airub (OpenAI compatible, base URL `https://api.airub.ru/v1`) is available as an opt-in AI provider in settings (#582)
+
 ## [2.1.0] - 2026-12-14
 
 ### Added
