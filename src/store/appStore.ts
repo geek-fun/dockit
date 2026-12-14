@@ -45,6 +45,7 @@ export type ProviderKind =
   | 'uberllm'
   | 'onomeo'
   | 'llmtr'
+  | 'lunomi'
   | 'morse'
   | 'worldrouter'
   | 'impact-relay'
@@ -296,6 +297,20 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     defaultModels: ['qwen/qwen3.8-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'],
   },
   {
+    kind: 'lunomi',
+    apiCompatibility: 'openai-compatible',
+    label: 'Lunomi',
+    authMode: 'api-key',
+    defaultBaseUrl: 'https://api.lunomi.io/v1',
+    enabled: false,
+    defaultModels: [
+      'deepseek-v4.1-flash-uncensored',
+      'deepseek-v4.1-flash-uncensored-nothink',
+      'qwen4-35b-a3b-uncensored',
+      'qwen4-35b-a3b-uncensored-nothink',
+    ],
+  },
+  {
     kind: 'morse',
     apiCompatibility: 'openai-compatible',
     label: 'Morse',
@@ -458,6 +473,12 @@ const defaultModelsByKind: Record<ProviderKind, string[]> = {
   uberllm: ['deepseek/deepseek-v4-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'],
   onomeo: ['deepseek-v4.1-flash', 'claude-sonnet-5.5', 'gpt-6.2-sol'],
   llmtr: ['qwen/qwen3.8-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'],
+  lunomi: [
+    'deepseek-v4.1-flash-uncensored',
+    'deepseek-v4.1-flash-uncensored-nothink',
+    'qwen4-35b-a3b-uncensored',
+    'qwen4-35b-a3b-uncensored-nothink',
+  ],
   morse: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
   worldrouter: ['claude-sonnet-4-6:value-lite', 'claude-opus-5-5:value-lite', 'deepseek-v4-flash'],
   'impact-relay': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
@@ -587,6 +608,8 @@ const normalizeProvider = (provider: ProviderEnum | undefined): ProviderKind => 
       return 'onomeo';
     case ProviderEnum.LLMTR:
       return 'llmtr';
+    case ProviderEnum.LUNOMI:
+      return 'lunomi';
     case ProviderEnum.MORSE:
       return 'morse';
     case ProviderEnum.WORLDROUTER:
