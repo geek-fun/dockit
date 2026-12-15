@@ -48,6 +48,7 @@ export type ProviderKind =
   | 'morse'
   | 'worldrouter'
   | 'impact-relay'
+  | 'atmorouter'
   | 'ollama'
   | 'lm-studio'
   | 'custom-openai'
@@ -327,6 +328,15 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     defaultModels: ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
   },
   {
+    kind: 'atmorouter',
+    apiCompatibility: 'openai-compatible',
+    label: 'AtmoRouter',
+    authMode: 'api-key',
+    defaultBaseUrl: 'https://atmorouter.dev/v1',
+    enabled: false,
+    defaultModels: ['zai/glm-5.4', 'zai/glm-5.3', 'zai/glm-5.3-flash'],
+  },
+  {
     kind: 'anthropic',
     apiCompatibility: 'anthropic',
     label: 'Anthropic',
@@ -461,6 +471,7 @@ const defaultModelsByKind: Record<ProviderKind, string[]> = {
   morse: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
   worldrouter: ['claude-sonnet-4-6:value-lite', 'claude-opus-5-5:value-lite', 'deepseek-v4-flash'],
   'impact-relay': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
+  atmorouter: ['zai/glm-5.4', 'zai/glm-5.3', 'zai/glm-5.3-flash'],
   ollama: ['llama3.1', 'qwen2.5-coder', 'mistral'],
   'lm-studio': [],
   'custom-openai': [],
@@ -593,6 +604,8 @@ const normalizeProvider = (provider: ProviderEnum | undefined): ProviderKind => 
       return 'worldrouter';
     case ProviderEnum.IMPACT_RELAY:
       return 'impact-relay';
+    case ProviderEnum.ATMOROUTER:
+      return 'atmorouter';
     case ProviderEnum.OLLAMA:
       return 'ollama';
     default:
