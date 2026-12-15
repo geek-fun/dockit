@@ -9,9 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **WorldRouter provider preset** — WorldRouter (OpenAI compatible, base URL `https://inference-api.worldrouter.ai/v1`) is available as an opt-in AI provider in settings
-- **Impact Relay provider preset** — Impact Relay (OpenAI compatible, base URL `https://api.impact-relay.com/v1`) is available as an opt-in AI provider in settings
 - **Atlara provider preset** — Atlara (OpenAI compatible, base URL `https://api.atlara.ai/v1`) is available as an opt-in AI provider in settings
+
+## [2.1.0] - 2026-12-14
+
+### Added
+
+- **New app shell** — three full-height columns (navigation rail, workspace, optional utility pane) under one title bar per workspace, with the buttons of the former right-hand tool rail moved into that title bar; on macOS the traffic lights sit over the navigation rail (#572)
+- **Resizable utility pane** — AI Assistant and Task Manager open one at a time in a right-hand pane that can be dragged between 320px and 600px, with its title and actions hosted in the window bar (#572)
+- **Conversation quick view** — a minimap along the left edge of Data Studio lists every turn with a short text preview; hover to magnify, click or use the keyboard to jump, and bookmark messages to return to them (#570)
+- **Data Studio back, forward, and conversation search** — Back and Forward (⌘[ / ⌘] on macOS, Alt+← / Alt+→ elsewhere) step through recently visited conversations, and a header search finds conversations by title, source, or message content and survives switching views (#572)
+- **In-app window controls on Windows and Linux** — minimize, maximize, and close sit at the right end of the main bar in place of the native title bar, and Linux windows resize from every edge and corner; hovering Maximize no longer shows the Windows snap-layouts flyout (#580)
+- **SSH host key verification** — SSH hosts are checked before sign-in: the key fingerprint is saved on first connection, a changed key blocks the connection, and saved fingerprints can be cleared from the SSH profile dialog (#571)
+- **Windows OpenSSH agent support** — SSH agent sign-in on Windows works with the built-in OpenSSH agent as well as Pageant, falling back to the other when one has no matching key (#571)
+- **Window size and position are remembered** — the main window reopens where you left it, and geometry saved on another monitor or display scale is clamped so it never opens off-screen or too small (#569)
+- **File type icons in Files** — folders and saved `.search`, `.partiql`, and `.mongo` queries get distinct frosted-glass icons that react to the pointer (#569)
+- **More AI options** — WorldRouter and Impact Relay are available as opt-in AI providers in settings (#574)
+
+### Changed
+
+- **Restyled chat** — your messages appear as neutral frosted-glass capsules, assistant answers sit directly on the canvas without a box, and wide windows center the conversation in a reading column (#570)
+- **Smoother motion across the app** — navigation, tabs, panes, and dialogs share consistent transitions with immediate press feedback, and the active indicator on the navigation rail, connection tabs, and Settings menu slides with a liquid spring; Reduce Motion turns these animations off (#579)
+- **Shared SSH tunnels** — HTTP requests, database operations, and Data Studio tools reuse one tunnel for the whole chain of SSH profiles, and the system HTTP proxy applies to the first hop (#571)
+- **Saved Connections fill the row** — connection cards stretch to the toolbar edge instead of leaving an empty column (#569)
+- **Tidier headers** — History's Clear All action and the account panel's Refresh action are compact icon buttons with tooltips (#572)
+
+### Fixed
+
+- **Chat keeps following new output** — auto-scroll no longer stops partway through a response when the message list re-measures (#579)
+- **Switching conversations no longer mis-targets clicks** — permission and source controls from the outgoing conversation are disabled while the switch animates, so approvals or source edits land on the conversation they belong to (#579)
+- **TLS works through SSH tunnels** — MongoDB, HTTPS Elasticsearch/OpenSearch, and HTTPS DynamoDB connections keep their original hostname end to end, so certificate checks and AWS request signing pass, including on tunnels exposed to the LAN (#571)
+- **The SSH test covers the whole chain** — Test Connection in the SSH section verifies every hop instead of only the last one (#571)
+- **SSH-tunneled connections are more reliable** — HTTP connections to an IP address go through the tunnel, an empty Host field in SSH settings is ignored instead of being treated as a hop, and DynamoDB table metrics follow the connection's tunnel or proxy (#571)
+- **Selected items stand out** — conversation, navigation, and tab highlights have stronger contrast in dark mode (#579)
+- **Code block padding restored** — fenced code blocks in chat get balanced padding again (#570)
+- **MCP setup guides copy correctly** — the Copy buttons copy the command again (#576)
+- **MCP clients no longer read a partially written bridge record** (#576)
+- **First click counts on macOS** — clicking a control in an inactive DocKit window acts immediately instead of only focusing the window (#569)
+
+### Security
+
+- **Local MCP bridge requires authentication** — requests need a per-session access token, browser-originated requests are rejected, connections set to No Access are hidden from MCP clients, and the token is removed from disk when DocKit exits (#576)
+- **MCP clients need `@geek-fun/data-studio-mcp` 0.1.15 or later** to send that token; earlier versions are rejected with a 401, and the setup commands in Settings → MCP now request `@latest` (#576)
 
 ## [2.0.5] - 2026-12-01
 
