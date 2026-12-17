@@ -109,10 +109,6 @@ pub(crate) fn ensure_agent_schema_v2(conn: &rusqlite::Connection) -> Result<(), 
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(|e| format!("Failed to read user_version: {e}"))?;
 
-    if current_version >= 2 {
-        return Ok(());
-    }
-
     let has_sessions_table: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='agent_sessions')",
@@ -122,6 +118,20 @@ pub(crate) fn ensure_agent_schema_v2(conn: &rusqlite::Connection) -> Result<(), 
         .map_err(|e| format!("Failed to inspect sqlite_master: {e}"))?;
 
     if !has_sessions_table {
+        return Ok(());
+    }
+
+    conn.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS preserve_agent_session_activity
+           AFTER UPDATE OF status ON agent_sessions
+           WHEN NEW.updated_at IS NOT OLD.updated_at AND NEW.title IS OLD.title
+           BEGIN
+             UPDATE agent_sessions SET updated_at = OLD.updated_at WHERE id = NEW.id;
+           END;",
+    )
+    .map_err(|e| e.to_string())?;
+
+    if current_version >= 2 {
         return Ok(());
     }
 
@@ -302,7 +312,20 @@ mod tests {
         let version: i32 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert!(version >= 2);
+        conn.execute(
+            "UPDATE agent_sessions SET status='running', updated_at=500 WHERE id='s1'",
+            [],
+        )
+        .unwrap();
+        let updated: i64 = conn
+            .query_row(
+                "SELECT updated_at FROM agent_sessions WHERE id='s1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(updated, 200);
 
         let (pinned, archived, customized): (Option<i64>, Option<i64>, i64) = conn
             .query_row(

@@ -2211,6 +2211,8 @@ export const jaJP = {
       },
     },
     contextIndicator: {
+      lastRequest: '直近のリクエスト · 入力 / 出力',
+      outputTruncated: '出力上限に達しました。続きをリクエストしてください。',
       offBadgeTitle: '自動圧縮はオフです — コンテキストは自動的に縮小されません',
       popoverTitle: 'コンテキストウィンドウ',
       warningText:

@@ -2188,6 +2188,8 @@ export const koKR = {
       },
     },
     contextIndicator: {
+      lastRequest: '최근 요청 · 입력 / 출력',
+      outputTruncated: '모델의 출력 한도에 도달했습니다. 계속해 달라고 요청하세요.',
       offBadgeTitle: '자동 압축이 꺼져 있음 — 컨텍스트가 자동으로 줄어들지 않습니다',
       popoverTitle: '컨텍스트 윈도우',
       warningText:
