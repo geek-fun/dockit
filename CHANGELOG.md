@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Rapid-MLX provider preset**: Rapid-MLX (local OpenAI-compatible server for Apple Silicon, default base URL `http://127.0.0.1:8000/v1`, no API key) is available as an opt-in keyless AI provider in settings, with models discovered from `/v1/models`
+
 ## [2.1.0] - 2026-12-14
 
 ### Added
