@@ -76,6 +76,7 @@
           :disabled="isActiveArchived"
           :disabled-placeholder="$t('dataStudio.history.archivedInputPlaceholder')"
           :session-id="activeSession?.id ?? null"
+          :session-model-id="activeRawSession?.model_id"
           :context-settings="lastSettings ?? undefined"
           :progress="activeSession ? dataStudioStore.getSessionProgress(activeSession.id) : null"
           :stop-reason="activeSession?.stopReason ?? null"
@@ -101,7 +102,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { collapseTransitionHooks, resolveSessionDisplayTitle } from '@/common';
@@ -175,9 +176,18 @@ const syncAllProviderModels = () => {
     .forEach(provider => appStore.syncProviderModels(provider.id).catch(() => {}));
 };
 
-const onModelChange = async (_modelId: string) => {
-  // Model route persisted by ChatPanel internally
+const onModelChange = (modelId: string) => {
+  const session = activeRawSession.value;
+  if (session && session.archived_at == null) {
+    void dataStudioStore
+      .setSessionModelId(session.id, modelId)
+      .catch(error => message.error(String(error)));
+  }
 };
+
+watch([() => activeRawSession.value?.id, () => activeRawSession.value?.model_id], () => {
+  void initContextSettings(true);
+});
 
 const switchSession = (sessionId: string) => {
   dataStudioStore.sidebarSessionId = sessionId;
