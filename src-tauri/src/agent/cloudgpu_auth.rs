@@ -75,7 +75,7 @@ fn probe_model(model: &str) -> String {
 }
 
 fn redact_secret(message: String, api_key: &str) -> String {
-    if api_key.len() < 8 {
+    if api_key.is_empty() {
         message
     } else {
         message.replace(api_key, "[REDACTED]")
@@ -101,14 +101,33 @@ async fn validate_cloudgpu_credentials(
 ) -> Result<bool, String> {
     let authorization = HeaderValue::from_str(&format!("Bearer {api_key}"))
         .map_err(|_| "Invalid API key.".to_string())?;
-    let client = crate::common::http_client::create_http_client(
-        proxy_mode.as_deref().unwrap_or("system"),
-        http_proxy,
-        None,
-        Some(Duration::from_secs(30)),
-        None,
-        None,
-    );
+    let builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30));
+    let builder = match proxy_mode.as_deref().unwrap_or("system") {
+        "none" => builder.no_proxy(),
+        "system" => builder,
+        "manual" => {
+            let url = http_proxy
+                .as_deref()
+                .and_then(|s| url::Url::parse(s.trim()).ok())
+                .filter(|url| {
+                    url.host().is_some()
+                        && matches!(
+                            url.scheme(),
+                            "http" | "https" | "socks4" | "socks4a" | "socks5" | "socks5h"
+                        )
+                })
+                .ok_or("Invalid manual proxy")?;
+            builder
+                .no_proxy()
+                .proxy(reqwest::Proxy::all(url).map_err(|_| "Invalid manual proxy")?)
+        }
+        _ => return Err("Unknown proxy mode".into()),
+    };
+    let client = builder
+        .build()
+        .map_err(|_| "Cannot configure provider client")?;
     let response = client
         .post(chat_completions_url(base_url))
         .header(reqwest::header::AUTHORIZATION, authorization)
@@ -119,9 +138,22 @@ async fn validate_cloudgpu_credentials(
         }))
         .send()
         .await
-        .map_err(|err| redact_secret(format!("Validation request failed: {err}"), api_key))?;
+        .map_err(|err| {
+            redact_secret(
+                format!("Validation request failed: {}", err.without_url()),
+                api_key,
+            )
+        })?;
 
-    credential_result(response.status().as_u16())
+    credential_result(response.status().as_u16())?;
+    let body = response
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|_| "Invalid provider response")?;
+    if !body["error"].is_null() || !body["choices"][0]["message"].is_object() {
+        return Err("Invalid provider response".into());
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -216,12 +248,27 @@ mod tests {
     }
 
     #[test]
-    fn redact_secret_hides_long_keys() {
+    fn redact_secret_hides_keys_of_any_length() {
         assert_eq!(
             redact_secret("key sk-live-12345678 leaked".into(), "sk-live-12345678"),
             "key [REDACTED] leaked"
         );
-        assert_eq!(redact_secret("short key".into(), "short"), "short key");
+        assert_eq!(redact_secret("short key".into(), "short"), "[REDACTED] key");
+    }
+
+    #[tokio::test]
+    async fn invalid_proxy_never_contacts_cloudgpu_directly() {
+        let server = MockServer::start().await;
+        let result = validate_cloudgpu_credentials(
+            "key",
+            "",
+            Some("bad".into()),
+            Some("manual".into()),
+            Some(&base_url(&server)),
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]

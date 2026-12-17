@@ -148,6 +148,8 @@ export type AgentSessionStopReason =
   'iteration_cap' | 'wall_clock_budget' | 'token_budget' | 'llm_error';
 
 export type AgentSession = {
+  providerUsage?: import('@/datasources/agentApi').ProviderUsage;
+  outputTruncated?: boolean;
   id: string;
   title: string; // from backend
   title_customized: boolean;
@@ -1081,7 +1083,9 @@ export const useDataStudioStore = defineStore('dataStudio', {
 
     clearSessionStop(sessionId: string) {
       this.sessions = this.sessions.map(s =>
-        s.id === sessionId ? { ...s, stopReason: undefined, stopMessage: undefined } : s,
+        s.id === sessionId
+          ? { ...s, outputTruncated: false, stopReason: undefined, stopMessage: undefined }
+          : s,
       );
     },
 
@@ -1176,6 +1180,8 @@ export const useDataStudioStore = defineStore('dataStudio', {
           ? {
               ...s,
               messages: [],
+              providerUsage: undefined,
+              outputTruncated: false,
               status: 'idle',
               updated_at: now,
               title: s.title_customized ? s.title : '',
