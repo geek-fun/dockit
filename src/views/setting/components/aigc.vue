@@ -346,7 +346,11 @@
                 v-if="showApiKeyField(draftProvider)"
                 :label="$t('setting.ai.apiKey')"
                 :error="draftProviderErrors.apiKey"
-                :required="draftProvider.kind !== 'ollama' && draftProvider.kind !== 'lm-studio'"
+                :required="
+                  draftProvider.kind !== 'ollama' &&
+                  draftProvider.kind !== 'lm-studio' &&
+                  draftProvider.kind !== 'rapid-mlx'
+                "
               >
                 <div class="relative">
                   <Input
@@ -380,7 +384,8 @@
                 :required="
                   draftProvider.kind === 'custom-openai' ||
                   draftProvider.kind === 'ollama' ||
-                  draftProvider.kind === 'lm-studio'
+                  draftProvider.kind === 'lm-studio' ||
+                  draftProvider.kind === 'rapid-mlx'
                 "
               >
                 <Input
@@ -863,6 +868,12 @@ const providerPresets: Record<
     baseUrl: 'http://127.0.0.1:1234/v1',
     apiCompatibility: 'openai-compatible',
   },
+  'rapid-mlx': {
+    label: 'Rapid-MLX',
+    authMode: 'none',
+    baseUrl: 'http://127.0.0.1:8000/v1',
+    apiCompatibility: 'openai-compatible',
+  },
   'custom-openai': {
     label: 'Custom OpenAI-Compatible',
     authMode: 'api-key',
@@ -920,6 +931,7 @@ const PROVIDER_ICONS: Record<string, string> = {
   'azure-openai': 'i-simple-icons-microsoftazure',
   ollama: 'i-simple-icons-ollama',
   'lm-studio': 'i-lucide-cpu',
+  'rapid-mlx': 'i-lucide-cpu',
   'custom-openai': 'i-lucide-plug',
   'custom-anthropic': 'i-lucide-plug',
   'opencode-zen': 'i-lucide-box',
@@ -1056,11 +1068,12 @@ const validateDraftProvider = () => {
 };
 
 const showApiKeyField = (provider: ProviderConfig) =>
-  provider.kind !== 'ollama' && provider.kind !== 'lm-studio';
+  provider.kind !== 'ollama' && provider.kind !== 'lm-studio' && provider.kind !== 'rapid-mlx';
 
 const showBaseUrlField = (provider: ProviderConfig) =>
   provider.kind === 'ollama' ||
   provider.kind === 'lm-studio' ||
+  provider.kind === 'rapid-mlx' ||
   provider.kind === 'custom-openai' ||
   provider.kind === 'custom-anthropic';
 
@@ -1165,7 +1178,9 @@ const saveDraftProvider = async () => {
     contextWindowOverride: draftProvider.value.contextWindowOverride,
     enabled: true,
     connected:
-      draftProvider.value.kind === 'ollama' || draftProvider.value.kind === 'lm-studio'
+      draftProvider.value.kind === 'ollama' ||
+      draftProvider.value.kind === 'lm-studio' ||
+      draftProvider.value.kind === 'rapid-mlx'
         ? draftProvider.value.connected
         : false,
   });
@@ -1236,6 +1251,9 @@ const providerEndpointSummary = (provider: ProviderConfig) => {
   if (provider.kind === 'lm-studio') {
     return provider.baseUrl || 'http://127.0.0.1:1234/v1';
   }
+  if (provider.kind === 'rapid-mlx') {
+    return provider.baseUrl || 'http://127.0.0.1:8000/v1';
+  }
   if (provider.kind === 'custom-openai') {
     return provider.baseUrl || lang.t('setting.ai.providers.label.customEndpoint');
   }
@@ -1267,6 +1285,8 @@ const providerBaseUrlPlaceholder = (kind: ProviderKind) => {
       return 'http://127.0.0.1:11434';
     case 'lm-studio':
       return 'http://127.0.0.1:1234/v1';
+    case 'rapid-mlx':
+      return 'http://127.0.0.1:8000/v1';
     case 'custom-openai':
       return 'https://your-endpoint.example/v1';
     case 'custom-anthropic':
