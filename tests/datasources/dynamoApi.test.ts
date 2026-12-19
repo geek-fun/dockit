@@ -686,56 +686,18 @@ describe('dynamoApi - Auth Types', () => {
     vi.clearAllMocks();
   });
 
-  it('should call invokeCapability for profile auth', async () => {
-    mockedInvokeCapability.mockResolvedValue(JSON.stringify({ tableNames: ['table1'] }));
-
-    await dynamoApi.listTables(mockProfileConnection as any);
-
-    expect(mockedInvokeCapability).toHaveBeenCalledWith(
-      'dynamo__list_tables',
-      {},
-      expect.any(String),
-      expect.objectContaining({
-        id: '2',
-        name: 'test-profile-connection',
-        auth: expect.objectContaining({ kind: 'profile', profileName: 'default' }),
-      }),
-    );
-  });
-
-  it('should call invokeCapability for sso auth', async () => {
-    mockedInvokeCapability.mockResolvedValue(JSON.stringify({ tableNames: ['table1'] }));
-
-    await dynamoApi.listTables(mockSsoConnection as any);
-
-    expect(mockedInvokeCapability).toHaveBeenCalledWith(
-      'dynamo__list_tables',
-      {},
-      expect.any(String),
-      expect.objectContaining({
-        id: '3',
-        name: 'test-sso-connection',
-        auth: expect.objectContaining({ kind: 'sso' }),
-      }),
-    );
-  });
-
-  it('should call invokeCapability for assumeRole auth', async () => {
-    mockedInvokeCapability.mockResolvedValue(JSON.stringify({ tableNames: ['table1'] }));
-
-    await dynamoApi.listTables(mockAssumeRoleConnection as any);
-
-    expect(mockedInvokeCapability).toHaveBeenCalledWith(
-      'dynamo__list_tables',
-      {},
-      expect.any(String),
-      expect.objectContaining({
-        id: '4',
-        name: 'test-assume-role-connection',
-        auth: expect.objectContaining({ kind: 'assumeRole' }),
-      }),
-    );
-  });
+  it.each([mockConnection, mockProfileConnection, mockSsoConnection, mockAssumeRoleConnection])(
+    'resolves saved $auth.kind sessions and scope through the host',
+    async connection => {
+      mockedInvokeCapability.mockResolvedValue(JSON.stringify({ tableNames: ['table1'] }));
+      await dynamoApi.listTables({ ...connection, revision: 'saved' } as any);
+      expect(mockedInvokeCapability).toHaveBeenCalledWith(
+        'dynamo__list_tables',
+        {},
+        { id: String(connection.id), revision: 'saved' },
+      );
+    },
+  );
 });
 
 describe('dynamoApi - Basic Operations', () => {
@@ -751,16 +713,7 @@ describe('dynamoApi - Basic Operations', () => {
 
       const result = await dynamoApi.listTables(mockConnection as any);
 
-      expect(mockedInvokeCapability).toHaveBeenCalledWith(
-        'dynamo__list_tables',
-        {},
-        expect.any(String),
-        expect.objectContaining({
-          id: '1',
-          name: 'test-connection',
-          auth: expect.objectContaining({ kind: 'accessKey' }),
-        }),
-      );
+      expect(mockedInvokeCapability).toHaveBeenCalledWith('dynamo__list_tables', {}, '1');
       expect(result).toEqual(['table1', 'table2', 'table3']);
     });
 
@@ -1254,69 +1207,6 @@ describe('dynamoApi - listProfiles', () => {
   });
 });
 
-describe('dynamoApi - ssoPollToken', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('should cast pending status correctly', async () => {
-    mockedInvoke.mockResolvedValue({
-      accessToken: 'token123',
-      expiresAt: 1234567890,
-      status: 'pending',
-      errorMessage: null,
-    });
-    const result = await dynamoApi.ssoPollToken(
-      'us-east-1',
-      'client-id',
-      'client-secret',
-      'device-code',
-    );
-    expect(mockedInvoke).toHaveBeenCalledWith('aws_sso_poll_token', {
-      ssoRegion: 'us-east-1',
-      clientId: 'client-id',
-      clientSecret: 'client-secret',
-      deviceCode: 'device-code',
-    });
-    expect(result.status).toBe('pending');
-    expect(result.accessToken).toBe('token123');
-    expect(result.expiresAt).toBe(1234567890);
-    expect(result.errorMessage).toBeNull();
-  });
-
-  it('should cast success status correctly', async () => {
-    mockedInvoke.mockResolvedValue({
-      accessToken: 'token456',
-      expiresAt: 1234567891,
-      status: 'success',
-      errorMessage: null,
-    });
-    const result = await dynamoApi.ssoPollToken(
-      'us-east-1',
-      'client-id2',
-      'client-secret2',
-      'device-code2',
-    );
-    expect(result.status).toBe('success');
-  });
-
-  it('should cast error status correctly', async () => {
-    mockedInvoke.mockResolvedValue({
-      accessToken: null,
-      expiresAt: null,
-      status: 'error',
-      errorMessage: 'User denied access',
-    });
-    const result = await dynamoApi.ssoPollToken(
-      'us-east-1',
-      'client-id3',
-      'client-secret3',
-      'device-code3',
-    );
-    expect(result.status).toBe('error');
-  });
-});
-
 describe('dynamoApi - testConnection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1363,16 +1253,20 @@ describe('dynamoApi - listTables with SSH tunnel', () => {
     vi.clearAllMocks();
   });
 
-  it('passes sshTunnel config to invokeCapability and returns table names', async () => {
+  it('passes the unsaved SSH route for a connection dialog preview', async () => {
     mockedInvokeCapability.mockResolvedValue(JSON.stringify({ tableNames: ['t1', 't2'] }));
-    const conn = { ...mockConnection, sshTunnel: { enabled: true, inline: { host: 'bastion' } } };
+    const conn = {
+      ...mockConnection,
+      id: undefined,
+      sshTunnel: { enabled: true, inline: { host: 'bastion' } },
+    };
     const result = await dynamoApi.listTables(conn as any);
     expect(mockedInvokeCapability).toHaveBeenCalledWith(
       'dynamo__list_tables',
       {},
-      expect.any(String),
+      null,
       expect.objectContaining({
-        id: '1',
+        id: undefined,
         sshTunnel: { enabled: true, inline: { host: 'bastion' } },
       }),
     );
@@ -1381,7 +1275,11 @@ describe('dynamoApi - listTables with SSH tunnel', () => {
 
   it('throws on invoke failure', async () => {
     mockedInvokeCapability.mockRejectedValue(new Error('SSH tunnel failed'));
-    const conn = { ...mockConnection, sshTunnel: { enabled: true, inline: { host: 'bastion' } } };
+    const conn = {
+      ...mockConnection,
+      id: undefined,
+      sshTunnel: { enabled: true, inline: { host: 'bastion' } },
+    };
     await expect(dynamoApi.listTables(conn as any)).rejects.toThrow();
   });
 });

@@ -17,6 +17,7 @@ import {
   DatabaseType,
   DynamoDBConnection,
   isSearchConnection,
+  discoverAwsIndices,
 } from './connectionStore.ts';
 import { CustomError, debug } from '../common';
 import type { DynamoDBTableInfo } from '../datasources/dynamoApi';
@@ -116,6 +117,20 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
   },
   actions: {
     setConnection(connection: Connection) {
+      if (
+        this.connection?.id !== connection.id ||
+        this.connection?.revision !== connection.revision
+      ) {
+        this.cluster = undefined;
+        this.indices = [];
+        this.aliases = [];
+        this.nodes = [];
+        this.shards = [];
+        this.templates = [];
+        this.indexFilter = '';
+        this.templateFilter = '';
+        this.refreshLoading = false;
+      }
       this.connection = connection;
       if (isSearchConnection(connection)) {
         this.templateApiMode = getTemplateApiMode(connection);
@@ -126,17 +141,50 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
         this.includeSystemIndices = include;
       }
 
+      const selected = this.connection;
+      if (this.refreshLoading) return;
       this.refreshLoading = true;
       const start = Date.now();
 
       let error: unknown;
       try {
-        await this.fetchCluster();
-        await this.fetchIndices();
-        await this.fetchAliases();
-        await this.fetchNodes();
-        await this.fetchShards();
-        await this.fetchTemplates();
+        if (
+          isSearchConnection(selected) &&
+          selected.authType === 'aws' &&
+          (selected.awsService === 'aoss' || selected.targetIndex)
+        ) {
+          const resources = await discoverAwsIndices(selected, true);
+          if (this.connection === selected) Object.assign(selected, resources);
+        } else if (isSearchConnection(selected) && selected.authType === 'aws') {
+          const results = await Promise.allSettled([
+            this.fetchCluster(),
+            this.fetchIndices(),
+            this.fetchAliases(),
+            this.fetchNodes(),
+            this.fetchTemplates(),
+          ]);
+          if (this.connection === selected) {
+            const warnings = results.flatMap(r =>
+              r.status === 'rejected' ? [String(r.reason?.details ?? r.reason)] : [],
+            );
+            if (results[1].status === 'fulfilled')
+              await this.fetchShards().catch(e => warnings.push(String(e)));
+            selected.discoveryWarnings = warnings;
+            if (warnings.length) throw new CustomError(403, warnings.join(' · '));
+          }
+        } else {
+          for (const fetch of [
+            this.fetchCluster,
+            this.fetchIndices,
+            this.fetchAliases,
+            this.fetchNodes,
+            this.fetchShards,
+            this.fetchTemplates,
+          ]) {
+            if (this.connection !== selected) break;
+            await fetch();
+          }
+        }
       } catch (err) {
         error = err;
       } finally {
@@ -144,7 +192,7 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
         if (elapsed < 500) {
           await new Promise(resolve => setTimeout(resolve, 500 - elapsed));
         }
-        this.refreshLoading = false;
+        if (this.connection === selected) this.refreshLoading = false;
       }
 
       if (error) throw error;
@@ -153,13 +201,17 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
       if (!this.connection) throw new Error(lang.global.t('connection.selectConnection'));
       if (isSearchConnection(this.connection)) {
         const client = loadHttpClient(this.connection);
-        this.cluster = (await client.get('/_cluster/stats', 'format=json')) as RawClusterStats;
+        const selected = this.connection;
+        const cluster = await client.get<RawClusterStats>('/_cluster/stats', 'format=json');
+        if (this.connection === selected) this.cluster = cluster;
       }
     },
     async fetchNodes() {
       if (!this.connection) throw new Error(lang.global.t('connection.selectConnection'));
       if (isSearchConnection(this.connection)) {
-        this.nodes = await esApi.catNodes(this.connection);
+        const selected = this.connection;
+        const nodes = await esApi.catNodes(selected);
+        if (this.connection === selected) this.nodes = nodes;
       } else {
         this.nodes = [];
       }
@@ -168,7 +220,9 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
       if (!this.connection) throw new Error(lang.global.t('connection.selectConnection'));
       if (isSearchConnection(this.connection)) {
         try {
-          const indicesShards = await esApi.catShards(this.connection);
+          const selected = this.connection;
+          const indicesShards = await esApi.catShards(selected);
+          if (this.connection !== selected) return;
 
           indicesShards.forEach(indexShard => {
             const target = this.indices.find(({ index }) => index === indexShard.index);
@@ -190,7 +244,9 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
     async fetchIndices() {
       if (!this.connection) throw new Error(lang.global.t('connection.selectConnection'));
       if (isSearchConnection(this.connection)) {
-        const indices = await esApi.catIndices(this.connection);
+        const selected = this.connection;
+        const indices = await esApi.catIndices(selected);
+        if (this.connection !== selected) return;
 
         this.indices = indices
           .filter(index => (this.includeSystemIndices ? true : !index.index.startsWith('.')))
@@ -208,7 +264,9 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
     async fetchAliases() {
       if (!this.connection) throw new Error(lang.global.t('connection.selectConnection'));
       if (isSearchConnection(this.connection)) {
-        const aliases = await esApi.catAliases(this.connection);
+        const selected = this.connection;
+        const aliases = await esApi.catAliases(selected);
+        if (this.connection !== selected) return;
 
         this.aliases = aliases
           .filter(alias => (this.includeSystemIndices ? true : !alias.index.startsWith('.')))
@@ -227,7 +285,9 @@ export const useClusterManageStore = defineStore('clusterManageStore', {
       if (!this.connection) throw new Error(lang.global.t('connection.selectConnection'));
       if (isSearchConnection(this.connection)) {
         this.templateApiMode = getTemplateApiMode(this.connection);
-        const templates = await esApi.listTemplates(this.connection);
+        const selected = this.connection;
+        const templates = await esApi.listTemplates(selected);
+        if (this.connection !== selected) return;
 
         this.templates = templates
           .filter(template => (this.includeSystemIndices ? true : !template.name.startsWith('.')))

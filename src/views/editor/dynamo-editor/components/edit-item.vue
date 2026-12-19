@@ -182,10 +182,26 @@
         @apply="handleStructuredApply"
       />
 
+      <div
+        v-if="changes.length"
+        class="border rounded-md p-2 space-y-1 max-h-40 overflow-auto text-xs"
+        tabindex="0"
+      >
+        <p class="font-medium">{{ $t('connection.safety.review') }} · {{ target }}</p>
+        <div
+          v-for="change in changes"
+          :key="change.name"
+          class="grid grid-cols-3 gap-2 font-mono break-all"
+        >
+          <span>{{ change.name }}</span>
+          <del class="text-destructive">{{ change.before }}</del>
+          <span class="text-primary">→ {{ change.after }}</span>
+        </div>
+      </div>
       <DialogFooter>
         <Button variant="outline" @click="handleClose">{{ $t('dialogOps.cancel') }}</Button>
-        <Button :disabled="loading" @click="handleSubmit">
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+        <Button :disabled="loading || busy" @click="handleSubmit">
+          <Loader2 v-if="loading || busy" class="mr-2 h-4 w-4 animate-spin" />
           {{ $t('dialogOps.confirm') }}
         </Button>
       </DialogFooter>
@@ -241,6 +257,8 @@ type AttributeItem = {
 
 const props = defineProps<{
   show: boolean;
+  busy?: boolean;
+  target?: string;
   item: Record<string, unknown> | null;
   attributeTypes?: Record<string, string>;
   partitionKeyName: string;
@@ -251,7 +269,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void;
-  (e: 'submit', keys: AttributeItem[], attributes: AttributeItem[], removed: string[]): void;
+  (
+    e: 'submit',
+    keys: AttributeItem[],
+    attributes: AttributeItem[],
+    removed: string[],
+    expected: AttributeItem[],
+  ): void;
 }>();
 
 const showModal = computed({
@@ -404,7 +428,25 @@ const validateForm = (): boolean => {
   return isValid;
 };
 
+const changes = computed(() => {
+  const original = originalAttributes.value;
+  const current = editForm.value.attributes;
+  const names = [
+    ...new Set([
+      ...changedDynamoAttributes(current, original).map(attr => attr.key),
+      ...removedDynamoAttributes(current, original),
+    ]),
+  ];
+  const describe = (item?: AttributeItem) => (item ? item.type + ' · ' + String(item.value) : '∅');
+  return names.map(name => ({
+    name,
+    before: describe(original.find(a => a.key === name)),
+    after: describe(current.find(a => a.key === name)),
+  }));
+});
+
 const handleSubmit = async () => {
+  if (props.busy || loading.value) return;
   if (!validateForm()) {
     return;
   }
@@ -417,7 +459,13 @@ const handleSubmit = async () => {
   }
   loading.value = true;
   try {
-    emit('submit', editForm.value.keys, attributes, removed);
+    emit(
+      'submit',
+      editForm.value.keys,
+      attributes,
+      removed,
+      originalAttributes.value.filter(a => changes.value.some(c => c.name === a.key)),
+    );
   } finally {
     loading.value = false;
   }

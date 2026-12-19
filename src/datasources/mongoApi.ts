@@ -1,3 +1,4 @@
+import { connectionReference } from './connectionReference';
 import { invoke } from '@tauri-apps/api/core';
 import type { MongoDBConnection, MongoDBAuth, SshConnectionConfig } from '../store';
 import {
@@ -197,6 +198,8 @@ export type MongoWriteResult = {
 };
 
 export type MongoConnectionConfig = {
+  id?: string | number;
+  revision?: string;
   host: string;
   port: number;
   auth?: MongoDBAuth;
@@ -251,6 +254,8 @@ export const mongoApi = {
     const config = buildConfig(con);
     try {
       const raw = await invoke<ApiResponse<MongoQueryResult>>('mongo_execute_query', {
+        connectionId: String(con.id),
+        revision: con.revision,
         config,
         code,
         sshTunnel: con.sshTunnel ?? null,
@@ -266,7 +271,7 @@ export const mongoApi = {
 
   listDatabases: async (con: MongoDBConnection): Promise<MongoListDatabasesResult> => {
     try {
-      const raw = await invokeCapability('mongo__list_databases', {}, String(con.id));
+      const raw = await invokeCapability('mongo__list_databases', {}, connectionReference(con));
       const data = parseCapabilityResponse<{ databases: string[] }>(raw);
       return { databases: data.databases.map(name => ({ name })) };
     } catch (e) {
@@ -279,7 +284,11 @@ export const mongoApi = {
     database: string,
   ): Promise<MongoListCollectionsResult> => {
     try {
-      const raw = await invokeCapability('mongo__list_collections', { database }, String(con.id));
+      const raw = await invokeCapability(
+        'mongo__list_collections',
+        { database },
+        connectionReference(con),
+      );
       const data = parseCapabilityResponse<{ collections: string[] }>(raw);
       return {
         collections: data.collections.map(name => ({ name, collection_type: 'collection' })),
@@ -298,7 +307,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__collection_stats',
         { database, collection },
-        String(con.id),
+        connectionReference(con),
       );
       return parseCapabilityResponse<MongoCollectionStatsResult>(raw);
     } catch (e) {
@@ -311,7 +320,11 @@ export const mongoApi = {
     database: string,
   ): Promise<MongoDatabaseStatsResult> => {
     try {
-      const raw = await invokeCapability('mongo__database_stats', { database }, String(con.id));
+      const raw = await invokeCapability(
+        'mongo__database_stats',
+        { database },
+        connectionReference(con),
+      );
       return parseCapabilityResponse<MongoDatabaseStatsResult>(raw);
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
@@ -327,7 +340,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__create_database',
         { database, collection },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ message?: string }>(raw);
       return { message: data.message };
@@ -338,7 +351,11 @@ export const mongoApi = {
 
   dropDatabase: async (con: MongoDBConnection, database: string): Promise<MongoOperationResult> => {
     try {
-      const raw = await invokeCapability('mongo__drop_database', { database }, String(con.id));
+      const raw = await invokeCapability(
+        'mongo__drop_database',
+        { database },
+        connectionReference(con),
+      );
       const data = parseCapabilityResponse<{ message?: string }>(raw);
       return { message: data.message };
     } catch (e) {
@@ -356,7 +373,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__create_collection',
         { database, collection, options },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ message?: string }>(raw);
       return { message: data.message };
@@ -374,7 +391,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__drop_collection',
         { database, collection },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ message?: string }>(raw);
       return { message: data.message };
@@ -385,7 +402,7 @@ export const mongoApi = {
 
   serverStatus: async (con: MongoDBConnection): Promise<MongoServerStatusResult> => {
     try {
-      const raw = await invokeCapability('mongo__server_status', {}, String(con.id));
+      const raw = await invokeCapability('mongo__server_status', {}, connectionReference(con));
       return parseCapabilityResponse<MongoServerStatusResult>(raw);
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
@@ -394,7 +411,7 @@ export const mongoApi = {
 
   replSetStatus: async (con: MongoDBConnection): Promise<MongoReplSetStatusResult> => {
     try {
-      const raw = await invokeCapability('mongo__repl_set_status', {}, String(con.id));
+      const raw = await invokeCapability('mongo__repl_set_status', {}, connectionReference(con));
       return parseCapabilityResponse<MongoReplSetStatusResult>(raw);
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
@@ -403,7 +420,7 @@ export const mongoApi = {
 
   shardStatus: async (con: MongoDBConnection): Promise<MongoShardStatusResult> => {
     try {
-      const raw = await invokeCapability('mongo__shard_status', {}, String(con.id));
+      const raw = await invokeCapability('mongo__shard_status', {}, connectionReference(con));
       return parseCapabilityResponse<MongoShardStatusResult>(raw);
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) };
@@ -431,7 +448,7 @@ export const mongoApi = {
           skip,
           limit: limit ?? 20,
         },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{
         documents: Record<string, unknown>[];
@@ -452,7 +469,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__count_documents',
         { database: con.activeDatabase || con.database, collection, filter: filter || null },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ count: number }>(raw);
       return data.count;
@@ -474,7 +491,7 @@ export const mongoApi = {
           collection,
           document: jsonify.parse(document),
         },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ inserted_id: string }>(raw);
       return { inserted_id: data.inserted_id };
@@ -493,7 +510,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__update_document',
         { database: con.activeDatabase || con.database, collection, id, document },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{
         matched_count?: number;
@@ -517,7 +534,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__delete_document',
         { database: con.activeDatabase || con.database, collection, id },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ deleted_count: number }>(raw);
       return { deleted_count: data.deleted_count };
@@ -535,7 +552,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__delete_many',
         { database: con.activeDatabase || con.database, collection, filter: jsonify.parse(filter) },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ deleted_count: number }>(raw);
       return { deleted_count: data.deleted_count };
@@ -556,7 +573,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__rename_collection',
         { database, collection: fromCollection, to_collection: toCollection },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ message?: string }>(raw);
       return { message: data.message };
@@ -575,7 +592,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__clone_collection',
         { database, source_collection: sourceCollection, target_collection: targetCollection },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{
         documents_copied?: number;
@@ -601,7 +618,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__truncate_collection',
         { database, collection },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ deleted_count?: number; message?: string }>(raw);
       return { deleted_count: data.deleted_count, message: data.message };
@@ -621,7 +638,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__list_indexes',
         { database, collection },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ indexes: MongoIndexInfo[] }>(raw);
       return { indexes: data.indexes };
@@ -649,7 +666,7 @@ export const mongoApi = {
           sparse: options?.sparse,
           expire_after_seconds: options?.expire_after_seconds,
         },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ index_name?: string; message?: string }>(raw);
       return { index_name: data.index_name, message: data.message };
@@ -668,7 +685,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__drop_index',
         { database, collection, index_name: indexName },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ message?: string }>(raw);
       return { message: data.message };
@@ -719,6 +736,8 @@ export const mongoApi = {
   ): Promise<MongoImportResult> => {
     try {
       const raw = await invoke<ApiResponse<MongoImportResult>>('mongo_import_documents', {
+        connectionId: String(config.id),
+        revision: config.revision,
         config,
         collection,
         documents,
@@ -748,7 +767,7 @@ export const mongoApi = {
       const raw = await invokeCapability(
         'mongo__sample_documents',
         { database: con.activeDatabase || con.database, collection, limit },
-        String(con.id),
+        connectionReference(con),
       );
       const data = parseCapabilityResponse<{ documents: Record<string, unknown>[] }>(raw);
       return data.documents;

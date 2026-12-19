@@ -53,7 +53,7 @@ fn pem_to_der(pem: &str, header: &str, footer: &str) -> Vec<u8> {
         .expect("embedded test PEM must be valid base64")
 }
 
-fn server_config() -> ServerConfig {
+pub(crate) fn server_config() -> ServerConfig {
     let provider = rustls::crypto::ring::default_provider();
     let cert_der = CertificateDer::from(pem_to_der(
         TEST_CERT_PEM,

@@ -11,6 +11,54 @@ pub struct BatchWriteInput<'a> {
     pub items: &'a Vec<Value>,
 }
 
+/// BatchWriteItem has no condition expressions. Append must use conditional puts.
+pub(crate) async fn append_items(
+    client: &Client,
+    table: &str,
+    partition_key: &str,
+    items: &[Value],
+) -> Result<ApiResponse, String> {
+    use super::create_item::{create_item, CreateItemInput};
+    use serde_json::json;
+    if items.len() > 25 {
+        return Err("Append at most 25 items per request".into());
+    }
+    for item in items {
+        let attributes = convert_attributes(item.get("attributes"), "")?;
+        if !attributes.iter().any(|(k, _)| k == partition_key) {
+            return Err("Missing partition key attribute".into());
+        }
+    }
+    let mut inserted = 0;
+    let mut skipped = 0;
+    for (index, item) in items.iter().enumerate() {
+        let payload = json!({"attributes":item["attributes"],"skipExisting":true,"partitionKey":partition_key});
+        let result = create_item(
+            client,
+            CreateItemInput {
+                table_name: table,
+                payload: &payload,
+            },
+        )
+        .await?;
+        if result.status != 200 {
+            return Ok(ApiResponse{status:result.status,message:format!("Append stopped at item {}. {inserted} inserted, {skipped} existing. {} Check the target before retrying.",index+1,result.message),data:None});
+        }
+        if result.data.is_some_and(|v| v["skipped"] == true) {
+            skipped += 1;
+        } else {
+            inserted += 1;
+        }
+    }
+    Ok(ApiResponse {
+        status: 200,
+        message: "Append complete".into(),
+        data: Some(
+            json!({"inserted":inserted,"skipped":skipped,"errors":[],"error_count":0,"unprocessed_count":0,"unprocessed_items":[]}),
+        ),
+    })
+}
+
 pub async fn batch_write_item(
     client: &Client,
     input: BatchWriteInput<'_>,
@@ -117,12 +165,11 @@ pub async fn batch_write_item(
                     let error_code = e.code().unwrap_or("UnknownError");
                     let error_message = e.message().unwrap_or("Unknown error occurred");
 
-                    total_errors.push(serde_json::json!({
-                        "error": error_code,
-                        "message": error_message,
-                        "batch_size": chunk.len()
-                    }));
-                    total_skipped += chunk.len() - chunk_skipped;
+                    return Ok(ApiResponse {
+                        status: e.raw_response().map_or(502,|r|r.status().as_u16() as _),
+                        message:format!("BatchWriteItem failed [{error_code}] {error_message}. {total_inserted} confirmed. Check the remaining items before retrying."),
+                        data:None
+                    });
                 }
             }
         }

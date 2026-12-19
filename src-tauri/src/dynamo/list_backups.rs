@@ -67,11 +67,8 @@ pub async fn list_backups(
                 }
             }
             Err(e) => {
-                // Use Debug format to surface the underlying transport error —
-                // `message()` collapses SdkError::DispatchFailure to a generic
-                // "dispatch failure" and hides the real connection cause.
                 let error_code = e.code().unwrap_or("UnknownError").to_string();
-                let error_message = format!("{:?}", e);
+                let error_message = e.message().unwrap_or("Check the network and endpoint");
                 return Ok(ApiResponse {
                     status: 500,
                     message: format!("Failed to list backups: [{}] {}", error_code, error_message),

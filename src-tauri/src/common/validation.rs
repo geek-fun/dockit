@@ -61,10 +61,7 @@ pub(crate) fn validate_dynamo_statement(tool_name: &str, statement: &str) -> Res
 
     match tool_name {
         "dynamo__execute_query" => {
-            if matches!(
-                first_word,
-                "INSERT" | "UPDATE" | "DELETE" | "DROP" | "CREATE" | "ALTER" | "TRUNCATE"
-            ) {
+            if !super::safety::partiql_read(statement) {
                 return Err(format!(
                     "dynamo__execute_query is read-only; rejected statement starting with '{}'",
                     first_word
@@ -72,7 +69,7 @@ pub(crate) fn validate_dynamo_statement(tool_name: &str, statement: &str) -> Res
             }
         }
         "dynamo__execute_write" => {
-            if matches!(first_word, "DELETE" | "DROP" | "TRUNCATE") {
+            if !matches!(first_word, "INSERT" | "UPDATE") {
                 return Err(format!(
                     "dynamo__execute_write does not allow destructive statements starting with '{}'",
                     first_word

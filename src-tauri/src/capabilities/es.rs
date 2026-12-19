@@ -20,6 +20,11 @@ pub(crate) async fn execute_es_http(
     config: &Value,
     extra_root_certs: Option<Vec<reqwest::Certificate>>,
 ) -> Result<String, String> {
+    if config["authType"] == "aws" {
+        return crate::common::opensearch::execute(config, method, path, body, extra_root_certs)
+            .await
+            .map(crate::common::format::truncate_tool_output);
+    }
     let ssl = crate::common::es::get_es_ssl_flag(config);
     let mut headers = crate::common::es::build_es_headers(config);
     let tunnel_original_host = config
@@ -367,6 +372,15 @@ impl CapabilityHandler for EsCatIndices {
     ) -> Result<String, String> {
         let config =
             connection_config.ok_or_else(|| "ES requires a connection config".to_string())?;
+        if config["authType"] == "aws" {
+            if let Some(target) = config["targetIndex"].as_str().filter(|s| !s.is_empty()) {
+                return Ok(serde_json::json!({
+                    "status": 200, "data": [{"index": target, "manual": true}],
+                    "message": "Configured target only. Access has not been probed."
+                })
+                .to_string());
+            }
+        }
         let include_system = args
             .get("include_system")
             .and_then(|v| v.as_bool())
@@ -385,7 +399,7 @@ impl CapabilityHandler for EsCatIndices {
         let parsed: serde_json::Value = serde_json::from_str(&raw)
             .map_err(|e| format!("Failed to parse cat_indices response: {}", e))?;
 
-        let Some(arr) = parsed.as_array() else {
+        let Some(arr) = parsed["data"].as_array() else {
             return Ok(raw);
         };
 
@@ -421,8 +435,9 @@ impl CapabilityHandler for EsCatIndices {
             user
         };
 
-        let result = serde_json::to_string(&sorted)
-            .map_err(|e| format!("Failed to serialize cat_indices: {}", e))?;
+        let result =
+            serde_json::to_string(&serde_json::json!({"status": parsed["status"], "data": sorted}))
+                .map_err(|e| format!("Failed to serialize cat_indices: {}", e))?;
         Ok(crate::common::format::truncate_tool_output(result))
     }
 }
@@ -1584,6 +1599,21 @@ mod tests {
         assert!(result.unwrap().contains("acknowledged"));
     }
 
+    #[tokio::test]
+    async fn configured_alias_skips_global_listing() {
+        use super::CapabilityHandler;
+        let config = serde_json::json!({"authType":"aws","targetIndex":"orders"});
+        let raw = super::EsCatIndices
+            .handle(&serde_json::json!({}), Some(&config))
+            .await
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            result["data"],
+            serde_json::json!([{"index":"orders","manual":true}])
+        );
+    }
+
     // ---- EsCatIndices specific tests ----
 
     #[cfg(not(target_os = "windows"))]
@@ -1636,6 +1666,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_string(
                 r#"[
                     {"index":"z-last","health":"green"},
+                    {"index":".hidden"},
                     {"index":"a-first","health":"green"},
                     {"index":"m-middle","health":"yellow"}
                 ]"#,
@@ -1648,7 +1679,8 @@ mod tests {
         let result = handler.handle(&args, Some(&mock_config(&server))).await;
         assert!(result.is_ok(), "got: {:?}", result.err());
         let body = result.unwrap();
-        // All three index names should appear in the response
+        assert!(!body.contains(".hidden"));
+        assert!(body.find("a-first") < body.find("z-last"));
         assert!(body.contains("a-first"));
         assert!(body.contains("m-middle"));
         assert!(body.contains("z-last"));

@@ -407,8 +407,9 @@ watch(
     if (shape.value !== 'docs' || !props.connection) return;
     const indices = collectResultIndices(searchHits.value);
     if (indices.length === 0) return;
+    const current = resultValue.value;
     const mapping = await fetchMappingSafe(indices.join(','));
-    if (!mapping) return;
+    if (!mapping || resultValue.value !== current) return;
     fieldTypes.value = mergeMappingFieldTypes(mapping);
   },
   { immediate: true },

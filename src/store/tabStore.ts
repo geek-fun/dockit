@@ -34,12 +34,15 @@ export type DynamoIndexOrTableOption = {
   label: string;
   value: string;
   partitionKeyName: string;
+  partitionKeyType?: string;
+  sortKeyType?: string;
   sortKeyName?: string;
 };
 
 export const useTabStore = defineStore('panel', {
   state: () => ({
     activePanel: homePanel,
+    selectionVersion: 0,
     panels: [homePanel],
     defaultSnippet: 0,
     pendingInsertQuery: null as string | null,
@@ -70,7 +73,7 @@ export const useTabStore = defineStore('panel', {
           this.activePanel = activePanel;
         } else {
           const newPanel: Panel = {
-            id: this.panels.length + 1,
+            id: Math.max(this.panels.length, ...this.panels.map(p => p.id)) + 1,
             name: fileInfo!.displayPath,
             file: fileInfo!.path,
             content: await sourceFileApi.readFile(fileInfo!.path),
@@ -90,6 +93,11 @@ export const useTabStore = defineStore('panel', {
         let fileName = !exists.length
           ? `${connectionOrFile.name}${fileExt}`
           : `${connectionOrFile.name}-${exists.length}${fileExt}`;
+        let suffix = exists.length;
+        while (this.panels.some(p => p.name === fileName)) {
+          suffix += 1;
+          fileName = connectionOrFile.name + '-' + suffix + fileExt;
+        }
         let content = isDynamoDB || isMongoDB ? '' : defaultCodeSnippet;
 
         const fileInfo = await sourceFileApi.getPathInfo(fileName);
@@ -97,7 +105,7 @@ export const useTabStore = defineStore('panel', {
           content = await sourceFileApi.readFile(fileInfo.path);
         }
         const newPanel: Panel = {
-          id: this.panels.length + 1,
+          id: Math.max(this.panels.length, ...this.panels.map(p => p.id)) + 1,
           name: fileInfo?.displayPath ?? fileName,
           connection: connectionOrFile,
           file: fileInfo?.path,
@@ -124,6 +132,7 @@ export const useTabStore = defineStore('panel', {
         }
         const selectedIndex = this.panels.findIndex(({ id }) => id === panel.id);
 
+        if (selectedIndex < 0) return;
         this.panels.splice(selectedIndex, 1);
         if (panel.id === this.activePanel?.id) {
           this.activePanel =
@@ -169,27 +178,39 @@ export const useTabStore = defineStore('panel', {
     },
 
     async selectConnection(con: Connection): Promise<void> {
-      const { connections, freshConnection, fetchTables } = useConnectionStore();
-      const connection = connections.find(({ id }) => id === con.id);
-      if (!connection) {
-        throw new CustomError(404, lang.global.t('connection.notFound'));
+      const panel = this.activePanel;
+      const version = ++this.selectionVersion;
+      const store = useConnectionStore();
+      const connection = store.connections.find(({ id }) => id === con.id);
+      if (!connection) throw new CustomError(404, lang.global.t('connection.notFound'));
+      const previous = panel.connection;
+      const refreshed =
+        connection.type === DatabaseType.DYNAMODB
+          ? { tables: await store.fetchTables(connection) }
+          : await store.freshConnection(connection);
+      if (
+        version !== this.selectionVersion ||
+        panel !== this.activePanel ||
+        !store.connections.includes(connection)
+      )
+        return;
+      if (refreshed) Object.assign(connection, refreshed);
+      if (
+        previous &&
+        (previous.id !== connection.id || previous.revision !== connection.revision)
+      ) {
+        panel.activeTable = undefined;
+        panel.queryResult = undefined;
       }
-
-      if (connection.type === DatabaseType.DYNAMODB) {
-        const tables = await fetchTables(connection);
-        if (tables?.length && !this.activePanel.activeTable) {
-          const favorites = (connection as DynamoDBConnection).favoriteTables ?? [];
-          const firstFavorite = favorites.find(f => tables.some(t => t.name === f));
-          this.activePanel.activeTable = firstFavorite ?? tables[0].name;
-        }
-      } else {
-        const refreshed = await freshConnection(connection);
-        if (refreshed) {
-          Object.assign(connection, refreshed);
+      if (connection.type === DatabaseType.DYNAMODB && connection.tables?.length) {
+        const tables = connection.tables;
+        if (!panel.activeTable) {
+          panel.activeTable =
+            connection.favoriteTables?.find(name => tables.some(t => t.name === name)) ??
+            tables[0].name;
         }
       }
-
-      this.activePanel.connection = connection;
+      panel.connection = connection;
     },
 
     loadDefaultSnippet(): void {

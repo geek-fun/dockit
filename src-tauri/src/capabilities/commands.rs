@@ -22,19 +22,36 @@ pub async fn invoke_capability(
     args: Value,
     connection_id: Option<String>,
     config: Option<Value>,
+    revision: Option<String>,
     app: AppHandle,
 ) -> Result<String, String> {
+    use crate::common::safety;
+    let read = safety::capability_read(&name, &args);
+    if config.is_some() && !read {
+        return Err("Mutations must use a saved connection".into());
+    }
     let mut resolved = match (config, connection_id) {
         (Some(cfg), _) => Some(ConnectionResolver::normalize(&cfg)?),
-        (None, Some(id)) => Some(ConnectionResolver::resolve(&app, &id)?),
+        (None, Some(id)) => {
+            let saved = ConnectionResolver::resolve(&app, &id)?;
+            safety::verify_revision(&saved, revision.as_deref())?;
+            Some(saved)
+        }
         (None, None) => None,
     };
 
     if let Some(ref mut cfg) = resolved {
+        safety::guard(&app, cfg, "Editor", &name, &args, read).await?;
+        let saved = cfg.clone();
         resolve_ssh_in_place(&app, cfg).await?;
+        if !read {
+            safety::ensure_current(&app, &saved)?;
+        }
     }
 
-    registry::invoke_capability_inner(&name, args, resolved).await
+    crate::common::format::EDITOR_RESPONSE
+        .scope((), crate::common::aws::dispatch(&name, args, resolved))
+        .await
 }
 
 /// Return all agent-available capabilities, optionally filtered by database type.

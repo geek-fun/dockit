@@ -112,6 +112,7 @@ pub async fn update_item(
     // Build the update request
     let mut update_item = client.update_item().table_name(input.table_name);
 
+    let first_key = keys[0].0.clone();
     for (key, value) in keys {
         update_item = update_item.key(key, value);
     }
@@ -157,6 +158,30 @@ pub async fn update_item(
         }
     };
 
+    if let Some(expected) = input.payload.get("expected").filter(|v| !v.is_null()) {
+        let original: std::collections::HashMap<_, _> =
+            convert_attributes(Some(expected), " in expected values")?
+                .into_iter()
+                .collect();
+        let mut checks = vec!["attribute_exists(#pk)".to_string()];
+        expression_attribute_names.insert("#pk".into(), first_key);
+        let mut changed = expression_attribute_names
+            .iter()
+            .filter(|(token, _)| token.as_str() != "#pk")
+            .collect::<Vec<_>>();
+        changed.sort_by_key(|(token, _)| token.as_str());
+        for (i, (token, key)) in changed.into_iter().enumerate() {
+            if let Some(value) = original.get(key) {
+                let param = format!(":old{i}");
+                expression_attribute_values.insert(param.clone(), value.clone());
+                checks.push(format!("{token} = {param}"));
+            } else {
+                checks.push(format!("attribute_not_exists({token})"));
+            }
+        }
+        update_item = update_item.condition_expression(checks.join(" AND "));
+    }
+
     // Add expression attribute names
     for (placeholder, name) in expression_attribute_names {
         update_item = update_item.expression_attribute_names(placeholder, name);
@@ -177,6 +202,15 @@ pub async fn update_item(
         }),
         Err(e) => {
             let error_code = e.code().unwrap_or("UnknownError");
+            if error_code == "ConditionalCheckFailedException" {
+                return Ok(ApiResponse {
+                    status: 409,
+                    message:
+                        "This item changed or was deleted. Refresh it and review the changes again."
+                            .into(),
+                    data: None,
+                });
+            }
             let error_message = e.message().unwrap_or("Unknown error occurred");
 
             Ok(ApiResponse {

@@ -10,7 +10,15 @@
           @create-mongo-database="handleCreateMongoDatabase"
         />
         <template v-if="connection && isSearchConnection(connection)">
-          <cluster-state class="state-container" :cluster="cluster" />
+          <SearchScope
+            v-if="
+              connection.authType === 'aws' &&
+              (connection.awsService === 'aoss' || connection.targetIndex)
+            "
+            :connection="connection"
+            class="state-container"
+          />
+          <cluster-state v-else class="state-container" :cluster="cluster" />
         </template>
         <template v-else-if="connection?.type === DatabaseType.DYNAMODB">
           <dynamo-table-manage ref="dynamoTableManageRef" class="state-container" />
@@ -28,6 +36,7 @@
 </template>
 
 <script setup lang="ts">
+import SearchScope from './components/search-scope.vue';
 import ToolBar from '../../components/tool-bar.vue';
 import ClusterState from './components/cluster-state.vue';
 import DynamoTableManage from './components/dynamo-table-manage.vue';

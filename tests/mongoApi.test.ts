@@ -222,6 +222,8 @@ describe('mongoApi', () => {
 
   describe('executeQuery', () => {
     const baseConnection: MongoDBConnection = {
+      id: 'query-id',
+      revision: 'query-v1',
       name: 'test',
       type: DatabaseType.MONGODB,
       host: 'localhost',
@@ -239,6 +241,8 @@ describe('mongoApi', () => {
       const result = await mongoApi.executeQuery(baseConnection, 'db.users.find()');
 
       expect(invoke).toHaveBeenCalledWith('mongo_execute_query', {
+        connectionId: 'query-id',
+        revision: 'query-v1',
         config: expect.objectContaining({ host: 'localhost' }),
         code: 'db.users.find()',
         sshTunnel: null,
@@ -1381,6 +1385,8 @@ describe('mongoApi export/import', () => {
   });
 
   const baseConfig = {
+    id: 'import-id',
+    revision: 'import-v1',
     host: 'localhost',
     port: 27017,
     auth: { kind: 'none' },
@@ -1451,6 +1457,8 @@ describe('mongoApi export/import', () => {
       const result = await mongoApi.importDocuments(baseConfig, 'users', ['{"name":"Alice"}']);
 
       expect(invoke).toHaveBeenCalledWith('mongo_import_documents', {
+        connectionId: 'import-id',
+        revision: 'import-v1',
         config: baseConfig,
         collection: 'users',
         documents: ['{"name":"Alice"}'],
@@ -1464,6 +1472,8 @@ describe('mongoApi export/import', () => {
       invoke.mockResolvedValue({ status: 200, data: { inserted: 0, updated: 2, skipped: 0 } });
       await mongoApi.importDocuments(baseConfig, 'users', ['{"_id":"1"}'], true);
       expect(invoke).toHaveBeenCalledWith('mongo_import_documents', {
+        connectionId: 'import-id',
+        revision: 'import-v1',
         config: baseConfig,
         collection: 'users',
         documents: ['{"_id":"1"}'],

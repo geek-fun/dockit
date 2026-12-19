@@ -1,8 +1,11 @@
 import { defineStore } from 'pinia';
-import { cloneDeep, omit } from 'lodash';
+import { cloneDeep } from 'lodash';
 import { DynamoDBConnection, findTable, useConnectionStore } from './connectionStore.ts';
 import { DynamoIndexOrTableOption } from './tabStore.ts';
 import { dynamoApi } from '../datasources';
+
+const bindings = new WeakMap<object, { panel: object; key: string }>();
+const panelData = new WeakMap<object, { key: string; data: unknown }>();
 
 const resetPagination = {
   page: 1,
@@ -11,12 +14,16 @@ const resetPagination = {
   showSizePicker: true,
 };
 
+type FilterItem = { key: string; value: string; value2?: string; type?: string; operator: string };
+
 type DynamoInput = {
   tableName: string;
   index?: string;
   partitionKey?: string;
   sortKey?: string;
-  filters?: Array<{ key: string; value: string; operator: string }>;
+  sortOperator?: string;
+  sortEnd?: string;
+  filters?: FilterItem[];
 };
 
 type DynamoColumn = {
@@ -29,7 +36,9 @@ type UiQueryFormState = {
   index: string | null;
   partitionKey: string | null;
   sortKey: string | null;
-  formFilterItems: Array<{ key: string; value: string; operator: string }>;
+  sortOperator?: string;
+  sortEnd?: string;
+  formFilterItems: FilterItem[];
   selectedIndexOrTable?: DynamoIndexOrTableOption;
 };
 
@@ -37,6 +46,7 @@ const defaultUiQueryForm: UiQueryFormState = {
   index: null,
   partitionKey: null,
   sortKey: null,
+  sortOperator: '=',
   formFilterItems: [],
   selectedIndexOrTable: undefined,
 };
@@ -74,6 +84,8 @@ export const useDbDataStore = defineStore('dbDataStore', {
       connection: DynamoDBConnection;
       uiQueryForm: UiQueryFormState;
       queryData: {
+        stats?: { returned: number; evaluated: number; capacity?: number | null };
+        requestId?: number;
         showResultPanel: boolean;
         columns: Array<DynamoColumn>;
         data: Array<Record<string, unknown>> | undefined;
@@ -89,6 +101,7 @@ export const useDbDataStore = defineStore('dbDataStore', {
         lastEvaluatedKeys: Array<Record<string, any>>;
       };
       partiqlData: {
+        requestId?: number;
         showResultPanel: boolean;
         errorMessage: string | null;
         columns: Array<DynamoColumn>;
@@ -123,41 +136,66 @@ export const useDbDataStore = defineStore('dbDataStore', {
       },
     },
   }),
-  persist: {
-    // Persist only the query form (user's last selection) — NOT result data.
-    // Result panels must start empty on each visit; persisting queryData /
-    // partiqlData would resurrect stale rows the user never queried this
-    // session (e.g. after a failed connection or a table switch).
-    pick: ['dynamoData.uiQueryForm'],
-  },
-
   actions: {
+    bindDynamoPanel(panel: object, connection: DynamoDBConnection, table?: string) {
+      const key = JSON.stringify([connection.id, connection.revision, table]);
+      const last = bindings.get(this);
+      if (last && last.panel === panel && last.key === key) return;
+      if (last) panelData.set(last.panel, { key: last.key, data: this.dynamoData });
+      const saved = panelData.get(panel);
+      if (saved && saved.key === key) this.dynamoData = saved.data as typeof this.dynamoData;
+      else this.resetDynamoData();
+      bindings.set(this, { panel, key });
+    },
     async getDynamoData(
       connection: DynamoDBConnection,
       queryInput: DynamoInput,
       requestedPage?: { page: number; pageSize: number },
     ): Promise<void> {
-      this.dynamoData.connection = connection;
-
       const { getDynamoIndexOrTableOption, queryTable } = useConnectionStore();
-
-      const { tableName } = queryInput;
-      const { partitionKey, sortKey } = queryInput;
-      const indices = getDynamoIndexOrTableOption(connection, tableName);
-      const { partitionKeyName, sortKeyName, label, value } = indices.find(
+      const { tableName, partitionKey, sortKey, sortOperator, sortEnd } = queryInput;
+      const selected = getDynamoIndexOrTableOption(connection, tableName).find(
         item => item.label === queryInput.index,
-      ) as DynamoIndexOrTableOption;
-
+      );
+      if (!selected) throw new Error('Select a table or index for this connection');
+      const { partitionKeyName, partitionKeyType, sortKeyName, sortKeyType, label, value } =
+        selected;
+      if (sortKey && (!partitionKey || !sortKeyName))
+        throw new Error('Sort conditions require a partition key');
       const queryParams = {
         tableName,
         indexName: label.startsWith('Table - ') ? null : (value ?? null),
-        partitionKey: { name: partitionKeyName, value: partitionKey },
-        sortKey: sortKeyName && sortKey ? { name: sortKeyName, value: sortKey } : undefined,
-        filters: queryInput.filters?.filter(f => f.key && f.operator),
+        partitionKey: { name: partitionKeyName, type: partitionKeyType, value: partitionKey },
+        sortKey:
+          sortKeyName && sortKey
+            ? {
+                name: sortKeyName,
+                type: sortKeyType,
+                operator: sortOperator ?? '=',
+                value: sortKey,
+                value2: sortOperator === 'between' ? sortEnd : undefined,
+              }
+            : undefined,
+        filters: queryInput.filters?.map(({ key, operator, type, value, value2 }) =>
+          ['attribute_exists', 'attribute_not_exists'].includes(operator)
+            ? { key, operator }
+            : {
+                key,
+                operator,
+                type: type === 'auto' ? undefined : type,
+                value,
+                value2: operator === 'between' ? value2 : undefined,
+              },
+        ),
       };
-
-      const queryStr = JSON.stringify(omit(queryParams, ['limit', 'exclusiveStartKey']));
-
+      const queryStr = JSON.stringify([
+        connection.id,
+        connection.revision,
+        connection.region,
+        connection.endpointUrl,
+        queryParams,
+      ]);
+      this.dynamoData.connection = connection;
       if (this.dynamoData.queryData.queryBody !== queryStr) {
         this.dynamoData.queryData = {
           showResultPanel: false,
@@ -171,6 +209,8 @@ export const useDbDataStore = defineStore('dbDataStore', {
       }
 
       const queryData = this.dynamoData.queryData;
+      const requestId = (queryData.requestId ?? 0) + 1;
+      queryData.requestId = requestId;
       const { page, pageSize } = requestedPage ?? queryData.pagination;
       const cursors = pageSize === queryData.pagination.pageSize ? queryData.lastEvaluatedKeys : [];
       const data = await queryTable(connection, {
@@ -178,7 +218,12 @@ export const useDbDataStore = defineStore('dbDataStore', {
         limit: pageSize,
         exclusiveStartKey: cursors[page - 1],
       });
-      if (queryData !== this.dynamoData.queryData) return;
+      if (
+        queryData !== this.dynamoData.queryData ||
+        queryData.requestId !== requestId ||
+        this.dynamoData.connection.id !== connection.id
+      )
+        return;
 
       const columnsSet = new Set<string>();
       data.items.forEach(item => {
@@ -223,6 +268,11 @@ export const useDbDataStore = defineStore('dbDataStore', {
       queryData.columns = columns;
       queryData.data = columnsData;
       queryData.attributeTypes = data.attribute_types;
+      queryData.stats = {
+        returned: data.count,
+        evaluated: data.scanned_count,
+        capacity: data.consumed_capacity,
+      };
       queryData.lastEvaluatedKeys = nextCursors;
       queryData.pagination = {
         ...queryData.pagination,
@@ -230,7 +280,7 @@ export const useDbDataStore = defineStore('dbDataStore', {
         pageSize,
         pageCount: Math.max(1, nextCursors.length),
       };
-      queryData.queryInput = queryInput;
+      queryData.queryInput = cloneDeep(queryInput);
       queryData.showResultPanel = true;
     },
 
@@ -289,7 +339,9 @@ export const useDbDataStore = defineStore('dbDataStore', {
     async deleteItem(connection: DynamoDBConnection, tableName: string, keys: DynamoKey[]) {
       const { deleteItem } = useConnectionStore();
 
+      const current = this.dynamoData;
       await deleteItem(connection, tableName, keys);
+      if (this.dynamoData !== current) return;
 
       // Remove item from queryData cache (UI editor mode)
       if (this.dynamoData.queryData.data && this.dynamoData.queryData.data.length > 0) {
@@ -325,6 +377,7 @@ export const useDbDataStore = defineStore('dbDataStore', {
       const isPageChange = options?.mode === 'replace';
       const isLoadingMore = !!options?.nextToken && !isPageChange;
       const current = this.dynamoData.partiqlData;
+      const requestId = (current.requestId = (current.requestId ?? 0) + 1);
 
       // Reset state for new execution (not for pagination)
       if (!isLoadingMore && !isPageChange) {
@@ -343,7 +396,7 @@ export const useDbDataStore = defineStore('dbDataStore', {
           statement,
           nextToken: options?.nextToken,
         });
-        if (current !== this.dynamoData.partiqlData) return;
+        if (current !== this.dynamoData.partiqlData || current.requestId !== requestId) return;
 
         // Build columns structure with partition key and sort key info
         const columnsSet = new Set<string>();

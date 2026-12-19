@@ -129,7 +129,14 @@ pub async fn describe_table(client: &Client, table_name: &str) -> Result<ApiResp
                 .map(|m| m.to_string())
                 .unwrap_or_else(|| format!("{:#}", e));
             Ok(ApiResponse {
-                status: 500,
+                status: if matches!(
+                    error_code.as_str(),
+                    "AccessDeniedException" | "AccessDenied"
+                ) {
+                    403
+                } else {
+                    500
+                },
                 message: format!(
                     "Failed to describe table: [{}] {}",
                     error_code, error_message,

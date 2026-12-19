@@ -3,6 +3,7 @@
     <tool-bar ref="toolBarRef" type="ES_EDITOR" @insert-sample-query="handleInsertSampleQuery" />
     <div v-if="isBrowseMode" class="es-editor-browse">
       <IndexDocsBrowser
+        :key="JSON.stringify([searchConnection?.id, searchConnection?.revision, activeIndexName])"
         embedded
         enable-search-filters
         :connection="searchConnection"

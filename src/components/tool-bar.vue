@@ -16,9 +16,22 @@
           v-if="credsExpiryIcon"
           class="inline-block h-3.5 w-3.5 mr-1 shrink-0 align-text-bottom"
           :class="credsExpiryIcon"
+          role="img"
+          :title="expiryDescription"
+          :aria-label="expiryDescription"
         />
       </template>
     </SearchableSelect>
+    <TargetBadge
+      :connection="props.type === 'MANAGE' ? connection : activePanel.connection"
+      :target="
+        props.type === 'DYNAMO_EDITOR'
+          ? tableSelectValue
+          : props.type === 'ES_EDITOR'
+            ? indexSelectValue
+            : undefined
+      "
+    />
 
     <SearchableSelect
       v-if="
@@ -366,10 +379,13 @@
 </template>
 
 <script setup lang="ts">
+import { TargetBadge } from '@/components/connection-safety';
+import { useNow, useIntervalFn } from '@vueuse/core';
 import { platform } from '@tauri-apps/plugin-os';
 import { storeToRefs } from 'pinia';
 import { Loader2 } from '@lucide/vue';
 import {
+  connectionAuth,
   useClusterManageStore,
   useConnectionStore,
   useTabStore,
@@ -484,26 +500,26 @@ const cmdKey = computed(() => {
 
 const connectionSelectValue = computed(() => {
   return ['ES_EDITOR', 'DYNAMO_EDITOR', 'MONGO_EDITOR'].includes(props.type ?? '')
-    ? activePanel?.value?.connection?.name
-    : connection?.value?.name;
+    ? String(activePanel?.value?.connection?.id ?? '')
+    : String(connection?.value?.id ?? '');
 });
 
-const currentDynamoConn = computed<DynamoDBConnection | undefined>(() => {
-  const conn = ['ES_EDITOR', 'DYNAMO_EDITOR'].includes(props.type ?? '')
-    ? activePanel?.value?.connection
-    : connection?.value;
-  return conn?.type === DatabaseType.DYNAMODB ? (conn as DynamoDBConnection) : undefined;
+const sessionClock = useNow({ scheduler: cb => useIntervalFn(cb, 1000) });
+const expiresAt = computed(() => {
+  const conn = props.type === 'MANAGE' ? connection.value : activePanel.value?.connection;
+  return conn && connectionAuth(conn)?.expirationTimestamp;
 });
-
+const expiryDescription = computed(() =>
+  expiresAt.value
+    ? lang.t('connection.credsExpireAt', {
+        time: new Date(expiresAt.value * 1000).toLocaleString(),
+      })
+    : undefined,
+);
 const credsExpiryIcon = computed(() => {
-  const conn = currentDynamoConn.value;
-  if (!conn) return '';
-  const auth = conn.auth;
-  if (auth?.kind !== 'sso' && auth?.kind !== 'assumeRole') return '';
-  const expTimestamp: number | undefined = (auth as Record<string, unknown>).expirationTimestamp as
-    number | undefined;
+  const expTimestamp = expiresAt.value;
   if (!expTimestamp) return ''; // no expiry info
-  const nowSec = Math.floor(Date.now() / 1000);
+  const nowSec = Math.floor(sessionClock.value.getTime() / 1000);
   const remaining = expTimestamp - nowSec;
   if (remaining <= 0) return 'i-carbon-warning-filled text-destructive'; // expired
   if (remaining < 300) return 'i-carbon-warning-alt text-yellow-500'; // < 5 min
@@ -525,7 +541,19 @@ const tableSelectValue = computed(() => {
 
 const connectionOptions = computed(() =>
   connections.value
-    .map(({ name }) => ({ label: name, value: name }))
+    .map(c => {
+      const suffix = connections.value.some(other => other.id !== c.id && other.name === c.name)
+        ? [
+            'region' in c && c.region,
+            c.environmentLabel,
+            'auth' in c && c.auth && 'accountId' in c.auth && c.auth.accountId,
+            c.id,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+      return { label: suffix ? c.name + ' · ' + suffix : c.name, value: String(c.id) };
+    })
     .sort((a, b) => a.label.localeCompare(b.label)),
 );
 
@@ -594,27 +622,40 @@ const databaseOptions = computed(() => {
   }));
 });
 
-const esSampleQueryOptions = computed(() => [
-  { label: lang.t('editor.es.sampleClusterHealth'), key: 'clusterHealth' },
-  { label: lang.t('editor.es.sampleClusterStats'), key: 'clusterStats' },
-  { label: lang.t('editor.es.sampleCatIndices'), key: 'catIndices' },
-  { label: lang.t('editor.es.sampleNodesInfo'), key: 'nodesInfo' },
-  { type: 'divider', key: 'd1' },
-  { label: lang.t('editor.es.sampleSearch'), key: 'search' },
-  { label: lang.t('editor.es.sampleMatchSearch'), key: 'matchSearch' },
-  { label: lang.t('editor.es.sampleCount'), key: 'count' },
-  { type: 'divider', key: 'd2' },
-  { label: lang.t('editor.es.sampleCreateIndex'), key: 'createIndex' },
-  { label: lang.t('editor.es.sampleDeleteIndex'), key: 'deleteIndex' },
-  { label: lang.t('editor.es.sampleGetMapping'), key: 'getMapping' },
-  { label: lang.t('editor.es.samplePutMapping'), key: 'putMapping' },
-  { type: 'divider', key: 'd3' },
-  { label: lang.t('editor.es.sampleIndexDocument'), key: 'indexDocument' },
-  { label: lang.t('editor.es.sampleGetDocument'), key: 'getDocument' },
-  { label: lang.t('editor.es.sampleUpdateDocument'), key: 'updateDocument' },
-  { label: lang.t('editor.es.sampleDeleteDocument'), key: 'deleteDocument' },
-  { label: lang.t('editor.es.sampleBulk'), key: 'bulkOperation' },
-]);
+const esSampleQueryOptions = computed(() => {
+  const selected = activePanel.value?.connection;
+  const aws = isSearchConnection(selected) && selected.authType === 'aws' ? selected : undefined;
+  const discovery = aws?.targetIndex
+    ? []
+    : [
+        ...(aws?.awsService === 'aoss'
+          ? []
+          : [
+              { label: lang.t('editor.es.sampleClusterHealth'), key: 'clusterHealth' },
+              { label: lang.t('editor.es.sampleClusterStats'), key: 'clusterStats' },
+              { label: lang.t('editor.es.sampleNodesInfo'), key: 'nodesInfo' },
+            ]),
+        { label: lang.t('editor.es.sampleCatIndices'), key: 'catIndices' },
+        { type: 'divider', key: 'd1' },
+      ];
+  return [
+    ...discovery,
+    { label: lang.t('editor.es.sampleSearch'), key: 'search' },
+    { label: lang.t('editor.es.sampleMatchSearch'), key: 'matchSearch' },
+    { label: lang.t('editor.es.sampleCount'), key: 'count' },
+    { type: 'divider', key: 'd2' },
+    { label: lang.t('editor.es.sampleCreateIndex'), key: 'createIndex' },
+    { label: lang.t('editor.es.sampleDeleteIndex'), key: 'deleteIndex' },
+    { label: lang.t('editor.es.sampleGetMapping'), key: 'getMapping' },
+    { label: lang.t('editor.es.samplePutMapping'), key: 'putMapping' },
+    { type: 'divider', key: 'd3' },
+    { label: lang.t('editor.es.sampleIndexDocument'), key: 'indexDocument' },
+    { label: lang.t('editor.es.sampleGetDocument'), key: 'getDocument' },
+    { label: lang.t('editor.es.sampleUpdateDocument'), key: 'updateDocument' },
+    { label: lang.t('editor.es.sampleDeleteDocument'), key: 'deleteDocument' },
+    { label: lang.t('editor.es.sampleBulk'), key: 'bulkOperation' },
+  ];
+});
 
 const partiqlSampleQueryOptions = computed(() => [
   {
@@ -854,7 +895,7 @@ const handleUpdate = async (
   type: 'CONNECTION' | 'INDEX' | 'TABLE' | 'COLLECTION' | 'DATABASE',
 ) => {
   if (type === 'CONNECTION') {
-    const con = connections.value.find(({ name }) => name === value);
+    const con = connections.value.find(({ id }) => String(id) === value);
     if (!con) {
       return;
     }
