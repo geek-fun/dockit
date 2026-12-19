@@ -1,0 +1,489 @@
+.mobile-shell {
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: env(safe-area-inset-left, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --touch: 48px;
+  --space: clamp(16px, 4vw, 24px);
+  --line: 1px solid hsl(var(--border));
+  position: fixed;
+  inset-inline: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  font-size: var(--font-size-title);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  background: hsl(var(--background));
+}
+.mobile-shell * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.mobile-shell.rail {
+  flex-direction: row;
+}
+.mobile-shell.hiddenContent {
+  visibility: hidden;
+}
+.mobile-shell.hiddenContent dialog {
+  visibility: hidden;
+}
+.mobile-shell :is(h1, h2, h3, legend, strong) {
+  font-weight: 600;
+}
+.mobile-shell h1 {
+  font-size: var(--font-size-page-title);
+  line-height: 1.25;
+}
+.mobile-shell h2 {
+  font-size: var(--font-size-title);
+}
+.mobile-shell svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.mobile-shell .vendor {
+  width: 28px;
+  height: 28px;
+}
+.mobile-shell .column {
+  display: flex;
+  flex-direction: column;
+}
+.mobile-shell .fill {
+  min-height: 0;
+  flex: 1 1 0;
+}
+.mobile-shell .grow {
+  flex: 1 1 0;
+}
+.mobile-shell .hint,
+.mobile-shell small {
+  font-size: var(--font-size-form);
+  color: hsl(var(--muted-foreground));
+  display: block;
+}
+.mobile-shell .positive {
+  color: hsl(var(--primary-action));
+}
+.mobile-shell .line,
+.mobile-shell .topline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mobile-shell .wrap {
+  flex-wrap: wrap;
+}
+.mobile-shell .wrap .grow {
+  flex-basis: 140px;
+}
+.mobile-shell .topline {
+  flex: none;
+  padding: 4px 12px;
+  min-height: 56px;
+  border-bottom: var(--line);
+  background: hsl(var(--chrome));
+}
+.mobile-shell .topline :is(h1, h2) {
+  flex: 1 1 0;
+  max-height: 4.1em;
+  overflow-y: auto;
+}
+.mobile-shell .main-heading {
+  padding-inline: 16px;
+}
+.mobile-shell .inset {
+  padding: 8px 16px;
+}
+.mobile-shell .pad {
+  padding: var(--space);
+}
+.mobile-shell .stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mobile-shell .stack > * {
+  flex-shrink: 0;
+}
+.mobile-shell .measure {
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+}
+.mobile-shell .scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 0;
+  scroll-padding: 16px;
+}
+.mobile-shell .ui-pressable,
+.mobile-shell button,
+.mobile-shell summary {
+  min-height: var(--touch);
+  min-width: var(--touch);
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.mobile-shell button {
+  gap: 8px;
+  white-space: normal;
+  height: auto;
+  max-width: 100%;
+  line-height: 1.35;
+  font-size: var(--font-size-form);
+  border-radius: 8px;
+}
+.mobile-shell button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.mobile-shell :focus-visible {
+  outline: 2px solid hsl(var(--foreground));
+  outline-offset: -3px;
+}
+.mobile-shell .ui-pressable:active:not(:disabled)::after {
+  opacity: 0.14;
+  transition: none;
+}
+.mobile-shell :is(button, input, select, textarea) {
+  -webkit-tap-highlight-color: transparent;
+}
+.mobile-shell :is(input, select, textarea) {
+  display: block;
+  padding: 10px 12px;
+  min-height: var(--touch);
+  font-size: var(--font-size-title);
+  border: 1px solid hsl(var(--muted-foreground) / 0.55);
+  background: hsl(var(--background));
+  border-radius: 8px;
+  width: 100%;
+  color: inherit;
+  font-weight: 400;
+  scroll-margin-block: 24px;
+}
+.mobile-shell select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 36px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) center,
+    calc(100% - 12px) center;
+  background-repeat: no-repeat;
+  background-size: 6px 6px;
+}
+.mobile-shell .period button.grow {
+  flex-basis: 72px;
+  padding-inline: 4px;
+}
+.mobile-shell :is(input, textarea)[aria-invalid='true'] {
+  border-color: hsl(var(--destructive-text));
+}
+.mobile-shell :is(label, legend) {
+  display: block;
+  font-weight: 500;
+  font-size: var(--font-size-form);
+}
+.mobile-shell label > :is(input, textarea, select) {
+  margin-top: 6px;
+}
+.mobile-shell legend {
+  margin-bottom: 8px;
+}
+.mobile-shell [role='alert'],
+.mobile-shell .danger {
+  color: hsl(var(--destructive-text));
+}
+.mobile-shell nav {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 4px;
+  border-top: var(--line);
+  background: hsl(var(--chrome));
+  max-height: 35%;
+  overflow: auto;
+}
+.mobile-shell nav button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: hsl(var(--muted-foreground));
+  padding: 6px 0;
+  gap: 4px;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+}
+.mobile-shell nav button[aria-current='page'] {
+  color: hsl(var(--primary-action));
+  background: hsl(var(--primary) / 0.12);
+  font-weight: 600;
+}
+.mobile-shell.rail nav {
+  flex-direction: column;
+  border: 0;
+  border-right: var(--line);
+  width: 104px;
+  padding: 12px 6px;
+  gap: 8px;
+  max-height: none;
+}
+.mobile-shell.rail nav button {
+  flex: none;
+  min-height: 64px;
+}
+.mobile-shell.rail nav button:last-child {
+  margin-top: auto;
+}
+.mobile-shell .welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: clamp(24px, 13vh, 124px) 24px 24px;
+  gap: 12px;
+  max-width: 26rem;
+  margin: auto;
+}
+.mobile-shell .welcome h2 {
+  font-size: var(--font-size-page-title);
+}
+.mobile-shell .welcome .mark {
+  width: 52px;
+  height: 52px;
+  color: hsl(var(--primary-action));
+  margin-bottom: 8px;
+  stroke-width: 1.5;
+}
+.mobile-shell .welcome button {
+  margin-top: 12px;
+  padding-inline: 20px;
+}
+.mobile-shell .profile {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  border-bottom: var(--line);
+  padding-bottom: 8px;
+}
+.mobile-shell .profile button:first-child,
+.mobile-shell .option {
+  width: 100%;
+  text-align: start;
+  padding: 12px 4px;
+  gap: 16px;
+  font-size: var(--font-size-title);
+}
+.mobile-shell .profile small {
+  margin-top: 4px;
+}
+.mobile-shell dialog {
+  position: fixed;
+  max-height: calc(var(--visible-height) - var(--top) - var(--bottom) - 16px);
+  left: var(--left);
+  right: var(--right);
+  top: auto;
+  bottom: auto;
+  transform: translateY(-100%);
+  margin: 0 auto;
+  inset-block-start: calc(var(--visible-top) + var(--visible-height) - var(--bottom));
+  width: min(100% - var(--right) - var(--left), 34rem);
+  max-width: none;
+  color: inherit;
+  background: hsl(var(--background));
+  border: var(--line);
+  border-radius: 16px 16px 0 0;
+  overflow: hidden;
+  padding: 0;
+}
+.mobile-shell dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.mobile-shell dialog::backdrop {
+  background: hsl(0 0% 0%/0.38);
+}
+.mobile-shell dialog:not(.full-sheet) > .scroll {
+  flex: 0 1 auto;
+}
+.mobile-shell dialog.full-sheet {
+  height: calc(var(--visible-height) - var(--top) - var(--bottom));
+  max-height: none;
+  width: calc(100% - var(--right) - var(--left));
+  border-radius: 0;
+  border: none;
+}
+.mobile-shell.rail dialog {
+  inset-block-start: calc(
+    var(--visible-top) + (var(--visible-height) + var(--top) - var(--bottom)) / 2
+  );
+  transform: translateY(-50%);
+  border: var(--line);
+  border-radius: 16px;
+  max-width: 34rem;
+  max-height: min(46rem, var(--visible-height) - var(--top) - var(--bottom) - 32px);
+}
+.mobile-shell .actions {
+  border-top: var(--line);
+  padding: 8px 16px;
+  flex-shrink: 0;
+  background: hsl(var(--background));
+  max-height: 42%;
+  overflow: auto;
+}
+.mobile-shell .actions [role='alert'],
+.mobile-shell .actions [role='status'] {
+  font-size: var(--font-size-form);
+  margin-bottom: 4px;
+}
+.mobile-shell .indices {
+  max-height: 12rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mobile-shell .indices button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border-bottom: var(--line);
+}
+.mobile-shell summary {
+  padding-block: 12px;
+}
+.mobile-shell .results {
+  display: flex;
+}
+.mobile-shell .results.split > section:first-child {
+  flex: 0 0 42%;
+  border-right: var(--line);
+}
+.mobile-shell .result {
+  display: block;
+  text-align: start;
+  border-bottom: var(--line);
+  padding: 14px 16px;
+  width: 100%;
+  border-radius: 0;
+}
+.mobile-shell .result[aria-current='true'] {
+  background: hsl(var(--primary) / 0.12);
+  box-shadow: inset 3px 0 hsl(var(--primary-action));
+}
+.mobile-shell .summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--font-size-title);
+  margin-top: 6px;
+}
+.mobile-shell .field {
+  border-bottom: var(--line);
+  padding-block: 4px;
+}
+.mobile-shell .field .tree {
+  padding-left: 8px;
+  border-left: var(--line);
+}
+.mobile-shell .tree :is(pre, summary) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-form);
+  font-family: ui-monospace, monospace;
+}
+.mobile-shell .tree pre {
+  padding-bottom: 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.mobile-shell .tree strong {
+  font-size: var(--font-size-form);
+}
+@media (hover: hover) and (pointer: fine) {
+  .mobile-shell :is(.result, .profile > button, .option, .indices button, summary):hover {
+    background: hsl(var(--accent));
+  }
+}
+.mobile-shell.short nav button {
+  flex-direction: row;
+}
+.mobile-shell.short .topline {
+  min-height: 48px;
+  padding-block: 0;
+}
+.mobile-shell.short .welcome {
+  padding-top: 12px;
+}
+.mobile-shell.short .welcome .mark {
+  display: none;
+}
+.mobile-shell.short .actions {
+  padding-block: 4px;
+  max-height: 36%;
+}
+.mobile-shell.short .actions .line {
+  flex-wrap: nowrap;
+}
+.mobile-shell.short .actions .grow {
+  flex: 1 1 0;
+}
+.mobile-shell.short .actions button {
+  padding-inline: 4px;
+}
+.mobile-shell.short .topline :is(h1, h2) {
+  max-height: 2.5em;
+}
+
+/* A landscape keyboard can leave barely two touch targets of height. */
+.mobile-shell.compact {
+  flex-direction: row;
+}
+.mobile-shell.compact nav {
+  flex-direction: column;
+  max-height: none;
+  border-right: var(--line);
+  border-top: 0;
+}
+.mobile-shell.compact nav button span {
+  display: none;
+}
+.mobile-shell.compact .search-form {
+  flex-direction: row;
+}
+.mobile-shell.compact .search-form .actions {
+  width: 26%;
+  max-height: 100%;
+  border-left: var(--line);
+}
+.mobile-shell.compact dialog.connection-sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(192px, 40%, 328px);
+  grid-template-rows: 48px minmax(0, 1fr);
+}
+.mobile-shell.compact .connection-sheet > header {
+  grid-area: 1 / 2;
+  border-left: var(--line);
+}
+.mobile-shell.compact .connection-sheet > form {
+  display: contents;
+}
+.mobile-shell.compact .connection-sheet fieldset {
+  grid-area: 1 / 1 / 3 / 2;
+  padding: 8px 12px;
+}
+.mobile-shell.compact .connection-sheet .actions {
+  grid-area: 2 / 2;
+  border-top: 0;
+  border-left: var(--line);
+  padding: 4px 8px;
+  max-height: none;
+}
