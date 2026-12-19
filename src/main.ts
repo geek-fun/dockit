@@ -1,23 +1,23 @@
-import { createApp } from 'vue';
-import App from './App.vue';
-import { createPinia } from 'pinia';
-import { router } from './router';
-import { lang } from './lang';
-import piniaPluginPersistence from 'pinia-plugin-persistedstate';
+import { isTauri } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
 
-// UnoCSS utilities - virtual import
 import 'virtual:uno.css';
-
-// Styles - Single source of truth for all theme tokens
 import './assets/styles/index.css';
 
-const pinia = createPinia();
-pinia.use(piniaPluginPersistence);
+const host = (): string => {
+  const target = import.meta.env.TAURI_PLATFORM;
+  if (target === 'ios' || target === 'android') return target;
+  if (!isTauri()) return 'browser';
+  try {
+    return platform();
+  } catch {
+    return target || 'unknown';
+  }
+};
 
-const app = createApp(App);
-
-app.use(pinia);
-app.use(router);
-app.use(lang);
-
-app.mount('#app');
+const os = host();
+if (['browser', 'macos', 'windows', 'linux'].includes(os)) {
+  void import('./desktop');
+} else {
+  void import('./mobile').then(({ mountMobile }) => mountMobile(os));
+}
