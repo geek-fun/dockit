@@ -201,7 +201,9 @@ async fn saved_route_connects_through_two_hops_and_drives_database_forwarding() 
 
         assert_eq!(first.fingerprint(), None);
         assert_eq!(second.fingerprint(), None);
-        let result = test_ssh_route(app.handle().clone(), route.clone()).await.unwrap();
+        let result = test_ssh_route(app.handle().clone(), route.clone())
+            .await
+            .unwrap();
         assert!(result.success, "{}", result.message);
         assert_eq!(
             first.fingerprint().as_deref(),
@@ -221,15 +223,23 @@ async fn saved_route_connects_through_two_hops_and_drives_database_forwarding() 
                 test_key().public_key(),
             )
             .unwrap();
-        let result = test_ssh_route(app.handle().clone(), route.clone()).await.unwrap();
+        let result = test_ssh_route(app.handle().clone(), route.clone())
+            .await
+            .unwrap();
         assert!(!result.success);
-        assert!(result.message.contains("HOST_KEY_CHANGED"), "{}", result.message);
+        assert!(
+            result.message.contains("HOST_KEY_CHANGED"),
+            "{}",
+            result.message
+        );
         assert_eq!(
             first.fingerprint().as_deref(),
             Some(first.fingerprint.as_str())
         );
         unpin_ssh_host(LOOPBACK.into(), second.address.port()).unwrap();
-        let result = test_ssh_route(app.handle().clone(), route.clone()).await.unwrap();
+        let result = test_ssh_route(app.handle().clone(), route.clone())
+            .await
+            .unwrap();
         assert!(result.success, "{}", result.message);
         assert_eq!(
             second.fingerprint().as_deref(),
@@ -261,17 +271,30 @@ async fn saved_route_connects_through_two_hops_and_drives_database_forwarding() 
             app.handle().clone(),
             json!({"region": "us-east-1", "endpointUrl": http, "auth": auth}),
             Some(route.clone()),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(tested.data.unwrap()["tableNames"], json!(["users"]));
-        let credentials = serde_json::from_value(json!({
-            "region": "us-east-1", "endpoint_url": http,
-            "auth": {"kind": "accessKey", "access_key_id": "fixture-key", "secret_access_key": "fixture-secret"},
-        })).unwrap();
-        let options = serde_json::from_value(json!({"operation": "LIST_TABLES", "connection_id": "42"})).unwrap();
-        let queried = crate::dynamo_client::dynamo_api(app.handle().clone(), credentials, options)
-            .await.unwrap();
-        let queried: Value = serde_json::from_str(&queried).unwrap();
-        assert_eq!(queried["data"]["tableNames"], json!(["users"]));
+        store.set(
+            "connections",
+            json!([{
+                "id": 42, "type": "DYNAMODB", "region": "us-east-1",
+                "endpointUrl": http, "auth": auth, "sshTunnel": route,
+            }]),
+        );
+        let mut saved =
+            crate::common::connection_resolver::ConnectionResolver::resolve(app.handle(), "42")
+                .unwrap();
+        resolve_ssh_in_place(app.handle(), &mut saved)
+            .await
+            .unwrap();
+        let client = crate::common::dynamo::create_dynamo_client(&saved, None)
+            .await
+            .unwrap();
+        let queried = crate::dynamo::list_tables::discover(&client, &saved)
+            .await
+            .unwrap();
+        assert_eq!(queried.data.unwrap()["tableNames"], json!(["users"]));
 
         let https = format!("https://{DB_HOST}:{port}/");
         let mut dynamo_tls = json!({"type": "DYNAMODB", "endpointUrl": https, "sshTunnel": route});
@@ -464,4 +487,85 @@ async fn plain_http_ip_literal_search_routes_through_local_ssh_forward() {
     })
     .await
     .expect("IP-literal SSH forwarding fixture timed out");
+}
+
+#[tokio::test]
+async fn iam_signed_bulk_preserves_tls_and_original_authority_over_two_hops() {
+    use crate::common::{opensearch, tls_test_server};
+    use tokio::io::AsyncReadExt;
+    const HOST: &str = "es.example.com";
+    const PAYLOAD: &str = "{\"delete\":{\"_index\":\"sample\",\"_id\":\"1\"}}\n";
+    let run = async {
+        init_test_trust_dir();
+        let tls = tokio_rustls::TlsAcceptor::from(Arc::new(tls_test_server::server_config()));
+        let listener = TcpListener::bind((LOOPBACK, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let second = SshServer::start("second", HOST, address).await;
+        let first = SshServer::start("first", LOOPBACK, second.address).await;
+        let app = mock_ssh_app();
+        let store = app
+            .store_builder(".store.dat")
+            .disable_auto_save()
+            .build()
+            .unwrap();
+        store.set(
+            "sshProfiles",
+            json!([
+                first.profile("entry", "first", false),
+                second.profile("pass", "second", false)
+            ]),
+        );
+        let mut cfg = json!({
+            "type":"OPENSEARCH","authType":"aws","protocol":"https","host":HOST,"port":address.port(),
+            "region":"us-east-1","awsService":"es","sshTunnel":{"enabled":true,"profileIds":["entry","pass"]},
+            "auth":{"kind":"accessKey","accessKeyId":"fixture","secretAccessKey":"test-secret","sessionToken":"test-token"}
+        });
+        resolve_ssh_in_place(app.handle(), &mut cfg).await.unwrap();
+        assert!(cfg["socks5Proxy"].is_string());
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let stream = tls.accept(stream).await.unwrap();
+            assert_eq!(stream.get_ref().1.server_name(), Some(HOST));
+            let mut stream = BufReader::new(stream);
+            let mut headers = String::new();
+            loop {
+                let mut line = String::new();
+                assert_ne!(stream.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+                headers.push_str(&line.to_ascii_lowercase());
+            }
+            assert!(headers.starts_with("put /_bulk?refresh=true http/1.1"));
+            assert!(headers.contains(&format!("host: {HOST}:{}\r\n", address.port())));
+            assert!(headers.contains("authorization: aws4-hmac-sha256 credential=fixture/"));
+            assert!(headers.contains("/us-east-1/es/aws4_request"));
+            assert!(headers.contains("x-amz-security-token: test-token"));
+            assert!(!headers.contains("test-secret"));
+            let mut body = vec![0; PAYLOAD.len()];
+            stream.read_exact(&mut body).await.unwrap();
+            assert_eq!(body, PAYLOAD.as_bytes());
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                .await
+                .unwrap();
+            stream.shutdown().await.unwrap();
+        });
+        let reply = opensearch::execute(
+            &cfg,
+            "POST",
+            "/_bulk?refresh=true",
+            Some(PAYLOAD),
+            Some(vec![tls_test_server::test_root_certificate()]),
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert!(!reply.contains("test-token") && !reply.contains("credential"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&reply).unwrap()["status"],
+            200
+        );
+    };
+    timeout(Duration::from_secs(20), run).await.unwrap();
 }

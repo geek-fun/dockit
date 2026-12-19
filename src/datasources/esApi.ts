@@ -1,3 +1,4 @@
+import { connectionReference } from './connectionReference';
 import { SearchConnection, DatabaseType } from '../store';
 import { loadHttpClient } from './fetchApi.ts';
 import { CustomError, debug, jsonify, optionalToNullableInt } from '../common';
@@ -735,7 +736,7 @@ const esApi: ESApi = {
       const raw = await invokeCapability(
         'es__delete_index',
         { index: indexName },
-        String(connection.id),
+        connectionReference(connection),
       );
       parseCapabilityResponse<void>(raw);
     } catch (err) {
@@ -784,7 +785,7 @@ const esApi: ESApi = {
       const raw = await invokeCapability(
         'es__delete_alias',
         { index: indexName, name: aliasName },
-        String(connection.id),
+        connectionReference(connection),
       );
       parseCapabilityResponse<void>(raw);
     } catch (err) {
@@ -818,7 +819,7 @@ const esApi: ESApi = {
     }
   },
   catIndices: async connection => {
-    const raw = await invokeCapability('es__cat_indices', {}, String(connection.id));
+    const raw = await invokeCapability('es__cat_indices', {}, connectionReference(connection));
     const data = parseCapabilityResponse<Array<{ [key: string]: string }>>(raw);
 
     return data.map((index: { [key: string]: string }) => ({
@@ -835,7 +836,7 @@ const esApi: ESApi = {
     }));
   },
   catAliases: async connection => {
-    const raw = await invokeCapability('es__cat_aliases', {}, String(connection.id));
+    const raw = await invokeCapability('es__cat_aliases', {}, connectionReference(connection));
     const data = parseCapabilityResponse<Array<{ [key: string]: string }>>(raw);
     return data.map((alias: { [key: string]: string }) => ({
       alias: alias.alias,

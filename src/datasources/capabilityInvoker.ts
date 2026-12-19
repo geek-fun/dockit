@@ -8,13 +8,15 @@ import { jsonify, CustomError } from '../common';
 export const invokeCapability = async (
   name: string,
   args: Record<string, unknown>,
-  connectionId?: string | null,
+  connectionId?: string | { id: string; revision: string } | null,
   config?: Record<string, unknown> | null,
 ): Promise<string> => {
   return await invoke<string>('invoke_capability', {
     name,
     args,
-    connectionId: connectionId ?? null,
+    ...(connectionId && typeof connectionId === 'object'
+      ? { connectionId: connectionId.id, revision: connectionId.revision }
+      : { connectionId: connectionId ?? null }),
     config: config ?? null,
   });
 };

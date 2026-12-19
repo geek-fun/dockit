@@ -134,9 +134,43 @@ pub async fn fetch_api(
     app: tauri::AppHandle,
     url: String,
     options: FetchApiOptions,
+    connection_id: Option<String>,
+    revision: Option<String>,
     ssh_tunnel: Option<Value>,
     entitlement: tauri::State<'_, crate::entitlement::EntitlementState>,
 ) -> Result<String, String> {
+    let url = if url.contains("://") {
+        url
+    } else {
+        format!("http://{url}")
+    };
+    let target = url::Url::parse(&url).map_err(|_| "Invalid target URL")?;
+    let mut checked = None;
+    let read = crate::common::safety::search_read(&options.method, target.path());
+    if let Some(id) = connection_id {
+        let saved = crate::common::connection_resolver::ConnectionResolver::resolve(&app, &id)?;
+        if saved["authType"] == "aws" {
+            return Err("Use the signed AWS request path".into());
+        }
+        let base = crate::common::es::build_es_base_url(&saved)?;
+        let expected = url::Url::parse(&base).map_err(|_| "Invalid saved endpoint")?;
+        if target.origin() != expected.origin() || saved["revision"].as_str() != revision.as_deref()
+        {
+            return Err("The saved connection changed. Reopen it before continuing.".into());
+        }
+        crate::common::safety::guard(
+            &app,
+            &saved,
+            "Editor",
+            &format!("{} {}", options.method, target.path()),
+            &json!({"body":options.body}),
+            read,
+        )
+        .await?;
+        checked = Some(saved);
+    } else if !read {
+        return Err("Select a saved connection before running this request".into());
+    }
     let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
     let (final_url, tunnel) = if let Some(ref ssh_config) = ssh_tunnel {
         resolve_url_via_ssh(&app, &url, ssh_config).await?
@@ -152,6 +186,9 @@ pub async fn fetch_api(
         crate::entitlement::ensure_local_ultimate(&entitlement, "HTTP/SOCKS proxy")?;
     }
 
+    if let Some(saved) = checked {
+        crate::common::safety::ensure_current(&app, &saved)?;
+    }
     fetch_raw(&final_url, &options, tunnel, None).await
 }
 

@@ -1,3 +1,4 @@
+import { connectionReference } from './connectionReference';
 import { DynamoDBConnection } from '../store';
 import { invoke } from '@tauri-apps/api/core';
 import {
@@ -119,16 +120,22 @@ export type QueryParams = {
   indexName: string | null;
   partitionKey: {
     name: string;
+    type?: string;
     value: string | null | undefined;
   };
   sortKey?: {
     name: string;
+    type?: string;
+    operator?: string;
+    value2?: string;
     value: string;
   };
   filters?: Array<{
     key: string;
     operator: string;
-    value: string;
+    type?: string;
+    value?: string;
+    value2?: string;
   }>;
   limit?: number; // Optional limit for the number of items to return
   exclusiveStartKey?: Record<string, unknown> | null; // For pagination
@@ -138,6 +145,7 @@ export type QueryResult = {
   attribute_types?: Record<string, string>[];
   items: Record<string, any>[]; // Dynamic items from DynamoDB
   count: number; // Number of items returned
+  consumed_capacity?: number | null;
   scanned_count: number; // Number of items scanned
   last_evaluated_key: Record<string, any> | null; // Pagination token
 };
@@ -168,14 +176,30 @@ const dynamoApi = {
   /** Test connection with inline config — does NOT require a saved connection ID. */
   testConnection: async (con: DynamoDBConnection): Promise<DynamoTestResult> => {
     try {
-      const raw = await invoke<ApiResponse<{ tableNames?: string[] }>>('dynamo_test_connection', {
+      const raw = await invoke<
+        ApiResponse<{ tableNames?: string[]; warnings?: string[]; unverified?: string[] }>
+      >('dynamo_test_connection', {
         config: con as unknown as Record<string, unknown>,
         sshTunnel: con.sshTunnel ?? null,
       });
       if (raw.status >= 400) {
         return { success: false, message: raw.message ?? 'Connection failed' };
       }
-      return { success: true, message: 'Connection successful' };
+      if (
+        raw.data?.unverified?.length &&
+        raw.data.unverified.length === raw.data.tableNames?.length
+      ) {
+        return {
+          success: false,
+          message: raw.data.warnings?.join(' · ') || 'Check the explicit table permissions',
+        };
+      }
+      return {
+        success: true,
+        message: 'Connection successful',
+        ...(raw.data?.tableNames?.length === 0 ? { empty: true } : {}),
+        ...(raw.data?.warnings?.length ? { warnings: raw.data.warnings } : {}),
+      };
     } catch (e) {
       return {
         success: false,
@@ -187,13 +211,17 @@ const dynamoApi = {
   /** List tables. Works for both saved connections (id) and unsaved configs
    *  (connect dialog preview) — Rust routes on whichever is provided. */
   listTables: async (con: DynamoDBConnection): Promise<string[]> => {
-    const raw = await invokeCapability(
-      'dynamo__list_tables',
-      {},
-      con.id ? String(con.id) : null,
-      con as unknown as Record<string, unknown>,
-    );
-    const data = parseCapabilityResponse<{ tableNames?: string[] }>(raw);
+    const raw =
+      con.id == null
+        ? await invokeCapability(
+            'dynamo__list_tables',
+            {},
+            null,
+            con as unknown as Record<string, unknown>,
+          )
+        : await invokeCapability('dynamo__list_tables', {}, connectionReference(con));
+    const data = parseCapabilityResponse<{ tableNames?: string[]; warnings?: string[] }>(raw);
+    if (data.warnings || con.discoveryWarnings) con.discoveryWarnings = data.warnings ?? [];
     return data.tableNames ?? [];
   },
 
@@ -201,7 +229,7 @@ const dynamoApi = {
     const raw = await invokeCapability(
       'dynamo__describe_table',
       { table_name: tableName },
-      String(con.id),
+      connectionReference(con),
     );
     const data = parseCapabilityResponse<RawDynamoDBTableInfo>(raw);
     const { keySchema, attributeDefinitions } = data;
@@ -237,7 +265,7 @@ const dynamoApi = {
         limit: queryParams.limit,
         exclusive_start_key: queryParams.exclusiveStartKey,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<QueryResult>(raw);
   },
@@ -251,7 +279,7 @@ const dynamoApi = {
         limit: queryParams.limit,
         exclusive_start_key: queryParams.exclusiveStartKey,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<QueryResult>(raw);
   },
@@ -269,7 +297,7 @@ const dynamoApi = {
         skip_existing: options?.skipExisting,
         partition_key: options?.partitionKey,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{ created: boolean; skipped: boolean }>(raw);
   },
@@ -288,9 +316,21 @@ const dynamoApi = {
         skip_existing: options?.skipExisting,
         partition_key: options?.partitionKey,
       },
-      String(con.id),
+      connectionReference(con),
     );
-    return parseCapabilityResponse<BatchWriteResult>(raw);
+    const result = parseCapabilityResponse<
+      BatchWriteResult & {
+        error_count?: number;
+        unprocessed_count?: number;
+        unprocessed_items?: BatchWriteResult['unprocessedItems'];
+      }
+    >(raw);
+    return {
+      ...result,
+      errorCount: result.errorCount ?? result.error_count ?? 0,
+      unprocessedCount: result.unprocessedCount ?? result.unprocessed_count ?? 0,
+      unprocessedItems: result.unprocessedItems ?? result.unprocessed_items ?? [],
+    };
   },
 
   executeStatement: async (
@@ -319,7 +359,7 @@ const dynamoApi = {
         next_token: params.nextToken ?? null,
         limit: params.limit ?? null,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<PartiQLResult>(raw);
   },
@@ -330,6 +370,7 @@ const dynamoApi = {
     keys: DynamoAttributeItem[],
     attributes: DynamoAttributeItem[],
     removed?: string[],
+    expected?: DynamoAttributeItem[],
   ) => {
     const raw = await invokeCapability(
       'dynamo__update_item',
@@ -338,8 +379,9 @@ const dynamoApi = {
         keys,
         attributes,
         removed,
+        ...(expected ? { expected } : {}),
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse(raw);
   },
@@ -350,7 +392,7 @@ const dynamoApi = {
         table_name: tableName,
         keys,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse(raw);
   },
@@ -400,7 +442,7 @@ const dynamoApi = {
               }
             : undefined,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse(raw);
   },
@@ -422,7 +464,7 @@ const dynamoApi = {
         read_capacity_units: indexConfig.readCapacityUnits,
         write_capacity_units: indexConfig.writeCapacityUnits,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse(raw);
   },
@@ -438,7 +480,7 @@ const dynamoApi = {
         table_name: tableName,
         index_name: indexName,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse(raw);
   },
@@ -448,7 +490,7 @@ const dynamoApi = {
     const raw = await invokeCapability(
       'dynamo__describe_continuous_backups',
       { table_name: tableName },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{ pitrEnabled: boolean }>(raw);
   },
@@ -458,7 +500,7 @@ const dynamoApi = {
     const raw = await invokeCapability(
       'dynamo__describe_ttl',
       { table_name: tableName },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{ ttlEnabled: boolean; attributeName?: string }>(raw);
   },
@@ -490,7 +532,7 @@ const dynamoApi = {
         table_name: tableName,
         period_hours: periodHours,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{
       available: boolean;
@@ -594,7 +636,7 @@ const dynamoApi = {
         sse_specification: config.sseSpecification,
         tags: config.tags,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{ tableName: string }>(raw);
   },
@@ -606,7 +648,7 @@ const dynamoApi = {
     const raw = await invokeCapability(
       'dynamo__delete_table',
       { table_name: tableName },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{ tableName: string }>(raw);
   },
@@ -624,7 +666,7 @@ const dynamoApi = {
     const raw = await invokeCapability(
       'dynamo__truncate_table',
       { table_name: tableName },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{
       totalItems: number;
@@ -654,7 +696,7 @@ const dynamoApi = {
         write_capacity_units: config.writeCapacity,
         table_class: config.tableClass,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{ tableName: string }>(raw);
   },
@@ -674,7 +716,7 @@ const dynamoApi = {
         enabled: config.enabled,
         attribute_name: config.attributeName,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{
       tableName: string;
@@ -694,7 +736,7 @@ const dynamoApi = {
         table_name: tableName,
         enabled,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{ tableName: string; enabled: boolean }>(raw);
   },
@@ -714,7 +756,7 @@ const dynamoApi = {
         enabled: config.enabled,
         stream_view_type: config.streamViewType,
       },
-      String(con.id),
+      connectionReference(con),
     );
     return parseCapabilityResponse<{
       tableName: string;
@@ -730,140 +772,11 @@ const dynamoApi = {
       return [];
     }
   },
-
-  // SSO device authorization — start the flow, get device code + URL
-  ssoStartDeviceAuth: async (
-    startUrl: string,
-    ssoRegion: string,
-  ): Promise<{
-    verificationUri: string;
-    userCode: string;
-    deviceCode: string;
-    clientId: string;
-    clientSecret: string;
-    interval: number;
-  }> => {
-    return await invoke<{
-      verificationUri: string;
-      userCode: string;
-      deviceCode: string;
-      clientId: string;
-      clientSecret: string;
-      interval: number;
-    }>('aws_sso_start_device_auth', {
-      startUrl,
-      ssoRegion,
-    });
-  },
-
-  // SSO poll for token after user authenticates in browser
-  ssoPollToken: async (
-    ssoRegion: string,
-    clientId: string,
-    clientSecret: string,
-    deviceCode: string,
-  ): Promise<{
-    accessToken: string | null;
-    expiresAt: number | null;
-    status: 'pending' | 'success' | 'error';
-    errorMessage: string | null;
-  }> => {
-    const result = await invoke<{
-      accessToken: string | null;
-      expiresAt: number | null;
-      status: string;
-      errorMessage: string | null;
-    }>('aws_sso_poll_token', {
-      ssoRegion,
-      clientId,
-      clientSecret,
-      deviceCode,
-    });
-    return {
-      ...result,
-      status: result.status as 'pending' | 'success' | 'error',
-    };
-  },
-
-  // SSO get role credentials after token is obtained
-  ssoGetRoleCredentials: async (
-    ssoRegion: string,
-    accessToken: string,
-    accountId: string,
-    roleName: string,
-  ): Promise<{
-    accessKeyId: string;
-    secretAccessKey: string;
-    sessionToken: string;
-    expirationTimestamp: number;
-  }> => {
-    return await invoke<{
-      accessKeyId: string;
-      secretAccessKey: string;
-      sessionToken: string;
-      expirationTimestamp: number;
-    }>('aws_sso_get_role_credentials', {
-      ssoRegion,
-      accessToken,
-      accountId,
-      roleName,
-    });
-  },
-
-  assumeRole: async (
-    sourceProfileName: string,
-    roleArn: string,
-    externalId?: string,
-    mfaSerial?: string,
-    mfaToken?: string,
-  ): Promise<{
-    accessKeyId: string;
-    secretAccessKey: string;
-    sessionToken: string;
-    expirationTimestamp: number;
-  }> => {
-    return await invoke<{
-      accessKeyId: string;
-      secretAccessKey: string;
-      sessionToken: string;
-      expirationTimestamp: number;
-    }>('aws_assume_role', {
-      sourceProfileName,
-      roleArn,
-      externalId: externalId ?? null,
-      mfaSerial: mfaSerial ?? null,
-      mfaToken: mfaToken ?? null,
-    });
-  },
-
-  ssoListAccounts: async (
-    ssoRegion: string,
-    accessToken: string,
-  ): Promise<{ accountId: string; accountName: string; emailAddress: string | null }[]> => {
-    return await invoke('aws_sso_list_accounts', { ssoRegion, accessToken });
-  },
-
-  ssoListRoles: async (
-    ssoRegion: string,
-    accessToken: string,
-    accountId: string,
-  ): Promise<{ roleName: string; accountId: string }[]> => {
-    return await invoke('aws_sso_list_roles', { ssoRegion, accessToken, accountId });
-  },
-
-  listProfilesWithRoles: async (): Promise<
-    {
-      profileName: string;
-      roleArn: string | null;
-      sourceProfile: string | null;
-      region: string | null;
-    }[]
-  > => {
-    return await invoke('aws_list_profiles_with_roles');
-  },
 };
 
 export type DynamoTestResult = {
+  empty?: boolean;
+  warnings?: string[];
   success: boolean;
   message: string;
 };

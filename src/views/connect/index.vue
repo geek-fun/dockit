@@ -105,6 +105,20 @@ const dbIcons: Record<string, any> = {
 const getDbIcon = (dbType?: string) => dbIcons[dbType ?? ''] ?? elasticsearchIcon;
 
 const dbDataStore = useDbDataStore();
+watch(
+  () => [
+    activePanel.value,
+    activePanel.value.connection?.id,
+    activePanel.value.connection?.revision,
+    activePanel.value.activeTable,
+  ],
+  () => {
+    const panel = activePanel.value;
+    if (panel.connection?.type === DatabaseType.DYNAMODB)
+      dbDataStore.bindDynamoPanel(panel, panel.connection, panel.activeTable);
+  },
+  { immediate: true },
+);
 
 const esEditorRefs = new Map<number, InstanceType<typeof EsEditor>>();
 const dynamoEditorRefs = new Map<number, InstanceType<typeof DynamoEditor>>();
@@ -189,7 +203,6 @@ const handleTabChange = async (panelName: string, action: 'CHANGE' | 'CLOSE') =>
   if (action === 'CHANGE') {
     setActivePanel(panel.id);
   } else if (action === 'CLOSE') {
-    const isDynamo = panel.connection?.type === DatabaseType.DYNAMODB;
     const exists = await checkFileExists(panel);
     if (!exists) {
       dialog.warning({
@@ -202,7 +215,6 @@ const handleTabChange = async (panelName: string, action: 'CHANGE' | 'CLOSE') =>
         onPositiveClick: async () => {
           try {
             await closePanel(panel, true);
-            if (isDynamo) dbDataStore.resetDynamoData();
             message.success(lang.t('dialogOps.fileSaveSuccess'));
           } catch (err) {
             message.error(
@@ -212,12 +224,10 @@ const handleTabChange = async (panelName: string, action: 'CHANGE' | 'CLOSE') =>
         },
         onNegativeClick: async () => {
           await closePanel(panel, false);
-          if (isDynamo) dbDataStore.resetDynamoData();
         },
       });
     } else {
       await closePanel(panel, true);
-      if (isDynamo) dbDataStore.resetDynamoData();
     }
   }
 };

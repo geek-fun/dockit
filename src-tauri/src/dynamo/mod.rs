@@ -15,6 +15,7 @@ pub mod list_backups;
 pub mod list_tables;
 pub mod list_tags;
 pub mod query_table;
+mod read;
 pub mod restore_table;
 pub mod scan_table;
 pub mod tag_resource;

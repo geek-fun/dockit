@@ -5,7 +5,7 @@ import { useChatAgent } from '@/composables';
 import type { ChatSession, ConfirmationRule } from '@/types/chat';
 
 const mockConfirm = vi.fn().mockResolvedValue(undefined);
-const mockSaveRule = vi.fn<(...args: [ConfirmationRule]) => Promise<void>>();
+const mockSaveRule = vi.fn<(_rule: ConfirmationRule) => Promise<void>>();
 const mockStore = vi.hoisted(() => ({
   clearSessionError: vi.fn(),
   setSessionError: vi.fn(),

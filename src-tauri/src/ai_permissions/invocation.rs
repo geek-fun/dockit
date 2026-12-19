@@ -119,6 +119,13 @@ pub(crate) fn prepare_agent_call(
     } else {
         json!({})
     };
+    if !authorization.app_local {
+        if let Some(id) = config["connectionId"].as_str() {
+            let app = crate::APP_HANDLE.get().ok_or("App not initialized")?;
+            let current = crate::common::connection_resolver::ConnectionResolver::resolve(app, id)?;
+            config["__target_revision"] = current["revision"].clone();
+        }
+    }
     config["__ai_confirmation_required"] = json!(authorization.confirmation);
     Ok(ToolCallPreparation {
         connection_config: config,
@@ -163,8 +170,42 @@ pub(crate) async fn invoke_ai(
         None
     } else {
         match config.get("connectionId").and_then(Value::as_str) {
-            Some(id) => Some(resolve_connection(id).await?),
-            None => None,
+            Some(id) => {
+                let app = crate::APP_HANDLE
+                    .get()
+                    .ok_or("App not initialized".to_string())?;
+                let expected =
+                    crate::common::connection_resolver::ConnectionResolver::resolve(app, id)?;
+                if access.is_some()
+                    && config
+                        .get("__target_revision")
+                        .is_some_and(|revision| *revision != expected["revision"])
+                {
+                    return Err(ToolExecutionError::Denied(
+                        "The connection changed after the tool was prepared".into(),
+                    ));
+                }
+                let read = crate::common::safety::capability_read(name, args);
+                crate::common::safety::guard(
+                    app,
+                    &expected,
+                    if access.is_some() { "Agent" } else { "MCP" },
+                    name,
+                    args,
+                    read,
+                )
+                .await
+                .map_err(ToolExecutionError::Denied)?;
+                let mut routed = expected.clone();
+                crate::common::ssh_bridge::resolve_ssh_in_place(app, &mut routed).await?;
+                crate::common::safety::ensure_current(app, &expected)?;
+                Some(routed)
+            }
+            None => {
+                return Err(ToolExecutionError::Denied(
+                    "Select a saved database connection".into(),
+                ))
+            }
         }
     };
     // Resolution can await connection/SSH setup. Revalidate at dispatch after it completes.
@@ -172,15 +213,9 @@ pub(crate) async fn invoke_ai(
     if access.is_some() {
         check_confirmation(config, authorization.confirmation)?;
     }
-    Ok(registry::invoke_capability_inner(name, args.clone(), resolved).await?)
+    Ok(crate::common::aws::dispatch(name, args.clone(), resolved).await?)
 }
 
-async fn resolve_connection(id: &str) -> Result<Value, String> {
-    let app = crate::APP_HANDLE.get().ok_or("App not initialized")?;
-    let mut config = crate::common::connection_resolver::ConnectionResolver::resolve(app, id)?;
-    crate::common::ssh_bridge::resolve_ssh_in_place(app, &mut config).await?;
-    Ok(config)
-}
 fn read_tool(config: &Value) -> &'static str {
     match config.get("dbType").and_then(Value::as_str) {
         Some("MONGODB") => "mongo__list_databases",

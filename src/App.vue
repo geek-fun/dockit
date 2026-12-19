@@ -2,10 +2,12 @@
   <app-provider>
     <router-view />
     <version-detect />
+    <SafetyDialogs />
   </app-provider>
 </template>
 
 <script setup lang="ts">
+import { SafetyDialogs } from '@/components/connection-safety';
 import { listen } from '@tauri-apps/api/event';
 import { onMounted, onBeforeUnmount } from 'vue';
 import AppProvider from './components/AppProvider.vue';
