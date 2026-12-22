@@ -308,6 +308,19 @@ it('lets the IME commit a candidate without starting a connection', async () => 
   expect(ipc).toHaveBeenCalledTimes(1);
 });
 
+it('uses a labeled icon for the permanent Connections tab and keeps query names visible', async () => {
+  await connected();
+  const home = get('[role=tab][aria-label="Connections"]');
+  expect(home.textContent?.trim()).toBe('');
+  expect(home.querySelector('svg[aria-hidden=true]')).toBeTruthy();
+  expect(home.getAttribute('title')).toBe('Connections');
+  expect(home.parentElement?.querySelector('.tab-close-btn')).toBeNull();
+  await click('[role=tab][aria-label="Connections"]');
+  expect(home.getAttribute('aria-selected')).toBe('true');
+  expect(get('.connection-card')).toBeTruthy();
+  expect(get('.tab-trigger-label').textContent).toBe('Logs.search');
+});
+
 it('renders an independent editor per panel and keeps the connection when closing a draft', async () => {
   await connected();
   expect(document.querySelectorAll('.create-connection')).toHaveLength(1);
@@ -316,9 +329,9 @@ it('renders an independent editor per panel and keeps the connection when closin
   expect(get('[role=tab] .tab-trigger-icon')).toBeTruthy();
   await click('[role=tab]');
   await click('.connection-card button');
-  expect(Array.from(document.querySelectorAll('[role=tab]'), el => el.textContent?.trim())).toEqual(
-    ['Connections', 'Logs.search', 'Logs-1.search'],
-  );
+  expect(
+    Array.from(document.querySelectorAll('.tab-trigger-label'), el => el.textContent?.trim()),
+  ).toEqual(['Logs.search', 'Logs-1.search']);
   expect(document.querySelectorAll('.cm-content')).toHaveLength(2);
   const fields = Array.from(document.querySelectorAll<HTMLInputElement>('[name=index]'));
   expect(fields.map(el => el.value)).toEqual(['events', '']);
@@ -381,7 +394,7 @@ it('protects pending work and discards a late response after switching tabs', as
   await click('.run');
   expect(get('.tab-close-btn').hasAttribute('disabled')).toBe(true);
   await click('[role=tab]');
-  expect(get('[aria-selected=true]').textContent).toContain('Connections');
+  expect(get('[role=tab][aria-selected=true]').getAttribute('aria-label')).toBe('Connections');
   finish(result);
   await nextTick();
   await nextTick();

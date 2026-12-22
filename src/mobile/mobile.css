@@ -499,6 +499,7 @@
   min-height: calc(var(--touch) + 1px);
   flex: none;
   scrollbar-width: none;
+  scroll-padding-inline-start: var(--touch);
 }
 .mobile-shell .tab-trigger-wrapper {
   flex: none;
@@ -510,6 +511,22 @@
   font-size: var(--font-size-body);
   padding-inline: 12px;
   gap: 4px;
+}
+.mobile-shell .tabs-list > .tab-trigger-wrapper.tab-home {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: hsl(var(--muted));
+}
+.mobile-shell .tabs-list > .tab-home:has([aria-selected='true']) {
+  background: hsl(var(--card));
+}
+.mobile-shell .tabs-list:has(.tab-home [aria-selected='true']) .tabs-liquid-pill {
+  visibility: hidden;
+}
+.mobile-shell .tab-home .tab-trigger {
+  width: var(--touch);
+  padding: 0;
 }
 .mobile-shell .tab-trigger-closable {
   padding-right: calc(var(--touch) + 4px);

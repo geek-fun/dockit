@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue';
+import { ref, watch, nextTick, type Component } from 'vue';
 import { X } from '@lucide/vue';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getDbIcon } from '.';
@@ -7,6 +7,7 @@ const props = defineProps<{
   panels: { id: number; name: string; type?: string }[];
   active: number;
   busy?: number[];
+  homeIcon?: Component;
 }>();
 const emit = defineEmits<{ close: [number] }>();
 const strip = ref<InstanceType<typeof TabsList>>();
@@ -15,21 +16,34 @@ watch([() => props.active, () => props.panels.length], async () => {
   const list = strip.value?.$el as HTMLElement | undefined;
   const target = list?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.parentElement;
   if (list && target) {
+    const home = list.querySelector<HTMLElement>('.tab-home');
+    if (target === home) return;
     const { left, right } = target.getBoundingClientRect();
     const bounds = list.getBoundingClientRect();
-    list.scrollLeft += Math.min(left - bounds.left, 0) + Math.max(right - bounds.right, 0);
+    const start = bounds.left + (home?.offsetWidth ?? 0);
+    list.scrollLeft += Math.min(left - start, 0) + Math.max(right - bounds.right, 0);
   }
 });
 </script>
 <template>
   <TabsList ref="strip" class="tabs-list">
-    <div v-for="(panel, index) in panels" :key="panel.id" class="tab-trigger-wrapper">
+    <div
+      v-for="(panel, index) in panels"
+      :key="panel.id"
+      class="tab-trigger-wrapper"
+      :class="{ 'tab-home': index === 0 && homeIcon }"
+    >
       <TabsTrigger
         :value="String(panel.id)"
         :class="['tab-trigger', { 'tab-trigger-closable': index > 0 }]"
+        :aria-label="index === 0 && homeIcon ? panel.name : undefined"
+        :title="panel.name"
       >
-        <component :is="getDbIcon(panel.type)" v-if="panel.type" class="tab-trigger-icon" />
-        <span class="tab-trigger-label" :title="panel.name">{{ panel.name }}</span>
+        <component :is="homeIcon" v-if="index === 0 && homeIcon" aria-hidden="true" />
+        <template v-else>
+          <component :is="getDbIcon(panel.type)" v-if="panel.type" class="tab-trigger-icon" />
+          <span class="tab-trigger-label">{{ panel.name }}</span>
+        </template>
       </TabsTrigger>
       <button
         v-if="index > 0"

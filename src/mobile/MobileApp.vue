@@ -352,6 +352,7 @@ onBeforeUnmount(stopHold);
       >
         <div v-if="!compact || panels.length" class="line panel-strip">
           <ConnectionStrip
+            :home-icon="Database"
             :panels="stripPanels"
             :active="active"
             :busy="panels.filter(p => p.busy).map(p => p.id)"
