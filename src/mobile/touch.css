@@ -232,3 +232,47 @@
     visibility: hidden;
   }
 }
+
+/* Keep the WebKit insertion handle away from Monaco's touch targets, except during IME input. */
+@supports (-webkit-touch-callout: none) {
+  .touch-app .monaco-editor textarea.inputarea:not(.ime-input) {
+    max-width: 1px;
+    white-space: pre;
+    left: -105vw !important;
+  }
+}
+.touch-app .monaco-editor.dragging-selection .editor-selection-grip {
+  pointer-events: none;
+}
+.touch-app .monaco-editor .view-lines,
+.touch-app .monaco-editor .view-line,
+.touch-app .monaco-editor .editor-selection-grip {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.touch-app .editor-selection-grip {
+  position: absolute;
+  z-index: 8;
+  width: 32px;
+  height: 28px;
+  margin-left: -16px;
+}
+.touch-app .editor-selection-grip[data-side='start'] {
+  margin-top: -28px;
+}
+.touch-app .editor-selection-grip::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  box-shadow: 0 0 0 1px hsl(var(--background));
+}
+.touch-app .editor-selection-grip[data-side='start']::after {
+  top: 16px;
+}

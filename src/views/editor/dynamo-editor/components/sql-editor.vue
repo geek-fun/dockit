@@ -122,6 +122,7 @@ import { storeToRefs } from 'pinia';
 import { SplitPane } from '@/components/ui/split-pane';
 import { CustomError, jsonify } from '../../../../common';
 import {
+  bindTouchEditor,
   clearPartiqlValidation,
   createDebouncedValidator,
   Editor,
@@ -833,8 +834,14 @@ const setupEditor = () => {
   });
 
   // Submit/execute query (Ctrl+Enter or Cmd+Enter)
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+  const runCurrent = () => {
     executeQuery();
+  };
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, runCurrent);
+  bindTouchEditor(editor, {
+    gutterClass: partiqlExecutionGutterClass,
+    runLine: line => executeStatementAtLine(line),
+    runCurrent,
   });
 
   // Toggle Fold: platform-specific (Ctrl+Shift+L on Windows/Linux, Cmd+Alt+L on macOS)

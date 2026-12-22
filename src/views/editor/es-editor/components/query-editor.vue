@@ -64,6 +64,7 @@ import {
 import { useLang } from '../../../../lang';
 import EsResultPanel from './result-panel.vue';
 import {
+  bindTouchEditor,
   buildSearchToken,
   Editor,
   EngineType,
@@ -502,11 +503,17 @@ const setupQueryEditor = () => {
   });
 
   // Submit request
-  queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+  const runCurrent = () => {
     const { position } = getAction(queryEditor!.getPosition()) ?? {};
     if (position) {
       executeQueryAction({ column: position.startColumn, lineNumber: position.startLineNumber });
     }
+  };
+  queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, runCurrent);
+  bindTouchEditor(queryEditor, {
+    gutterClass: executionGutterClass,
+    runLine: line => executeQueryAction({ column: 1, lineNumber: line }),
+    runCurrent,
   });
 
   // Jump to the previous request
