@@ -48,6 +48,7 @@ export type ProviderKind =
   | 'morse'
   | 'worldrouter'
   | 'impact-relay'
+  | 'aigrow'
   | 'ollama'
   | 'lm-studio'
   | 'custom-openai'
@@ -327,6 +328,15 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     defaultModels: ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
   },
   {
+    kind: 'aigrow',
+    apiCompatibility: 'openai-compatible',
+    label: 'AIGROW',
+    authMode: 'api-key',
+    defaultBaseUrl: 'https://aigrow.gg/v1',
+    enabled: false,
+    defaultModels: ['claude-sonnet-5.5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
+  },
+  {
     kind: 'anthropic',
     apiCompatibility: 'anthropic',
     label: 'Anthropic',
@@ -461,6 +471,7 @@ const defaultModelsByKind: Record<ProviderKind, string[]> = {
   morse: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
   worldrouter: ['claude-sonnet-4-6:value-lite', 'claude-opus-5-5:value-lite', 'deepseek-v4-flash'],
   'impact-relay': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
+  aigrow: ['claude-sonnet-5.5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
   ollama: ['llama3.1', 'qwen2.5-coder', 'mistral'],
   'lm-studio': [],
   'custom-openai': [],
@@ -591,6 +602,8 @@ const normalizeProvider = (provider: ProviderEnum | undefined): ProviderKind => 
       return 'morse';
     case ProviderEnum.WORLDROUTER:
       return 'worldrouter';
+    case ProviderEnum.AIGROW:
+      return 'aigrow';
     case ProviderEnum.IMPACT_RELAY:
       return 'impact-relay';
     case ProviderEnum.OLLAMA:
