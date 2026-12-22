@@ -1,7 +1,7 @@
 <template>
   <div class="connection-list-container">
     <!-- Global Toolbar -->
-    <div v-if="totalItems > 0" class="connection-toolbar">
+    <div v-if="totalItems > 0 || listFilter" class="connection-toolbar">
       <div class="toolbar-left">
         <span class="connections-title">{{ $t('connection.savedConnections') }}</span>
         <span class="connections-count">{{ totalItems }}</span>
@@ -278,8 +278,19 @@
         v-if="filteredProfiles.length === 0 && filteredConnections.length === 0"
         class="filter-empty-state"
       >
-        <span class="i-carbon-search h-8 w-8 text-muted-foreground" />
-        <p class="text-sm text-muted-foreground">{{ $t('connection.noMatchingConnections') }}</p>
+        <span
+          :class="listFilter ? 'i-carbon-search' : 'i-carbon-data-base'"
+          class="h-8 w-8 text-muted-foreground"
+        />
+        <p class="text-sm text-muted-foreground">
+          {{
+            $t(
+              listFilter
+                ? 'connection.noMatchingConnections'
+                : 'connection.emptyState.noConnections',
+            )
+          }}
+        </p>
       </div>
     </div>
   </div>

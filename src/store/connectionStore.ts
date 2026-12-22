@@ -979,16 +979,31 @@ export const useConnectionStore = defineStore('connectionStore', {
           return a.index.localeCompare(b.index);
         });
 
-        // Update dynamic completion options with fetched indices
+        // Returning to the connection list reloads saved profiles without a tab's selection.
         const tabStore = useTabStore();
+        const panel = tabStore.activePanel?.connection;
+        const sameTarget =
+          isSearchConnection(panel) &&
+          panel.id === connection.id &&
+          panel.type === connection.type &&
+          panel.host === connection.host &&
+          panel.port === connection.port &&
+          panel.clusterUuid === connection.clusterUuid;
+        const activeIndex = sameTarget ? panel.activeIndex : connection.activeIndex;
+        if (panel && panel.id === connection.id) {
+          tabStore.activePanel.connection = sameTarget
+            ? { ...connection, activeIndex }
+            : connection;
+        }
         configureDynamicOptions({
-          activeIndex: connection.activeIndex?.index,
+          activeIndex: activeIndex?.index,
           indices: connection.indices.map(i => i.index),
           includeSystemIndices: tabStore.activePanel?.includeSystemIndices ?? false,
-          fields: connection.activeIndex?.mapping
-            ? extractFieldsFromMapping(connection.activeIndex.mapping as Record<string, unknown>)
+          fields: activeIndex?.mapping
+            ? extractFieldsFromMapping(activeIndex.mapping as Record<string, unknown>)
             : undefined,
         });
+        return;
       }
       if (connection.type === DatabaseType.DYNAMODB && tableName) {
         const tableInfo = await dynamoApi.describeTable(con as DynamoDBConnection, tableName);

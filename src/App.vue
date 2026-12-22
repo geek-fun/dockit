@@ -1,11 +1,12 @@
 <template>
   <app-provider>
     <router-view />
-    <version-detect />
+    <version-detect v-if="!isMobile" />
   </app-provider>
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { listen } from '@tauri-apps/api/event';
 import { onMounted, onBeforeUnmount } from 'vue';
 import AppProvider from './components/AppProvider.vue';

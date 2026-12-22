@@ -45,7 +45,7 @@
           <AlertDescription>
             <p>{{ $t('connection.ssh.tunnelSkippedHint') }}</p>
             <Button variant="default" size="sm" class="mt-3" @click="openUpgrade">
-              {{ $t('plan.upgrade.cta') }}
+              {{ $t(isMobile ? 'mobileAccount.manage' : 'plan.upgrade.cta') }}
             </Button>
           </AlertDescription>
         </Alert>
@@ -88,8 +88,8 @@
             class="mb-4 cursor-pointer"
             role="button"
             tabindex="0"
-            @click="openExternal(UPGRADE_URL)"
-            @keydown.enter="openExternal(UPGRADE_URL)"
+            @click="openPlan(() => openExternal(UPGRADE_URL))"
+            @keydown.enter="openPlan(() => openExternal(UPGRADE_URL))"
           >
             <AlertDescription class="flex items-center gap-2">
               <ProBadge size="xs" />
@@ -619,6 +619,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { openPlan } from '@/mobile/account';
 import { ConnectionPermissionEditor } from '@/components/ai-permissions';
 
 import { computed, ref, watch } from 'vue';
@@ -1280,7 +1282,7 @@ const isFormValid = computed(() => {
 const tunnelSkipped = () => sshConfig.value.enabled && !entitlementStore.isLocalUltimate;
 const showTunnelSkipped = computed(() => (isSuccess.value || isError.value) && tunnelSkipped());
 const openUpgrade = () => {
-  void openExternal(UPGRADE_URL);
+  void openPlan(() => openExternal(UPGRADE_URL));
 };
 
 const testConnect = async () => {

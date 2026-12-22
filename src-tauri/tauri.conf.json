@@ -56,7 +56,29 @@
   "app": {
     "macOSPrivateApi": false,
     "security": {
-      "csp": null,
+      "csp": {
+        "default-src": "'none'",
+        "base-uri": "'none'",
+        "object-src": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'",
+        "script-src": "'self'",
+        "worker-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "img-src": [
+          "'self'",
+          "data:",
+          "https://console.geekfun.club",
+          "https://console-geekfun.wentsen.com",
+          "https://wentsen-media-store-prod.oss-ap-southeast-1.aliyuncs.com",
+          "https://lh3.googleusercontent.com",
+          "https://lh4.googleusercontent.com",
+          "https://lh5.googleusercontent.com",
+          "https://lh6.googleusercontent.com"
+        ],
+        "connect-src": "'self' ipc: http://ipc.localhost https://ipc.localhost"
+      },
       "capabilities": ["desktop-capability"]
     },
     "windows": [

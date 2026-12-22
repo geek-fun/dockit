@@ -1,8 +1,8 @@
 <template>
   <div
     class="floating-menu-container"
-    @mouseenter="handleMouseEnter"
-    @mouseleave="handleMouseLeave"
+    @mouseenter="!isMobile && handleMouseEnter()"
+    @mouseleave="!isMobile && handleMouseLeave()"
   >
     <!-- Secondary buttons (database type options) -->
     <Transition>
@@ -16,6 +16,7 @@
                     variant="default"
                     size="icon"
                     class="secondary-button"
+                    :aria-label="db.label"
                     :style="{
                       '--enter-delay': `${(databaseTypes.length - 1 - index) * 80}ms`,
                       '--leave-delay': `${index * 80}ms`,
@@ -36,13 +37,21 @@
     </Transition>
 
     <!-- Main FAB -->
-    <Button class="floating-button" variant="default" size="icon" @click="handleFabClick">
+    <Button
+      :aria-label="isExpanded ? $t('common.close') : $t('connection.new')"
+      :aria-expanded="isExpanded"
+      class="floating-button"
+      variant="default"
+      size="icon"
+      @click="handleFabClick"
+    >
       <span :class="isExpanded ? 'i-carbon-close' : 'i-carbon-add'" class="h-8 w-8" />
     </Button>
   </div>
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { ref, h, onUnmounted } from 'vue';
 import { Key } from '@lucide/vue';
 import { Button } from '@/components/ui/button';

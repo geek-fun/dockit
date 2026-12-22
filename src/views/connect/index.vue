@@ -6,6 +6,7 @@
   >
     <ConnectionStrip
       :panels="stripPanels"
+      :home-icon="isMobile ? Database : undefined"
       :active="activePanel.id"
       @close="id => handleTabChange(id, 'CLOSE')"
     />
@@ -43,6 +44,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { Database } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
 import { ConnectionStrip } from '@/components/workspace';
 import { Tabs, TabsContent } from '@/components/ui/tabs';

@@ -23,7 +23,7 @@
     />
     <div
       class="shrink-0 h-[var(--app-rail-top-inset,0px)]"
-      data-tauri-drag-region
+      :data-tauri-drag-region="isMobile ? undefined : ''"
       aria-hidden="true"
     />
     <TooltipProvider disable-hoverable-content>
@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { ref } from 'vue';
 import { mainRoutes as mainNavList, utilityRoutes as samllNavList } from '@/common/workspace';
 import { NavigationButton } from '@/components/workspace';

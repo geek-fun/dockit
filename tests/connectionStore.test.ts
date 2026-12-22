@@ -43,7 +43,7 @@ vi.mock('../src/datasources', () => {
   };
 });
 vi.mock('../src/store/tabStore.ts', () => ({
-  useTabStore: () => ({ activePanel: null }),
+  useTabStore: vi.fn(() => ({ activePanel: null })),
 }));
 vi.mock('../src/common', () => ({
   getAiPolicy: vi
@@ -1768,6 +1768,42 @@ describe('fetchIndices - EasySearch', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
   });
+
+  it.each(['original', 'replacement'])(
+    'refreshes the index list on the %s cluster without carrying a selection across clusters',
+    async clusterUuid => {
+      const { loadHttpClient } = await import('../src/datasources');
+      const { useTabStore } = await import('../src/store/tabStore');
+      const store = useConnectionStore();
+      const profile = {
+        id: 3,
+        name: 'Inventory',
+        host: 'http://localhost',
+        port: 9200,
+        type: DatabaseType.ELASTICSEARCH,
+        clusterUuid,
+      } as ElasticsearchConnection;
+      const activeIndex = { index: 'stock', mapping: { properties: {} } };
+      const panel = {
+        connection: { ...profile, clusterUuid: 'original', activeIndex },
+      };
+      vi.mocked(useTabStore).mockReturnValueOnce({ activePanel: panel } as unknown as ReturnType<
+        typeof useTabStore
+      >);
+      vi.mocked(loadHttpClient).mockReturnValue({
+        get: vi
+          .fn()
+          .mockResolvedValue([{ index: 'stock', 'docs.count': '1', 'docs.deleted': '0' }]),
+      } as unknown as ReturnType<typeof loadHttpClient>);
+      store.connections = [profile];
+      await store.fetchIndices(panel.connection as ElasticsearchConnection);
+      expect(panel.connection.indices[0].index).toBe('stock');
+      expect(panel.connection.activeIndex).toEqual(
+        clusterUuid === 'original' ? activeIndex : undefined,
+      );
+      expect(profile.activeIndex).toBeUndefined();
+    },
+  );
 
   it('uses expand_wildcards=all for EasySearch connections', async () => {
     const { loadHttpClient } = await import('../src/datasources');

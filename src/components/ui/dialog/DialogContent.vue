@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { type HTMLAttributes, computed } from 'vue';
 import {
   DialogClose,
@@ -33,6 +34,13 @@ const delegatedProps = computed(() => {
 });
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits);
+
+const focusDialog = (event: Event) => {
+  if (isMobile && !event.defaultPrevented && event.target instanceof HTMLElement) {
+    event.preventDefault();
+    event.target.focus({ preventScroll: true });
+  }
+};
 </script>
 
 <template>
@@ -48,6 +56,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
           props.class,
         )
       "
+      @open-auto-focus="focusDialog"
     >
       <slot />
 
