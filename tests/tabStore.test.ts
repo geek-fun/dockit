@@ -194,6 +194,19 @@ describe('establishPanel - file path', () => {
 });
 
 describe('establishPanel - connection', () => {
+  it('does not reuse an open search file displayed with its parent directory', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    sourceFileApi.getPathInfo.mockResolvedValueOnce({
+      ...mockPathInfo,
+      displayPath: '~/mySearch.search',
+      path: '/home/mySearch.search',
+    });
+    const store = useTabStore();
+    await store.establishPanel(searchConn);
+    await store.establishPanel(searchConn);
+    expect(store.activePanel.name).toBe('mySearch-1.search');
+  });
+
   it('creates DynamoDB panel with editorType and empty content', async () => {
     const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
@@ -1068,4 +1081,21 @@ describe('getters', () => {
       expect(store.activeSearchIndexOption).toEqual([]);
     });
   });
+});
+
+it('keeps connection panel identities unique after closing a middle tab and reopening it', async () => {
+  const { sourceFileApi } = await import('../src/datasources');
+  sourceFileApi.getPathInfo.mockResolvedValue(undefined);
+  const store = useTabStore();
+  await store.establishPanel(searchConn);
+  await store.establishPanel(searchConn);
+  await store.establishPanel(searchConn);
+  const retained = store.activePanel;
+  await store.closePanel(store.panels[2], false);
+  expect(store.activePanel.id).toBe(retained.id);
+  await store.establishPanel(searchConn);
+  expect(new Set(store.panels.map(p => p.id)).size).toBe(4);
+  expect(new Set(store.panels.map(p => p.name)).size).toBe(4);
+  await store.closePanel(store.activePanel, false);
+  expect(store.activePanel.id).toBe(retained.id);
 });

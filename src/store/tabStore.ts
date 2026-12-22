@@ -1,3 +1,4 @@
+import { nextPanelId, panelAfterClose, panelFileName } from '@/common/workspace';
 import {
   Connection,
   DatabaseType,
@@ -70,26 +71,20 @@ export const useTabStore = defineStore('panel', {
           this.activePanel = activePanel;
         } else {
           const newPanel: Panel = {
-            id: this.panels.length + 1,
+            content: await sourceFileApi.readFile(fileInfo!.path),
+            id: nextPanelId(this.panels),
             name: fileInfo!.displayPath,
             file: fileInfo!.path,
-            content: await sourceFileApi.readFile(fileInfo!.path),
           };
           this.panels.push(newPanel);
           this.activePanel = newPanel;
         }
       } else {
-        const exists = this.panels.filter(
-          panelItem => panelItem.connection?.id === connectionOrFile.id,
-        );
-
         const isDynamoDB = connectionOrFile.type === DatabaseType.DYNAMODB;
         const isMongoDB = connectionOrFile.type === DatabaseType.MONGODB;
         const isSearch = isSearchConnection(connectionOrFile);
         const fileExt = isDynamoDB ? '.partiql' : isMongoDB ? '.mongo' : '.search';
-        let fileName = !exists.length
-          ? `${connectionOrFile.name}${fileExt}`
-          : `${connectionOrFile.name}-${exists.length}${fileExt}`;
+        const fileName = panelFileName(this.panels, connectionOrFile.name, fileExt);
         let content = isDynamoDB || isMongoDB ? '' : defaultCodeSnippet;
 
         const fileInfo = await sourceFileApi.getPathInfo(fileName);
@@ -97,7 +92,7 @@ export const useTabStore = defineStore('panel', {
           content = await sourceFileApi.readFile(fileInfo.path);
         }
         const newPanel: Panel = {
-          id: this.panels.length + 1,
+          id: nextPanelId(this.panels),
           name: fileInfo?.displayPath ?? fileName,
           connection: connectionOrFile,
           file: fileInfo?.path,
@@ -124,11 +119,12 @@ export const useTabStore = defineStore('panel', {
         }
         const selectedIndex = this.panels.findIndex(({ id }) => id === panel.id);
 
+        if (selectedIndex < 0 || panel.id === homePanel.id) return;
+        this.activePanel =
+          this.panels.length === 1
+            ? homePanel
+            : panelAfterClose(this.panels, this.activePanel, panel.id);
         this.panels.splice(selectedIndex, 1);
-        if (panel.id === this.activePanel?.id) {
-          this.activePanel =
-            this.panels[Math.min(selectedIndex, this.panels.length - 1)] || homePanel;
-        }
       } catch (err) {
         throw err instanceof CustomError ? err : new CustomError(500, (err as Error).message);
       }

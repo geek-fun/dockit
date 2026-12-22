@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { ChevronRight, ChevronLeft, Star, X, ListFilter, Plus } from '@lucide/vue';
+import { computed, nextTick, ref, shallowRef, watch, toRef, onMounted } from 'vue';
+import { ChevronRight, ChevronLeft, Star, X, ListFilter, Plus, Play, ListTree } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
-import { jsonify } from '@/common';
+import { jsonify, type EsEditorMode } from '@/common';
+import { SearchMode } from '@/components/workspace';
+import type { EditorConfig } from '@/store';
+import DslEditor from './DslEditor.vue';
+import IndexCatalog from './IndexCatalog.vue';
+import Sheet from './Sheet.vue';
+import type { SearchPanel } from './workspace';
 import DocumentPanel from './DocumentPanel.vue';
 import { labels as m } from './messages';
 import { formEvents } from './formEvents';
@@ -10,12 +16,12 @@ import { useOperation } from './useOperation';
 import {
   sameDocument,
   fieldValue,
-  initialCriteria,
   PAGE_SIZE,
   type Bookmark,
   search,
   validField,
   type Criteria,
+  type Catalog,
   type Connection,
   type DocumentData,
   type Filter,
@@ -25,28 +31,46 @@ import {
 
 const props = defineProps<{
   con: Connection;
-  indices: string[] | null;
+  catalog: Catalog | null;
+  tab: SearchPanel;
+  config: EditorConfig;
   active: boolean;
   split: boolean;
   hidden: boolean;
   favorites: Criteria[];
   bookmarks: Bookmark[];
-  restore?: Criteria;
 }>();
-const stage = defineModel<'form' | 'list' | 'detail'>({ required: true });
+const stage = toRef(props.tab, 'stage');
+const mode = toRef(props.tab, 'mode');
+const browse = computed(() => mode.value === 'ES_EDITOR_BROWSE');
+const editor = ref<InstanceType<typeof DslEditor>>();
+const advanced = ref(false);
+const browsing = ref(false);
+const form = ref<HTMLFormElement>();
+const editing = ref(false);
+// A software keyboard can collapse the split view while the query still has focus.
+watch(
+  () => props.split,
+  split => {
+    editing.value = !split && !!form.value?.contains(document.activeElement);
+  },
+);
+const showForm = computed(() => stage.value === 'form' || props.split || editing.value);
+const showResults = computed(() => stage.value !== 'form' && !editing.value);
 const emit = defineEmits<{
-  authenticate: [Criteria];
+  authenticate: [];
   favorite: [Criteria];
   bookmark: [Bookmark];
-  restored: [];
+  executed: [Criteria];
+  pending: [boolean];
 }>();
-const draft = ref(initialCriteria());
+const draft = toRef(props.tab, 'draft');
 const panel = ref<HTMLElement>();
 const indexInput = ref<HTMLInputElement>();
-const advanced = ref<HTMLDetailsElement>();
+
 const field = ref('');
 const value = ref('');
-const browsing = ref(false);
+
 const { busy, error, cancel, run } = useOperation();
 const applied = shallowRef<Criteria>();
 const pages = shallowRef<LogPage[]>([]);
@@ -66,26 +90,16 @@ const scrollTop = ref(0);
 let row: HTMLElement | undefined;
 const simple = (source: DocumentData, path: string) =>
   String(fieldValue(source, path) ?? '').slice(0, 240);
-const matches = computed(() => (props.indices ?? []).filter(i => i.includes(draft.value.index)));
-const limit = ref(50);
-const prefix = ref('');
-watch(
-  () => draft.value.index,
-  () => {
-    limit.value = 50;
-    prefix.value = '';
-  },
+const listed = computed(
+  () => props.catalog && Object.values(props.catalog).some(group => group.length),
 );
-const groups = computed(() => {
-  if (matches.value.length <= 50) return [];
-  const names = new Map<string, number>();
-  for (const name of matches.value) {
-    const key = name.slice(0, 1);
-    names.set(key, (names.get(key) ?? 0) + 1);
-  }
-  return names.size > 1 ? Array.from(names) : [];
-});
-const entries = computed(() => matches.value.filter(i => i.startsWith(prefix.value)));
+const choose = (index: string) => {
+  draft.value.index = index;
+  browsing.value = false;
+  error.value = null;
+  if (browse.value) execute();
+};
+watch(busy, v => emit('pending', !!v));
 const MAX_PAGES = 5;
 const firstPage = ref(0);
 const invalidCursor = ref(false);
@@ -109,7 +123,8 @@ const filter = (entry: Filter) => {
   draft.value.filters = [...rest, entry];
   field.value = '';
   value.value = '';
-  if (stage.value !== 'form') stage.value = 'form';
+  stage.value = 'form';
+  advanced.value = false;
 };
 const append = () => {
   if (!validField(field.value) || !value.value) {
@@ -124,18 +139,27 @@ const resetScroll = () => {
   if (panel.value) panel.value.scrollTop = 0;
 };
 const execute = () => {
-  if (busy.value) return;
-  if (field.value || value.value) {
+  if (busy.value || !props.active || props.hidden) return;
+  if (advanced.value && (field.value || value.value)) {
     append();
     if (error.value) return;
   }
-  const criteria = { ...draft.value, filters: [...draft.value.filters] };
+  const selection = editor.value?.selected().trim();
+  const criteria = {
+    ...draft.value,
+    filters: [...draft.value.filters],
+    ...(browse.value ? { browse: true, dsl: '' } : { dsl: selection || draft.value.dsl }),
+  };
+  advanced.value = false;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   void run(
     'search',
     () => search(props.con, criteria),
     result => {
+      editing.value = false;
       clearDetail();
       applied.value = criteria;
+      emit('executed', criteria);
       pages.value = [result];
       position.value = 0;
       firstPage.value = 0;
@@ -181,26 +205,18 @@ const open = (hit: Hit, event: MouseEvent) => {
   selected.value = hit;
   stage.value = 'detail';
 };
-watch(
-  () => props.restore,
-  item => {
-    if (!item) return;
-    draft.value = { ...item, filters: [...item.filters] };
-    field.value = '';
-    value.value = '';
-    void nextTick(() => {
-      if (advanced.value) advanced.value.open = !!item.dsl || item.timeField !== '@timestamp';
-    });
-    stage.value = 'form';
-    emit('restored');
-  },
-  { immediate: true },
-);
+const switchMode = (next: EsEditorMode) => {
+  if (busy.value || next === mode.value) return;
+  mode.value = next;
+  stage.value = 'form';
+  error.value = null;
+  if (browse.value && draft.value.index) execute();
+};
 watch(
   () => [props.hidden, props.active],
   () => {
     if (props.hidden || !props.active) {
-      cancel();
+      if (busy.value) cancel();
     }
   },
 );
@@ -209,7 +225,7 @@ watch(stage, async (next, prev) => {
     clearDetail();
   }
   if (next === 'form') {
-    cancel(false);
+    if (!busy.value) error.value = null;
     browsing.value = false;
   }
   await nextTick();
@@ -225,25 +241,39 @@ watch(stage, async (next, prev) => {
     } else panel.value.focus({ preventScroll: true });
   }
 });
+watch(advanced, open => {
+  if (!open) {
+    field.value = '';
+    value.value = '';
+    if (error.value === 'invalidFilter') error.value = null;
+  }
+});
 watch(error, async reason => {
   await nextTick();
-  if (reason === 'invalidIndex') indexInput.value?.focus();
-  if (reason === 'invalidFilter' || reason === 'invalidDsl') {
-    if (advanced.value) advanced.value.open = true;
+  if (reason === 'invalidIndex' && props.active) indexInput.value?.focus();
+  if (reason === 'invalidFilter') {
+    advanced.value = true;
     await nextTick();
-    advanced.value
-      ?.querySelector<HTMLElement>(reason === 'invalidDsl' ? 'textarea' : 'input')
-      ?.focus();
+    document.querySelector<HTMLInputElement>('dialog[open] input[name=field]')?.focus();
   }
+  if (reason === 'invalidDsl' && props.active) editor.value?.focus();
+});
+onMounted(() => {
+  if (props.tab.openBrowse) execute();
 });
 const formHandlers = formEvents(execute);
 </script>
 <template>
-  <div class="fill column">
-    <form v-show="stage === 'form'" class="fill column search-form" v-on="formHandlers">
-      <fieldset class="stack pad scroll measure" :disabled="!!busy">
-        <label>
-          {{ $t('connection.indexName') }}
+  <div class="fill column search-workspace" :class="{ paired: split && !browse && showResults }">
+    <form
+      v-show="showForm"
+      ref="form"
+      class="column search-form"
+      :class="{ fill: !browse }"
+      v-on="formHandlers"
+    >
+      <div class="line search-bar">
+        <div class="line index-entry grow">
           <input
             ref="indexInput"
             v-model.trim="draft.index"
@@ -252,147 +282,135 @@ const formHandlers = formEvents(execute);
             autocomplete="off"
             autocapitalize="off"
             :spellcheck="false"
-            @input="browsing = true"
-            @focus="browsing = true"
+            :disabled="!!busy"
+            :aria-label="$t('connection.indexName')"
+            :placeholder="$t('connection.indexName')"
           />
-        </label>
-        <p v-if="!indices?.length" class="hint">{{ m.restricted }}</p>
-        <div v-else>
           <Button
+            v-if="listed"
             type="button"
-            variant="outline"
-            :aria-expanded="browsing"
-            @click="browsing = !browsing"
+            variant="ghost"
+            :disabled="!!busy"
+            :aria-label="m.indices"
+            @click="browsing = true"
           >
-            {{ m.indices }} · {{ indices.length }}
-          </Button>
-          <div v-if="browsing" class="indices">
-            <p v-if="!matches.length" class="hint">{{ $t('import.noIndicesFound') }}</p>
-            <template v-if="groups.length && !prefix">
-              <button
-                v-for="[key, count] in groups"
-                :key="key"
-                type="button"
-                class="ui-pressable"
-                @click="
-                  prefix = key;
-                  limit = 50;
-                "
-              >
-                {{ key }}… · {{ count }}
-                <ChevronRight class="inline" />
-              </button>
-            </template>
-            <template v-else>
-              <button v-if="prefix" type="button" class="ui-pressable" @click="prefix = ''">
-                <ChevronLeft class="inline" />
-                {{ m.indices }}
-              </button>
-              <button
-                v-for="i in entries.slice(0, limit)"
-                :key="i"
-                type="button"
-                class="ui-pressable"
-                @click="
-                  draft.index = i;
-                  browsing = false;
-                "
-              >
-                {{ i }}
-              </button>
-              <Button
-                v-if="entries.length > limit"
-                variant="outline"
-                type="button"
-                @click="limit += 50"
-              >
-                {{ m.expand }}
-              </Button>
-            </template>
-          </div>
-        </div>
-        <fieldset>
-          <legend>{{ m.period }}</legend>
-          <div class="line wrap period">
-            <Button
-              v-for="[n, text] of [
-                [15, m.minutes],
-                [60, m.hour],
-                [1440, m.day],
-              ] as const"
-              :key="n"
-              class="grow"
-              :aria-pressed="draft.minutes === n"
-              :variant="draft.minutes === n ? 'default' : 'outline'"
-              type="button"
-              @click="draft.minutes = n"
-            >
-              {{ text }}
-            </Button>
-          </div>
-        </fieldset>
-        <label>
-          {{ m.message }}
-          <input v-model="draft.text" name="message" autocomplete="off" maxlength="1024" />
-        </label>
-        <div v-if="draft.filters.length" class="line wrap">
-          <Button
-            v-for="f in draft.filters"
-            :key="f.field"
-            type="button"
-            variant="secondary"
-            :aria-label="m.remove + ' ' + f.field"
-            @click="draft.filters = draft.filters.filter(i => i.field !== f.field)"
-          >
-            {{ f.field }} = {{ String(f.value).slice(0, 80) }}
-            <X />
+            <ListTree />
           </Button>
         </div>
-        <details ref="advanced">
-          <summary class="ui-pressable">{{ m.advanced }}</summary>
-          <div class="stack">
-            <label>
-              {{ m.when }}
-              <input v-model.trim="draft.timeField" autocapitalize="off" :spellcheck="false" />
-            </label>
-            <div class="line wrap">
-              <label class="grow">
-                {{ m.field }}
-                <input v-model.trim="field" autocapitalize="off" :spellcheck="false" />
-              </label>
-              <label class="grow">
-                {{ m.value }}
-                <input v-model="value" />
-              </label>
-            </div>
-            <Button variant="outline" type="button" @click="append">
-              <Plus />
-              {{ m.filter }}
-            </Button>
-            <label>
-              DSL
-              <textarea
-                v-model="draft.dsl"
-                placeholder='{"term":{"level":"error"}}'
-                rows="4"
-                autocapitalize="off"
-                :spellcheck="false"
-                maxlength="4096"
-              />
-            </label>
-            <p class="hint">{{ m.invalidDsl }}</p>
-          </div>
-        </details>
-      </fieldset>
-      <div v-if="!busy && !error" class="actions measure">
-        <Button class="w-full" type="submit">{{ m.apply }}</Button>
+        <SearchMode :es-editor-mode="mode" @change="switchMode" />
+
+        <Button class="run" type="submit" :aria-label="m.apply" :disabled="!!busy">
+          <Play />
+          <span>{{ m.apply }}</span>
+        </Button>
       </div>
+      <div class="line filter-summary scroll-x">
+        <button
+          type="button"
+          class="line ui-pressable"
+          :disabled="!!busy"
+          :aria-expanded="advanced"
+          :aria-label="m.advanced"
+          @click="advanced = true"
+        >
+          <ListFilter />
+          <span v-if="browse">{{ m.advanced }}</span>
+          <span v-else>
+            {{ draft.timeField }} ·
+            {{ draft.minutes === 15 ? m.minutes : draft.minutes === 60 ? m.hour : m.day }}
+          </span>
+        </button>
+        <span v-if="draft.text" class="hint">{{ draft.text }}</span>
+        <Button
+          v-for="f in draft.filters"
+          :key="f.field"
+          type="button"
+          variant="secondary"
+          :disabled="!!busy"
+          :aria-label="m.remove + ' ' + f.field"
+          @click="draft.filters = draft.filters.filter(i => i.field !== f.field)"
+        >
+          {{ f.field }} = {{ String(f.value).slice(0, 80) }}
+          <X />
+        </Button>
+        <small v-if="!listed" class="limited">{{ m.restricted }}</small>
+      </div>
+      <DslEditor
+        v-show="!browse"
+        ref="editor"
+        v-model="draft.dsl"
+        :config="config"
+        :active="active && showForm && !browse"
+        :busy="!!busy"
+        @run="execute"
+        @invalid="error = 'invalidDsl'"
+      >
+        <span v-if="!error" class="hint">{{ m.invalidDsl }}</span>
+      </DslEditor>
+      <p v-if="browse && !draft.index" class="inset hint">
+        {{ $t('manage.docs.selectIndexHint') }}
+      </p>
     </form>
-    <div v-if="page" v-show="stage !== 'form'" class="results fill" :class="{ split }">
+    <Sheet v-if="browsing && catalog" full :title="m.indices" @dismiss="browsing = false">
+      <IndexCatalog :catalog="catalog" :selected="draft.index" @pick="choose" />
+    </Sheet>
+    <Sheet v-if="advanced" full :title="m.advanced" @dismiss="advanced = false">
+      <form class="column fill" v-on="formHandlers">
+        <div class="scroll stack pad">
+          <label v-if="!browse">
+            {{ m.when }}
+            <input v-model.trim="draft.timeField" autocapitalize="off" :spellcheck="false" />
+          </label>
+          <fieldset v-if="!browse">
+            <legend>{{ m.period }}</legend>
+            <div class="line wrap period">
+              <Button
+                v-for="[n, text] in [
+                  [15, m.minutes],
+                  [60, m.hour],
+                  [1440, m.day],
+                ] as const"
+                :key="n"
+                class="grow"
+                type="button"
+                :aria-pressed="draft.minutes === n"
+                :variant="draft.minutes === n ? 'default' : 'outline'"
+                @click="draft.minutes = n"
+              >
+                {{ text }}
+              </Button>
+            </div>
+          </fieldset>
+          <label>
+            {{ m.message }}
+            <input v-model="draft.text" name="message" autocomplete="off" maxlength="1024" />
+          </label>
+          <div class="line wrap">
+            <label class="grow">
+              {{ m.field }}
+              <input v-model.trim="field" name="field" autocapitalize="off" :spellcheck="false" />
+            </label>
+            <label class="grow">
+              {{ m.value }}
+              <input v-model="value" name="value" />
+            </label>
+          </div>
+          <Button variant="outline" type="button" @click="append">
+            <Plus />
+            {{ m.filter }}
+          </Button>
+          <p v-if="error === 'invalidFilter'" role="alert">{{ m.invalidFilter }}</p>
+        </div>
+        <div class="actions">
+          <Button class="w-full" type="submit">{{ m.apply }}</Button>
+        </div>
+      </form>
+    </Sheet>
+    <div v-if="page" v-show="showResults" class="results fill" :class="{ split }">
       <section v-show="stage === 'list' || split" class="column fill">
         <div class="topline">
-          <Button variant="ghost" :aria-label="m.advanced" @click="stage = 'form'">
-            <ListFilter />
+          <Button v-if="!showForm" variant="ghost" :aria-label="m.back" @click="stage = 'form'">
+            <ChevronLeft />
           </Button>
           <h2>
             {{ m.results }} · {{ page.total }}{{ page.partial ? '+' : '' }}
@@ -463,8 +481,10 @@ const formHandlers = formEvents(execute);
           :hit="selectedDoc"
           :pinned="!!bookmarked"
           :active="active && !hidden"
+          :back="!split"
+          @back="stage = 'list'"
           @pin="emit('bookmark', selectedDoc)"
-          @authenticate="emit('authenticate', draft)"
+          @authenticate="emit('authenticate')"
           @filter="filter"
         />
         <p v-else class="pad hint">{{ m.results }} → {{ m.details }}</p>
@@ -477,11 +497,12 @@ const formHandlers = formEvents(execute);
       </div>
       <div v-else-if="error" class="line wrap">
         <p role="alert" class="grow">{{ m[error] }}</p>
-        <Button v-if="error === 'authentication'" @click="emit('authenticate', draft)">
+        <Button v-if="error === 'authentication'" @click="emit('authenticate')">
           {{ $t('aside.connect') }}
         </Button>
-        <Button v-else-if="stage === 'form'" @click="execute">{{ m.apply }}</Button>
-        <Button v-else variant="outline" @click="stage = 'form'">{{ m.query }}</Button>
+        <Button v-else variant="ghost" :aria-label="$t('common.close')" @click="error = null">
+          <X />
+        </Button>
       </div>
     </div>
   </div>

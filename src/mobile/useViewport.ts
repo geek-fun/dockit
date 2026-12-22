@@ -7,9 +7,9 @@ export const useViewport = (os: string, canBack: Ref<boolean>, back: () => void)
   const y = ref(0);
   const viewport = window.visualViewport;
   const hidden = ref(document.hidden);
-  const split = computed(() => width.value >= 840 && height.value >= 480);
-  const rail = computed(() => width.value >= 600 && height.value >= 480);
-  const compact = computed(() => width.value >= 480 && height.value < 260);
+  const split = computed(() => width.value >= 760 && height.value >= 480);
+  const rail = computed(() => width.value >= 600);
+  const compact = computed(() => height.value < 280);
   const frame = computed(() => ({
     height: height.value + 'px',
     top: y.value + 'px',
@@ -19,7 +19,12 @@ export const useViewport = (os: string, canBack: Ref<boolean>, back: () => void)
   let raf = 0;
   const ensureVisible = () => {
     const el = document.activeElement;
-    if (!(el instanceof HTMLElement) || !el.matches('input,textarea,select')) return;
+    if (
+      !(el instanceof HTMLElement) ||
+      !el.matches('input,textarea,select') ||
+      el.closest('.cm-editor')
+    )
+      return;
     const area = el.closest('.scroll');
     if (!area) return;
     const field = el.getBoundingClientRect();
@@ -66,7 +71,9 @@ export const useViewport = (os: string, canBack: Ref<boolean>, back: () => void)
       event.touches.length === 1 &&
       event.touches[0].clientX < 22 &&
       canBack.value &&
-      !(event.target as Element)?.closest('input,select,textarea')
+      !(event.target as Element)?.closest(
+        'input,select,textarea,.cm-editor,[role=tablist],.scroll-x',
+      )
         ? event.touches[0]
         : undefined;
   };

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, shallowRef, watch } from 'vue';
-import { Copy, Star } from '@lucide/vue';
+import { Copy, Star, ChevronLeft } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import { lang } from '@/lang';
 import { labels as m } from './messages';
@@ -15,8 +15,14 @@ import {
 } from './search';
 import DocumentTree from './DocumentTree.vue';
 
-const props = defineProps<{ con: Connection; hit: Bookmark; pinned: boolean; active: boolean }>();
-const emit = defineEmits<{ pin: []; authenticate: []; filter: [Filter] }>();
+const props = defineProps<{
+  con: Connection;
+  hit: Bookmark;
+  pinned: boolean;
+  back?: boolean;
+  active: boolean;
+}>();
+const emit = defineEmits<{ back: []; pin: []; authenticate: []; filter: [Filter] }>();
 const { busy, error, cancel, run } = useOperation();
 const body = shallowRef<DocumentData>();
 const detail = ref<HTMLElement>();
@@ -60,6 +66,9 @@ const copy = async (text: string) => {
 <template>
   <div class="column fill">
     <div class="topline">
+      <Button v-if="back" variant="ghost" :aria-label="m.back" @click="emit('back')">
+        <ChevronLeft />
+      </Button>
       <h2>{{ m.details }}</h2>
       <Button v-if="body" variant="outline" @click="copy(displayValue(body))">
         <Copy />

@@ -20,6 +20,7 @@ export type Criteria = {
   text: string;
   filters: Filter[];
   dsl: string;
+  browse?: boolean;
 };
 export type DocumentData = Record<string, unknown>;
 export type Hit = { _index: string; _id: string; _source: DocumentData; _version?: number };
@@ -150,11 +151,14 @@ export const scalar = (value: unknown): value is Filter['value'] =>
   typeof value === 'boolean' ||
   typeof value === 'bigint' ||
   (typeof value === 'number' && Number.isFinite(value));
+export const operators = ['term', 'match', 'match_phrase'];
 const clause = (dsl: string): DocumentData => {
+  if (dsl.length > 4096) throw new SearchError('invalidDsl');
   try {
-    const [op, expr] = oneEntry(jsonify.parse(dsl));
+    const entry = oneEntry(jsonify.parse(dsl));
+    const [op, expr] = entry[0] === 'query' ? oneEntry(entry[1]) : entry;
     const [field, value] = oneEntry(expr);
-    if (!['term', 'match', 'match_phrase'].includes(op) || !validField(field) || !scalar(value))
+    if (!operators.includes(op) || !validField(field) || !scalar(value))
       throw new SearchError('invalidDsl');
     return { [op]: { [field]: value } };
   } catch {
@@ -179,7 +183,7 @@ export const searchBody = (draft: Criteria, now: number): DocumentData => {
     },
   };
   const filter = [
-    range,
+    ...(draft.browse ? [] : [range]),
     ...draft.filters.map(({ field, value }) => ({ term: { [field]: value } })),
     ...(draft.dsl.trim() ? [clause(draft.dsl)] : []),
   ];
@@ -187,7 +191,9 @@ export const searchBody = (draft: Criteria, now: number): DocumentData => {
     size: PAGE_SIZE,
     version: true,
     timeout: '15s',
-    sort: [{ [draft.timeField]: { order: 'desc', unmapped_type: 'date' } }],
+    sort: draft.browse
+      ? ['_doc']
+      : [{ [draft.timeField]: { order: 'desc', unmapped_type: 'date' } }],
     _source: [draft.timeField, 'timestamp', 'message', 'level', 'log.level', 'severity'],
     query: {
       bool: {
@@ -235,15 +241,21 @@ const request = async <T>(con: Connection, path: string, body?: DocumentData): P
   return data as T;
 };
 
-export const discover = async (con: Connection): Promise<string[] | null> => {
+export type Catalog = Record<'indices' | 'aliases' | 'streams', string[]>;
+export const discover = async (con: Connection): Promise<Catalog | null> => {
   try {
     const data = await request<{
       indices: { name: string }[];
       aliases?: { name: string }[];
       data_streams?: { name: string }[];
     }>(con, '_resolve/index/*?expand_wildcards=open');
-    const entries = [...data.indices, ...(data.aliases ?? []), ...(data.data_streams ?? [])];
-    return [...new Set(entries.map(i => i.name).filter(Boolean))].sort();
+    const names = (entries: { name: string }[] = []) =>
+      [...new Set(entries.map(i => i.name).filter(Boolean))].sort();
+    return {
+      indices: names(data.indices),
+      aliases: names(data.aliases),
+      streams: names(data.data_streams),
+    };
   } catch (e) {
     // Searching a known index can be allowed even when listing metadata is denied.
     if (e instanceof SearchError && e.reason === 'permission') return null;

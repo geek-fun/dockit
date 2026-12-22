@@ -3,14 +3,15 @@ import { ulid } from 'ulidx';
 import { Eye, EyeOff } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import Sheet from './Sheet.vue';
 import { labels as m } from './messages';
 import { formEvents } from './formEvents';
 import { useOperation } from './useOperation';
-import { discover, profileOf, type Connection, type Profile } from './search';
+import { discover, profileOf, type Connection, type Profile, type Catalog } from './search';
 
 const props = defineProps<{ initial: Connection; hidden: boolean }>();
-const emit = defineEmits<{ connected: [Connection, string[] | null]; close: [] }>();
+const emit = defineEmits<{ connected: [Connection, Catalog | null]; close: [] }>();
 const draft = ref({ ...props.initial });
 const form = ref<HTMLFormElement>();
 const reveal = ref(false);
@@ -61,7 +62,17 @@ const submit = (test: boolean) => {
   if (busy.value || !form.value?.reportValidity()) return;
   status.value = undefined;
   reveal.value = false;
-  const target = { ...draft.value };
+  const target = {
+    ...draft.value,
+    name: draft.value.name.trim(),
+    username: draft.value.username.trim(),
+    host: draft.value.host.trim(),
+    port: draft.value.port.trim(),
+  };
+  if (!target.name) {
+    form.value?.querySelector<HTMLInputElement>('[name=name]')?.focus();
+    return;
+  }
   void run(
     test ? 'test' : 'connect',
     () => discover(target),
@@ -83,18 +94,12 @@ const formHandlers = formEvents(() => submit(false));
       <fieldset class="scroll stack pad" :disabled="!!busy">
         <label>
           {{ $t('connection.name') }}
-          <input
-            v-model.trim="draft.name"
-            name="name"
-            required
-            maxlength="100"
-            autocomplete="off"
-          />
+          <Input v-model="draft.name" name="name" required maxlength="100" autocomplete="off" />
         </label>
         <label>
           {{ $t('connection.host') }} · HTTPS
-          <input
-            v-model.trim="draft.host"
+          <Input
+            v-model="draft.host"
             name="host"
             required
             inputmode="url"
@@ -107,8 +112,8 @@ const formHandlers = formEvents(() => submit(false));
         </label>
         <label>
           {{ $t('connection.port') }}
-          <input
-            v-model.trim="draft.port"
+          <Input
+            v-model="draft.port"
             name="port"
             inputmode="numeric"
             required
@@ -131,8 +136,8 @@ const formHandlers = formEvents(() => submit(false));
         </label>
         <label v-if="draft.auth === 'basic'">
           {{ $t('connection.username') }}
-          <input
-            v-model.trim="draft.username"
+          <Input
+            v-model="draft.username"
             required
             autocomplete="username"
             autocapitalize="off"
@@ -144,7 +149,7 @@ const formHandlers = formEvents(() => submit(false));
             {{ draft.auth === 'basic' ? $t('connection.password') : 'API Key' }}
           </label>
           <div class="line">
-            <input
+            <Input
               id="secret"
               v-model="draft.secret"
               class="grow"

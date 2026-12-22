@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { EditorView } from '@codemirror/view';
 import { invoke } from '@tauri-apps/api/core';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { createApp, nextTick, type App } from 'vue';
 import { lang } from '@/lang';
 import MobileApp from '@/mobile/MobileApp.vue';
@@ -16,7 +17,9 @@ const ipc = vi.mocked(invoke);
 let app: App;
 const get = (s: string) => document.querySelector<HTMLElement>(s)!;
 const click = async (s: string) => {
-  get(s).click();
+  const button = get(s);
+  button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  button.click();
   await nextTick();
 };
 const fill = (name: string, value: string) => {
@@ -31,7 +34,7 @@ const back = async () => {
   await nextTick();
 };
 const open = async () => {
-  await click('.main-heading button:last-child');
+  await click('.create-connection');
   expect(document.querySelectorAll('dialog[open] .option')).toHaveLength(2);
   await click('.option');
   fill('[name=name]', 'Logs');
@@ -57,6 +60,20 @@ const connected = async () => {
   fill('[name=index]', 'events');
   await nextTick();
 };
+
+// jsdom has no text layout. CodeMirror measures ranges after editing.
+beforeAll(() => {
+  const createRange = document.createRange.bind(document);
+  const ranges = vi.spyOn(document, 'createRange').mockImplementation(() =>
+    Object.assign(createRange(), {
+      getClientRects: () => [],
+      getBoundingClientRect: () => new DOMRect(),
+    }),
+  );
+  return () => {
+    ranges.mockRestore();
+  };
+});
 
 beforeEach(() => {
   ipc.mockReset();
@@ -182,7 +199,8 @@ it('opens bookmarked documents on demand without persisting a document or creden
   await click('.result');
   await vi.waitFor(() => expect(get('.tree')).toBeTruthy());
   await click('[aria-label="Add to favorites 1"]');
-  await click('nav button:nth-child(3)');
+  await click('[data-route=history]');
+  await click('main header button[aria-pressed]');
   expect(ipc).toHaveBeenCalledTimes(3);
   await click('main .profile button');
   await vi.waitFor(() => expect(get('dialog .tree')).toBeTruthy());
@@ -190,56 +208,55 @@ it('opens bookmarked documents on demand without persisting a document or creden
   expect(JSON.stringify(localStorage)).not.toMatch(/Test message|private-value/);
   await back();
   expect(get('dialog')).toBeNull();
-  await click('nav button:first-child');
+  await click('[data-route=connect]');
+  await click('[role=tab]');
   await click('[aria-label="More actions Logs"]');
   await click('dialog .stack button:nth-child(2)');
   await click('dialog .bg-destructive');
-  await click('nav button:nth-child(3)');
-  expect(get('.profile')).toBeNull();
+  await click('[data-route=history]');
+  expect(get('main .profile')).toBeNull();
 });
 
 it('recovers from an offline search and expired credentials without losing filters', async () => {
   await connected();
+  await click('.filter-summary button');
   fill('[name=message]', 'preserve');
   ipc
     .mockRejectedValueOnce('DNS_ERROR')
     .mockResolvedValueOnce('{"status":401}')
     .mockResolvedValueOnce(listed)
     .mockResolvedValueOnce(response({ hits: { hits: [], total: 0 } }));
-  await click('button[type=submit]');
+  await click('dialog button[type=submit]');
   await vi.waitFor(() => expect(get('[role=alert]').textContent).toContain('network'));
-  await click('[role=alert] + button');
+  await click('button.run');
   await vi.waitFor(() => expect(get('[role=alert]').textContent).toContain('Authentication'));
-  expect((get('[name=message]') as HTMLInputElement).value).toBe('preserve');
+  expect(get('.filter-summary').textContent).toContain('preserve');
   await click('[role=alert] + button');
   expect((get('dialog [name=secret]') as HTMLInputElement).value).toBe('');
   fill('dialog [name=secret]', 'updated');
+  await nextTick();
   await click('dialog [type=submit]');
   await vi.waitFor(() => expect(get('dialog')).toBeNull());
-  expect((get('[name=message]') as HTMLInputElement).value).toBe('preserve');
+  expect(get('.filter-summary').textContent).toContain('preserve');
   await click('button[type=submit]');
   await vi.waitFor(() => expect(get('.results .hint')?.textContent).toContain('No matches'));
   expect(ipc).toHaveBeenCalledTimes(5);
 });
 
-it('keeps the query while collapsing the rail and switching layouts', async () => {
+it('keeps the query on resize and shows no duplicate navigation', async () => {
   await connected();
-  fill('[name=message]', 'visible');
-  await click('.main-heading button[aria-expanded]');
-  expect(get('nav').style.display).toBe('none');
-  const width = window.innerWidth;
+  expect(get('.main-heading')).toBeNull();
+  expect(document.querySelectorAll('nav button')).toHaveLength(4);
   vi.stubGlobal('innerWidth', 390);
   window.dispatchEvent(new Event('resize'));
-  await vi.waitFor(() => expect(get('nav').style.display).toBe(''));
-  expect((get('[name=message]') as HTMLInputElement).value).toBe('visible');
-  vi.stubGlobal('innerWidth', width);
-  window.dispatchEvent(new Event('resize'));
-  await vi.waitFor(() => expect(get('nav').style.display).toBe('none'));
+  await vi.waitFor(() => expect(get('.mobile-shell').classList.contains('rail')).toBe(false));
+  expect((get('[name=index]') as HTMLInputElement).value).toBe('events');
 });
 
 it('does not open a long press menu during scrolling or after pointer cancellation', async () => {
   await connected();
-  await click('nav button:first-child');
+  await click('[data-route=connect]');
+  await click('[role=tab]');
   vi.useFakeTimers();
   try {
     const el = get('.profile button');
@@ -289,4 +306,136 @@ it('lets the IME commit a candidate without starting a connection', async () => 
   await click('dialog [type=submit]');
   await vi.waitFor(() => expect(get('dialog')).toBeNull());
   expect(ipc).toHaveBeenCalledTimes(1);
+});
+
+it('renders an independent editor per panel and keeps the connection when closing a draft', async () => {
+  await connected();
+  expect(document.querySelectorAll('.create-connection')).toHaveLength(1);
+  expect(get('.cm-content[contenteditable=true]')).toBeTruthy();
+  expect(get('textarea')).toBeNull();
+  expect(get('[role=tab] .tab-trigger-icon')).toBeTruthy();
+  await click('[role=tab]');
+  await click('.connection-card button');
+  expect(Array.from(document.querySelectorAll('[role=tab]'), el => el.textContent?.trim())).toEqual(
+    ['Connections', 'Logs.search', 'Logs-1.search'],
+  );
+  expect(document.querySelectorAll('.cm-content')).toHaveLength(2);
+  const fields = Array.from(document.querySelectorAll<HTMLInputElement>('[name=index]'));
+  expect(fields.map(el => el.value)).toEqual(['events', '']);
+  expect(ipc).toHaveBeenCalledTimes(1);
+  await click('[aria-label="Close Logs.search"]');
+  await click('dialog .stack button');
+  expect(get('[aria-selected=true]').textContent).toContain('Logs-1.search');
+  await click('[aria-label="Close Logs-1.search"]');
+  expect(document.querySelectorAll('[role=tab]')).toHaveLength(1);
+  expect(get('.connection-card .positive')).toBeTruthy();
+  await click('[data-route=history]');
+  await click('main header button[aria-pressed]');
+  await click('main .profile button');
+  expect((get('[name=index]') as HTMLInputElement).value).toBe('events');
+  expect(ipc).toHaveBeenCalledTimes(1);
+});
+
+it('keeps categories distinct and opens the chosen alias in browse mode', async () => {
+  await open();
+  ipc
+    .mockResolvedValueOnce(
+      response({
+        indices: [{ name: 'logs' }],
+        aliases: [{ name: 'current' }],
+        data_streams: [{ name: 'changes' }],
+      }),
+    )
+    .mockResolvedValue(result);
+  await click('dialog [type=submit]');
+  await vi.waitFor(() => expect(get('.cm-content')).toBeTruthy());
+  await click('[data-route=manage]');
+  expect(document.querySelectorAll('.group-row')).toHaveLength(3);
+  expect(document.querySelectorAll('.index-row svg')).toHaveLength(3);
+  await click('main .catalog section:nth-child(2) .index-row');
+  await vi.waitFor(() => expect(get('.result')).toBeTruthy());
+  expect(ipc.mock.calls.at(-1)?.[1]).toMatchObject({
+    url: 'https://logs.example.com:9200/current/_search?scroll=2m',
+  });
+  await click('[data-route=history]');
+  await click('main .profile button');
+  expect(get('[aria-selected=true]').textContent).toContain('Logs-2.search');
+  expect(ipc).toHaveBeenCalledTimes(2);
+  await click('[data-route=history]');
+  await click('[aria-label="Clear All"]');
+  await back();
+  expect(get('main .profile')).toBeTruthy();
+  await click('[aria-label="Clear All"]');
+  await click('dialog .bg-destructive');
+  expect(get('main .profile')).toBeNull();
+});
+
+it('protects pending work and discards a late response after switching tabs', async () => {
+  await connected();
+  let finish!: (_value: string) => void;
+  ipc.mockReturnValueOnce(
+    new Promise<string>(resolve => {
+      finish = resolve;
+    }),
+  );
+  await click('.run');
+  expect(get('.tab-close-btn').hasAttribute('disabled')).toBe(true);
+  await click('[role=tab]');
+  expect(get('[aria-selected=true]').textContent).toContain('Connections');
+  finish(result);
+  await nextTick();
+  await nextTick();
+  expect(get('.result')).toBeNull();
+  expect(get('.tab-close-btn').hasAttribute('disabled')).toBe(false);
+});
+
+it('keeps the focused query open when the software keyboard collapses a split layout', async () => {
+  await connected();
+  ipc.mockResolvedValueOnce(result);
+  await click('.run');
+  await vi.waitFor(() => expect(get('.result')).toBeTruthy());
+  const form = get('.search-form');
+  const index = get('input[name=index]');
+  index.focus();
+  vi.stubGlobal('innerHeight', 365);
+  window.dispatchEvent(new Event('resize'));
+  await vi.waitFor(() => expect(get('.mobile-shell.short')).toBeTruthy());
+  expect(form.style.display).not.toBe('none');
+  expect(document.activeElement).toBe(index);
+  vi.stubGlobal('innerHeight', 820);
+  window.dispatchEvent(new Event('resize'));
+  await vi.waitFor(() => expect(get('.results.split')).toBeTruthy());
+  expect(get('.results').style.display).not.toBe('none');
+  expect(ipc).toHaveBeenCalledTimes(2);
+});
+
+it('distinguishes a highlighted find result from an explicit DSL selection', async () => {
+  await connected();
+  const view = EditorView.findFromDOM(get('.cm-content'))!;
+  const clause = '{"term":{"level":"info"}}';
+  view.dispatch({ changes: { from: 0, insert: clause } });
+  await click('.editor-tools button:nth-child(3)');
+  fill('.editor-tools input', 'info');
+  await nextTick();
+  await click('.editor-tools button:nth-of-type(2)');
+  expect(get('.cm-searchMatch')?.textContent).toBe('info');
+  ipc.mockResolvedValue(result);
+  await click('.run');
+  await vi.waitFor(() => expect(get('.result')).toBeTruthy());
+  expect(ipc).toHaveBeenCalledTimes(2);
+  await click('.editor-tools button:last-child');
+  expect(get('.cm-searchMatch')).toBeNull();
+  const prefix = 'draft\n';
+  view.dispatch({
+    changes: { from: 0, insert: prefix },
+    selection: { anchor: prefix.length, head: prefix.length + clause.length },
+  });
+  await nextTick();
+  await click('.run');
+  await vi.waitFor(() => expect(ipc).toHaveBeenCalledTimes(3));
+  for (const [, args] of ipc.mock.calls.slice(1)) {
+    expect(
+      JSON.parse((args as { options: { body: string } }).options.body).query.bool.filter,
+    ).toContainEqual(JSON.parse(clause));
+  }
 });

@@ -59,11 +59,15 @@ describe('mobile read-only search', () => {
   it('uses the same TLS and auth options for discovery, search and details', async () => {
     ipc
       .mockResolvedValueOnce(
-        ok({ indices: [{ name: 'a' }, { name: 'a' }], aliases: [{ name: 'b' }] }),
+        ok({
+          indices: [{ name: 'a' }, { name: 'a' }],
+          aliases: [{ name: 'b' }],
+          data_streams: [{ name: 'logs' }],
+        }),
       )
       .mockResolvedValueOnce(ok({ hits: { total: { value: 1, relation: 'eq' }, hits: [hit] } }))
       .mockResolvedValueOnce(ok({ hits: { hits: [hit] } }));
-    expect(await discover(target)).toEqual(['a', 'b']);
+    expect(await discover(target)).toEqual({ indices: ['a'], aliases: ['b'], streams: ['logs'] });
     const result = await search(target, draft);
     expect(await readDocument(target, { ...result.hits[0], target: 'logs-alias' })).toEqual(
       hit._source,
@@ -174,5 +178,18 @@ describe('mobile read-only search', () => {
     await expect(discover(target)).rejects.toThrow('certificate');
     await expect(discover(target)).rejects.toThrow('authentication');
     await expect(discover(target)).rejects.toThrow('offline');
+  });
+});
+
+it('preserves the read-only DSL boundary for selected queries and documents without a timestamp', () => {
+  const dsl = '{"query":{"term":{"level":"warn"}}}';
+  expect(searchBody({ ...draft, dsl }, 1)).toMatchObject({
+    query: { bool: { filter: [expect.anything(), { term: { level: 'warn' } }] } },
+  });
+  expect(() => searchBody({ ...draft, dsl: '{"query":{"script":"x"}}' }, 1)).toThrow('invalidDsl');
+  expect(() => searchBody({ ...draft, dsl: dsl + ' '.repeat(4096) }, 1)).toThrow('invalidDsl');
+  expect(searchBody({ ...draft, browse: true }, 1)).toMatchObject({
+    sort: ['_doc'],
+    query: { bool: { filter: [] } },
   });
 });
