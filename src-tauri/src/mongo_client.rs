@@ -968,9 +968,31 @@ async fn execute_statement(
     }
 }
 
+fn saved_target(
+    saved: &Value,
+    requested: MongoConnectionConfig,
+    revision: Option<&str>,
+    route: Option<Value>,
+) -> Result<(MongoConnectionConfig, Option<Value>), String> {
+    crate::common::safety::verify_revision(saved, revision)?;
+    let mut config: MongoConnectionConfig =
+        serde_json::from_value(saved.clone()).map_err(|_| "Invalid saved MongoDB configuration")?;
+    let tunnel = saved.get("sshTunnel").filter(|t| !t.is_null()).cloned();
+    if saved["type"] != "MONGODB"
+        || remote_target(&config) != remote_target(&requested)
+        || (route.as_ref().is_some_and(|r| r["enabled"] == true) && route != tunnel)
+    {
+        return Err("MongoDB target changed. Reopen the connection.".into());
+    }
+    config.database = requested.database;
+    Ok((config, tunnel))
+}
+
 #[tauri::command]
-pub async fn mongo_execute_query(
-    app: tauri::AppHandle,
+pub async fn mongo_execute_query<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    connection_id: String,
+    revision: Option<String>,
     config: MongoConnectionConfig,
     code: String,
     ssh_tunnel: Option<serde_json::Value>,
@@ -978,6 +1000,32 @@ pub async fn mongo_execute_query(
     use crate::common::response::ApiResponse;
     use crate::common::ssh_bridge::resolve_ssh_tunnel;
 
+    let saved =
+        crate::common::connection_resolver::ConnectionResolver::resolve(&app, &connection_id)?;
+    let (config, ssh_tunnel) = saved_target(&saved, config, revision.as_deref(), ssh_tunnel)?;
+    let statements = split_statements(&code)
+        .iter()
+        .map(|s| parse_statement(s))
+        .collect::<Result<Vec<_>, _>>()?;
+    let read = !statements.is_empty()
+        && statements.iter().all(|s| match s.method.as_str() {
+            "find" | "findOne" | "countDocuments" | "estimatedDocumentCount" | "distinct" => true,
+            "aggregate" => s
+                .args
+                .first()
+                .and_then(|arg| parse_json_arg(arg).ok())
+                .is_some_and(|v| crate::common::safety::pipeline_read(&v)),
+            _ => false,
+        });
+    let checked_target = crate::common::safety::guard(
+        &app,
+        &saved,
+        "Editor",
+        "MongoDB",
+        &serde_json::json!({"database":config.database,"statement":code}),
+        read,
+    )
+    .await?;
     let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
     let (remote_host, remote_port) = remote_target(&config);
     let endpoint =
@@ -985,6 +1033,7 @@ pub async fn mongo_execute_query(
     let tp = endpoint
         .local_port
         .filter(|_| endpoint.socks5_port.is_none());
+    checked_target.ensure_current(&app)?;
     let client = match build_client_tunneled(&config, tp, endpoint.socks5_port).await {
         Ok(c) => c,
         Err(e) => {
@@ -997,17 +1046,13 @@ pub async fn mongo_execute_query(
         .clone()
         .unwrap_or_else(|| "test".to_string());
 
-    let statements = split_statements(&code);
     if statements.is_empty() {
         return Ok(ApiResponse::err(400, "No valid statements found"));
     }
 
     let mut last_result: Value = Value::Null;
-    for stmt_str in statements {
-        let stmt = match parse_statement(&stmt_str) {
-            Ok(p) => p,
-            Err(e) => return Ok(ApiResponse::err(400, e)),
-        };
+    for stmt in statements {
+        checked_target.ensure_current(&app)?;
         match execute_statement(&client, &db_name, stmt).await {
             Ok(result) => last_result = result,
             Err(e) => return Ok(ApiResponse::err(400, e)),
@@ -1039,8 +1084,10 @@ async fn build_client_tunneled(
 }
 
 #[tauri::command]
-pub async fn mongo_export_documents(
-    app: tauri::AppHandle,
+pub async fn mongo_export_documents<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    connection_id: String,
+    revision: Option<String>,
     config: MongoConnectionConfig,
     collection: String,
     filter: Option<String>,
@@ -1057,9 +1104,14 @@ pub async fn mongo_export_documents(
         "Import/Export",
     )?;
 
+    let saved =
+        crate::common::connection_resolver::ConnectionResolver::resolve(&app, &connection_id)?;
+    let (config, ssh_tunnel) = saved_target(&saved, config, revision.as_deref(), ssh_tunnel)?;
+    let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
     let (remote_host, remote_port) = remote_target(&config);
     let endpoint =
         resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &remote_host, remote_port, false).await?;
+    crate::common::safety::CheckedTarget::new(&saved, Value::Null).ensure_current(&app)?;
     let result = {
         let client = build_client_tunneled(
             &config,
@@ -1136,8 +1188,11 @@ pub async fn mongo_export_documents(
 }
 
 #[tauri::command]
-pub async fn mongo_import_documents(
-    app: tauri::AppHandle,
+pub async fn mongo_import_documents<R: tauri::Runtime>(
+    import_batch: Option<crate::common::imports::ImportBatch>,
+    app: tauri::AppHandle<R>,
+    connection_id: String,
+    revision: Option<String>,
     config: MongoConnectionConfig,
     collection: String,
     documents: Vec<String>,
@@ -1152,9 +1207,33 @@ pub async fn mongo_import_documents(
         "Import/Export",
     )?;
 
+    let saved =
+        crate::common::connection_resolver::ConnectionResolver::resolve(&app, &connection_id)?;
+    let (config, ssh_tunnel) = saved_target(&saved, config, revision.as_deref(), ssh_tunnel)?;
+    let checked_target = if let Some(batch) = import_batch {
+        batch.mongo(
+            &saved,
+            config.database.as_deref().unwrap_or("test"),
+            &collection,
+            upsert.unwrap_or(false),
+            documents.len(),
+        )?
+    } else {
+        let proposal = serde_json::json!({
+            "database":config.database,
+            "collection":collection,
+            "count":documents.len(),
+            "upsert":upsert,
+            "documents":documents
+        });
+        crate::common::safety::guard(&app, &saved, "Import", "MongoDB import", &proposal, false)
+            .await?
+    };
+    let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
     let (remote_host, remote_port) = remote_target(&config);
     let endpoint =
         resolve_ssh_tunnel(&app, ssh_tunnel.as_ref(), &remote_host, remote_port, false).await?;
+    checked_target.ensure_current(&app)?;
     let client = match build_client_tunneled(
         &config,
         endpoint
@@ -1260,6 +1339,94 @@ pub async fn mongo_import_documents(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn export_and_import_share_the_saved_mongo_target_and_revision() {
+        use serde_json::json;
+        use tauri_plugin_store::StoreExt;
+        let app = crate::common::test_app();
+        let handle = || app.handle().clone();
+        let saved = json!({"id":1,"type":"MONGODB","revision":"v1","host":"localhost","port":27017,
+            "auth":{"kind":"none"},"database":"source","readOnly":true});
+        handle()
+            .store(".store.dat")
+            .unwrap()
+            .set("connections", json!([saved]));
+        let mut request = saved.clone();
+        request["database"] = json!("selected");
+        request["tls"] = json!(false);
+        request["auth"] = json!({"kind":"scram","username":"draft","password":"ignored"});
+        let config = || serde_json::from_value::<MongoConnectionConfig>(request.clone()).unwrap();
+        let (actual, route) = saved_target(&saved, config(), Some("v1"), None).unwrap();
+        assert!(matches!(actual.auth, MongoAuth::None));
+        assert_eq!(actual.database.as_deref(), Some("selected"));
+        assert!(actual.tls.is_none() && route.is_none());
+        assert!(saved_target(&saved, config(), Some("v1"), Some(json!({"enabled":true}))).is_err());
+        for rev in [None, Some("old".into())] {
+            assert!(mongo_export_documents(
+                handle(),
+                "1".into(),
+                rev,
+                config(),
+                "orders".into(),
+                None,
+                None,
+                None,
+                None,
+                None
+            )
+            .await
+            .is_err());
+        }
+        let mut moved = config();
+        moved.port += 1;
+        assert!(mongo_export_documents(
+            handle(),
+            "1".into(),
+            Some("v1".into()),
+            moved,
+            "orders".into(),
+            None,
+            None,
+            None,
+            None,
+            None
+        )
+        .await
+        .is_err());
+        let error = mongo_import_documents(
+            None,
+            handle(),
+            "1".into(),
+            Some("v1".into()),
+            config(),
+            "orders".into(),
+            vec!["{}".into()],
+            Some(false),
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(error.contains("READ_ONLY"));
+        for code in [
+            "db.orders.find({}); db.orders.deleteMany({})",
+            r#"db.orders.aggregate([{"$out":"other"}])"#,
+        ] {
+            let error = mongo_execute_query(
+                handle(),
+                "1".into(),
+                Some("v1".into()),
+                config(),
+                code.into(),
+                None,
+            )
+            .await
+            .err()
+            .unwrap();
+            assert!(error.contains("READ_ONLY"), "{error}");
+        }
+    }
 
     fn uri_config(uri: &str) -> MongoConnectionConfig {
         MongoConnectionConfig {

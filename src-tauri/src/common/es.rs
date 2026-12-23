@@ -1,6 +1,19 @@
 use base64::Engine;
 use serde_json::Value;
 
+fn http_scheme(raw: &str) -> Option<&'static str> {
+    ["https", "http"]
+        .into_iter()
+        .find(|s| s.eq_ignore_ascii_case(raw))
+}
+
+pub(crate) fn split_host(raw: &str) -> (Option<&'static str>, &str) {
+    let raw = raw.trim();
+    raw.split_once("://")
+        .and_then(|(scheme, host)| http_scheme(scheme).map(|scheme| (Some(scheme), host)))
+        .unwrap_or((None, raw))
+}
+
 pub(crate) fn build_es_base_url(config: &Value) -> Result<String, String> {
     let host_raw = config
         .get("host")
@@ -10,24 +23,16 @@ pub(crate) fn build_es_base_url(config: &Value) -> Result<String, String> {
         .get("port")
         .and_then(|v| v.as_u64())
         .ok_or("Missing port in connection config")?;
-    let trimmed = host_raw.trim();
-    let protocol_field = config.get("protocol").and_then(|v| v.as_str());
-    let protocol = if trimmed.starts_with("https://") {
-        "https"
-    } else if trimmed.starts_with("http://") {
-        "http"
-    } else if protocol_field == Some("https") {
-        "https"
-    } else if protocol_field == Some("http") {
-        "http"
-    } else if get_es_ssl_flag(config) {
-        "https"
-    } else {
-        "http"
-    };
-    let host = trimmed
-        .trim_start_matches("http://")
-        .trim_start_matches("https://");
+    let (scheme, host) = split_host(host_raw);
+    let protocol = scheme
+        .or_else(|| config["protocol"].as_str().and_then(http_scheme))
+        .unwrap_or_else(|| {
+            if get_es_ssl_flag(config) {
+                "https"
+            } else {
+                "http"
+            }
+        });
     if host.is_empty() {
         return Err("Host is empty after trimming URL scheme".to_string());
     }

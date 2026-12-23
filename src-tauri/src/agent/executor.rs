@@ -22,6 +22,23 @@ pub(crate) struct DocKitToolExecutor {
 
 #[async_trait]
 impl ToolExecutor for DocKitToolExecutor {
+    fn tool_timeout_secs(&self, name: &str) -> Option<u64> {
+        // The runtime includes interactive approval in the execution deadline.
+        (!crate::common::safety::capability_read(name, &Value::Null))
+            .then_some(crate::common::safety::APPROVAL_SECONDS + 60)
+    }
+
+    fn is_tool_idempotent(
+        &self,
+        name: &str,
+        risk: Option<data_studio_agent::capabilities::types::RiskLevel>,
+    ) -> bool {
+        matches!(
+            risk,
+            Some(data_studio_agent::capabilities::types::RiskLevel::Safe)
+        ) && crate::common::safety::capability_read(name, &Value::Null)
+    }
+
     fn prepare(
         &self,
         tool_name: &str,
@@ -70,5 +87,40 @@ impl ToolExecutor for DocKitToolExecutor {
                 truncated,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use data_studio_agent::{capabilities::types::RiskLevel, storage::db::AgentDb};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn write_capable_tools_allow_review_without_automatic_replay() {
+        let executor = DocKitToolExecutor {
+            access: crate::ai_permissions::AgentAccess {
+                session_id: "test".into(),
+                studio: false,
+                connections: HashMap::new(),
+                db: AgentDb(Arc::new(Mutex::new(
+                    rusqlite::Connection::open_in_memory().unwrap(),
+                ))),
+            },
+        };
+        for name in [
+            "dynamo__execute_query",
+            "mongo__aggregate",
+            "es__bulk",
+            "unknown",
+        ] {
+            assert!(
+                executor.tool_timeout_secs(name).unwrap() > crate::common::safety::APPROVAL_SECONDS
+            );
+            assert!(!executor.is_tool_idempotent(name, Some(RiskLevel::Safe)));
+        }
+        assert_eq!(executor.tool_timeout_secs("es__search"), None);
+        assert!(executor.is_tool_idempotent("es__search", Some(RiskLevel::Safe)));
+        assert!(!executor.is_tool_idempotent("es__search", Some(RiskLevel::Elevated)));
     }
 }

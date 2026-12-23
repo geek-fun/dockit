@@ -129,14 +129,90 @@ fn categorize_request_error(e: &reqwest::Error) -> (&'static str, String) {
     )
 }
 
+fn request_target(
+    url: &str,
+    saved: Option<&Value>,
+    revision: Option<&str>,
+) -> Result<url::Url, String> {
+    let expected = saved
+        .map(|saved| -> Result<_, String> {
+            if saved["authType"] == "aws" {
+                return Err("Use the signed AWS request path".into());
+            }
+            crate::common::safety::verify_revision(saved, revision)?;
+            url::Url::parse(&crate::common::es::build_es_base_url(saved)?)
+                .map_err(|_| "Invalid saved endpoint".into())
+        })
+        .transpose()?;
+    let target = if crate::common::es::split_host(url).0.is_some() {
+        url::Url::parse(url)
+    } else {
+        let scheme = expected.as_ref().map_or("http", url::Url::scheme);
+        url::Url::parse(&format!("{scheme}://{url}"))
+    }
+    .map_err(|_| "Invalid target URL")?;
+    if expected.is_some_and(|base| target.origin() != base.origin()) {
+        return Err("The saved connection changed. Reopen it before continuing.".into());
+    }
+    Ok(target)
+}
+
 #[tauri::command]
-pub async fn fetch_api(
-    app: tauri::AppHandle,
+pub async fn fetch_api<R: tauri::Runtime>(
+    import_batch: Option<crate::common::imports::ImportBatch>,
+    app: tauri::AppHandle<R>,
     url: String,
     options: FetchApiOptions,
+    connection_id: Option<String>,
+    revision: Option<String>,
     ssh_tunnel: Option<Value>,
     entitlement: tauri::State<'_, crate::entitlement::EntitlementState>,
 ) -> Result<String, String> {
+    let saved = connection_id
+        .as_deref()
+        .map(|id| crate::common::connection_resolver::ConnectionResolver::resolve(&app, id))
+        .transpose()?;
+    let target = request_target(&url, saved.as_ref(), revision.as_deref())?;
+    let url = target.to_string();
+    let mut checked = None;
+    let read = crate::common::safety::search_read(&options.method, target.path());
+    if let Some(saved) = saved {
+        let checked_target = if let Some(batch) = import_batch {
+            if target.query().is_some()
+                || target.fragment().is_some()
+                || !target.username().is_empty()
+                || target.password().is_some()
+                || options
+                    .agent
+                    .http_proxy
+                    .as_deref()
+                    .is_some_and(|p| !p.is_empty())
+                || ssh_tunnel.as_ref().filter(|t| t["enabled"] == true)
+                    != saved.get("sshTunnel").filter(|t| t["enabled"] == true)
+            {
+                return Err("Import route does not match the saved connection".into());
+            }
+            batch.search(
+                &saved,
+                &options.method,
+                target.path(),
+                options.body.as_deref(),
+            )?
+        } else {
+            crate::common::safety::guard(
+                &app,
+                &saved,
+                "Editor",
+                &format!("{} {}", options.method, target.path()),
+                &json!({"body":options.body}),
+                read,
+            )
+            .await?
+        };
+        checked = Some(checked_target);
+    } else if !read {
+        return Err("Select a saved connection before running this request".into());
+    }
     let ssh_tunnel = crate::common::ssh_bridge::effective_ssh_tunnel(&app, ssh_tunnel);
     let (final_url, tunnel) = if let Some(ref ssh_config) = ssh_tunnel {
         resolve_url_via_ssh(&app, &url, ssh_config).await?
@@ -152,6 +228,9 @@ pub async fn fetch_api(
         crate::entitlement::ensure_local_ultimate(&entitlement, "HTTP/SOCKS proxy")?;
     }
 
+    if let Some(checked_target) = checked {
+        checked_target.ensure_current(&app)?;
+    }
     fetch_raw(&final_url, &options, tunnel, None).await
 }
 
@@ -311,8 +390,8 @@ async fn fetch_raw(
 /// endpoint via a DNS override. When tunneled, the URL port is rewritten
 /// to the local tunnel port: reqwest always uses the URL port for the
 /// connection (the resolve() override only replaces the IP).
-async fn resolve_url_via_ssh(
-    app: &tauri::AppHandle,
+async fn resolve_url_via_ssh<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
     url: &str,
     ssh_config: &Value,
 ) -> Result<(String, Option<TunnelTarget>), String> {
@@ -583,4 +662,98 @@ mod tests {
             assert!(result.unwrap().contains("\"ip\":\"ok\""));
         }
     }
+}
+
+#[test]
+fn legacy_requests_inherit_the_saved_scheme_and_still_check_origin() {
+    let mut saved =
+        json!({"host":"search.example","port":9200,"sslCertVerification":true,"revision":"v1"});
+    let url = "search.example:9200/_search";
+    assert_eq!(request_target(url, None, None).unwrap().scheme(), "http");
+    assert_eq!(
+        request_target(url, Some(&saved), Some("v1"))
+            .unwrap()
+            .scheme(),
+        "https"
+    );
+    for invalid in [
+        "http://search.example:9200",
+        "other.example:9200",
+        "search.example:80",
+    ] {
+        assert!(request_target(invalid, Some(&saved), Some("v1")).is_err());
+    }
+    assert!(request_target(url, Some(&saved), None).is_err());
+    saved["protocol"] = json!("http");
+    assert_eq!(
+        request_target(url, Some(&saved), Some("v1"))
+            .unwrap()
+            .scheme(),
+        "http"
+    );
+    saved["authType"] = json!("aws");
+    assert!(request_target(url, Some(&saved), Some("v1")).is_err());
+}
+
+#[tokio::test]
+async fn bulk_import_rechecks_the_saved_connection_before_sending() {
+    use crate::common::imports::{begin_import, finish_import};
+    use tauri::{Listener, Manager};
+    use tauri_plugin_store::StoreExt;
+    use wiremock::{
+        matchers::{method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+    let app = crate::common::test_app();
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/_bulk"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[]})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    app.listen_any("write-approval", |event| {
+        let info: Value = serde_json::from_str(event.payload()).unwrap();
+        crate::common::safety::resolve_write_approval(
+            info["requestId"].as_str().unwrap().into(),
+            true,
+        )
+        .unwrap();
+    });
+    let mut saved = json!({"type":"ELASTICSEARCH","id":1,"host":"127.0.0.1",
+        "port":server.address().port(),"revision":"v1","protectedMode":true});
+    let store = app.store(".store.dat").unwrap();
+    store.set("connections", json!([saved]));
+    let plan = serde_json::from_value(
+        json!({"engine":"ELASTICSEARCH","target":"orders","append":false,
+        "connectionId":"1","revision":"v1","fileName":"example.json","sample":{},"limit":2}),
+    )
+    .unwrap();
+    let id = begin_import(app.handle().clone(), plan).await.unwrap();
+    let request = |seq, index| {
+        fetch_api(
+            Some(serde_json::from_value(json!({"id":id,"sequence":seq})).unwrap()),
+            app.handle().clone(),
+            format!("{}/_bulk", server.address()),
+            FetchApiOptions {
+                method: "POST".into(),
+                headers: HashMap::new(),
+                body: Some(format!("{}\n{{}}\n", json!({"index":{"_index":index}}))),
+                agent: Agent {
+                    ssl: false,
+                    http_proxy: None,
+                },
+            },
+            Some("1".into()),
+            Some("v1".into()),
+            None,
+            app.state(),
+        )
+    };
+    assert!(request(0, "wrong").await.is_err());
+    request(0, "orders").await.unwrap();
+    saved["readOnly"] = json!(true);
+    store.set("connections", json!([saved]));
+    assert!(request(1, "orders").await.is_err());
+    finish_import(id).unwrap();
 }

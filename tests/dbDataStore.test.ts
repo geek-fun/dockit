@@ -256,3 +256,82 @@ it('matches numeric cache rows when the delete key is an exact string', async ()
   expect(store.dynamoData.queryData.data).toEqual([]);
   expect(store.dynamoData.queryData.attributeTypes).toEqual([]);
 });
+
+it('uses GSI key types and removes stale operands when an operator changes', async () => {
+  vi.mocked(useConnectionStore).mockReturnValueOnce({
+    queryTable,
+    getDynamoIndexOrTableOption: () => [
+      {
+        label: 'GSI - events',
+        value: 'events',
+        partitionKeyName: 'pk',
+        partitionKeyType: 'N',
+        sortKeyName: 'sk',
+        sortKeyType: 'B',
+      },
+    ],
+  } as unknown as ReturnType<typeof useConnectionStore>);
+  queryTable.mockResolvedValueOnce({
+    items: [],
+    scanned_count: 5,
+    count: 0,
+    consumed_capacity: 1.5,
+  });
+  const store = useDbDataStore();
+  await store.getDynamoData(connection, {
+    tableName: 'qa',
+    index: 'GSI - events',
+    partitionKey: '9007199254740993',
+    sortKey: 'YQ==',
+    sortEnd: 'eg==',
+    sortOperator: 'between',
+    filters: [{ key: 'tag', operator: 'attribute_exists', value: 'old', value2: 'old' }],
+  });
+  expect(queryTable).toHaveBeenCalledWith(
+    connection,
+    expect.objectContaining({
+      indexName: 'events',
+      partitionKey: { name: 'pk', value: '9007199254740993', type: 'N' },
+      sortKey: { name: 'sk', type: 'B', value: 'YQ==', operator: 'between', value2: 'eg==' },
+      filters: [{ key: 'tag', operator: 'attribute_exists' }],
+    }),
+  );
+  expect(store.dynamoData.queryData.stats).toEqual({ evaluated: 5, returned: 0, capacity: 1.5 });
+});
+
+it('discards late responses even when both identities queried the same table', async () => {
+  let finish: (_value: unknown) => void = () => undefined;
+  queryTable
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({ items: [{ id: 'B' }], count: 1 });
+  const store = useDbDataStore();
+  const query = { tableName: 'qa', index: 'Table - qa' };
+  const initial = store.getDynamoData(connection, query);
+  await store.getDynamoData({ ...connection, id: 2 }, query);
+  finish({ items: [{ id: 'A' }], count: 1 });
+  await initial;
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 'B' }]);
+});
+
+it('isolates form inputs and result rows per tab and discards them for a changed identity', () => {
+  const store = useDbDataStore();
+  const first = {},
+    second = {};
+  store.bindDynamoPanel(first, connection, 'qa');
+  store.dynamoData.uiQueryForm.partitionKey = 'customer A';
+  store.dynamoData.queryData.data = [{ id: 1 }];
+  store.bindDynamoPanel(second, connection, 'qa');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBeNull();
+  expect(store.dynamoData.queryData.data).toBeUndefined();
+  store.dynamoData.uiQueryForm.partitionKey = 'customer B';
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBe('customer A');
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 1 }]);
+  store.bindDynamoPanel(first, { ...connection, revision: 'new' }, 'qa');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBeNull();
+  expect(store.dynamoData.queryData.data).toBeUndefined();
+});

@@ -33,6 +33,11 @@ async fn execute_es_request(
     config: &Value,
     extra_root_certs: Option<Vec<reqwest::Certificate>>,
 ) -> Result<Value, String> {
+    if config["authType"] == "aws" {
+        let raw = crate::common::opensearch::execute(config, method, path, body, extra_root_certs)
+            .await?;
+        return serde_json::from_str(&raw).map_err(|_| "Invalid OpenSearch response".into());
+    }
     let ssl = crate::common::es::get_es_ssl_flag(config);
     let mut headers = crate::common::es::build_es_headers(config);
     let tunnel_original_host = config
@@ -392,6 +397,13 @@ fn format_indices(mut response: Value, include_system: bool) -> String {
         (is_system_index(a), a).cmp(&(is_system_index(b), b))
     });
 
+    if crate::common::format::EDITOR_RESPONSE
+        .try_with(|_| ())
+        .is_ok()
+    {
+        return response.to_string();
+    }
+
     // Reserve space for the status, array delimiters and truncation flag.
     let mut remaining = TOOL_OUTPUT_MAX_BYTES - 64;
     for (i, row) in rows.iter().enumerate() {
@@ -414,6 +426,15 @@ impl CapabilityHandler for EsCatIndices {
     ) -> Result<String, String> {
         let config =
             connection_config.ok_or_else(|| "ES requires a connection config".to_string())?;
+        if config["authType"] == "aws" {
+            if let Some(target) = config["targetIndex"].as_str().filter(|s| !s.is_empty()) {
+                return Ok(serde_json::json!({
+                    "status": 200, "data": [{"index": target, "manual": true}],
+                    "message": "Configured target only. Access has not been probed."
+                })
+                .to_string());
+            }
+        }
         let include_system = args
             .get("include_system")
             .and_then(|v| v.as_bool())
@@ -1588,6 +1609,21 @@ mod tests {
         let result = handler.handle(&args, Some(&mock_config(&server))).await;
         assert!(result.is_ok(), "got: {:?}", result.err());
         assert!(result.unwrap().contains("acknowledged"));
+    }
+
+    #[tokio::test]
+    async fn configured_alias_skips_global_listing() {
+        use super::CapabilityHandler;
+        let config = serde_json::json!({"authType":"aws","targetIndex":"orders"});
+        let raw = super::EsCatIndices
+            .handle(&serde_json::json!({}), Some(&config))
+            .await
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            result["data"],
+            serde_json::json!([{"index":"orders","manual":true}])
+        );
     }
 
     #[test]

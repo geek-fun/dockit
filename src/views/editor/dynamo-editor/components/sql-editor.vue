@@ -55,7 +55,7 @@
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" class="w-36">
-                <DropdownMenuItem @click="handleEdit(row)">
+                <DropdownMenuItem v-if="canChange(row)" @click="handleEdit(row)">
                   <span class="i-carbon-edit h-3.5 w-3.5 mr-2" />
                   {{ $t('editor.dynamo.editItem') }}
                 </DropdownMenuItem>
@@ -67,8 +67,9 @@
                   <span class="i-carbon-csv h-3.5 w-3.5 mr-2" />
                   {{ $t('editor.copyCsv') }}
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
+                <DropdownMenuSeparator v-if="canChange(row)" />
                 <DropdownMenuItem
+                  v-if="canChange(row)"
                   class="text-destructive focus:text-destructive"
                   @click="handleDeleteClick(row)"
                 >
@@ -101,6 +102,8 @@
   <edit-item
     v-model:show="showEditModal"
     :item="editingItem"
+    :target="[activeConnection?.name, activePanel?.activeTable].filter(Boolean).join(' · ')"
+    :busy="loadingRef"
     :attribute-types="editingAttributeTypes"
     :partition-key-name="partitionKeyName"
     :partition-key-type="partitionKeyType"
@@ -164,6 +167,7 @@ import DeleteConfirmModal from './delete-confirm-modal.vue';
 import { usePartiqlPagination } from '../composables';
 import {
   buildDynamoKeys,
+  editablePartiqlTable,
   describeSchemaError,
   flattenDynamoColumns,
   formatDynamoCell,
@@ -371,7 +375,7 @@ const executePartiqlStatement = async (
       statement.match(/INTO\s+"([^"]+)"/i) ??
       statement.match(/UPDATE\s+"([^"]+)"/i) ??
       statement.match(/DELETE\s+FROM\s+"([^"]+)"/i);
-    return match?.[1] ?? activePanel.value?.activeTable;
+    return editablePartiqlTable(statement) ?? match?.[1] ?? activePanel.value?.activeTable;
   })();
   if (!tableName) {
     message.error(lang.t('dialogOps.noActiveTable'));
@@ -381,13 +385,17 @@ const executePartiqlStatement = async (
   }
 
   try {
-    await dbDataStore.executePartiqlStatement(
-      activeConnection.value as DynamoDBConnection,
-      tableName,
-      statement,
-      { nextToken, mode },
-    );
+    const connection = activeConnection.value as DynamoDBConnection;
+    const panel = activePanel.value;
+    await dbDataStore.executePartiqlStatement(connection, tableName, statement, {
+      nextToken,
+      mode,
+    });
 
+    if (activePanel.value !== panel || activeConnection.value !== connection) {
+      loadingBar.finish();
+      return false;
+    }
     if (isFreshQuery) {
       historyStore.addEntry({
         databaseType: DatabaseType.DYNAMODB,
@@ -636,6 +644,15 @@ const showEditModal = ref(false);
 const editingItem = ref<Record<string, unknown> | null>(null);
 const editingAttributeTypes = ref<Record<string, string>>({});
 
+const canChange = (row: Record<string, unknown>): boolean =>
+  !activeConnection.value?.readOnly &&
+  !!partitionKeyName.value &&
+  !!activePanel.value?.activeTable &&
+  editablePartiqlTable(partiqlData.value.lastExecutedStatement) ===
+    activePanel.value?.activeTable &&
+  Object.prototype.hasOwnProperty.call(row, partitionKeyName.value) &&
+  (!sortKeyName.value || Object.prototype.hasOwnProperty.call(row, sortKeyName.value));
+
 const handleEdit = async (row: Record<string, unknown>) => {
   editingItem.value = row;
   editingAttributeTypes.value =
@@ -646,6 +663,22 @@ const handleEdit = async (row: Record<string, unknown>) => {
 // Delete state
 const showDeleteModal = ref(false);
 const deletingKeys = ref<DynamoKey[]>([]);
+
+watch(
+  [
+    () => activePanel.value,
+    () => activePanel.value?.activeTable,
+    () => activeConnection.value?.revision,
+    () => activeConnection.value?.id,
+    () => partiqlData.value.data,
+  ],
+  () => {
+    showDeleteModal.value = false;
+    showEditModal.value = false;
+    editingItem.value = null;
+    deletingKeys.value = [];
+  },
+);
 
 const handleDeleteClick = (row: Record<string, unknown>) => {
   deletingKeys.value = buildDynamoKeys(
@@ -690,14 +723,22 @@ const handleEditSubmit = async (
   keys: AttributeItem[],
   attributes: AttributeItem[],
   removed: string[],
+  expected: AttributeItem[],
 ) => {
-  if (!activeConnection.value) return;
+  if (
+    !showEditModal.value ||
+    !activeConnection.value ||
+    !editingItem.value ||
+    !canChange(editingItem.value)
+  )
+    return;
   const tableName = activePanel.value?.activeTable;
   if (!tableName) return;
 
   try {
     loadingRef.value = true;
     loadingBar.start();
+    const snapshot = partiqlData.value;
     const { updateItem } = useConnectionStore();
     await updateItem(
       activeConnection.value as DynamoDBConnection,
@@ -705,11 +746,19 @@ const handleEditSubmit = async (
       keys,
       attributes,
       removed,
+      expected,
     );
+    if (snapshot !== partiqlData.value || tableName !== activePanel.value?.activeTable) {
+      loadingBar.finish();
+      return;
+    }
     message.success(lang.t('editor.dynamo.updateItemSuccess'));
     showEditModal.value = false;
     // Refresh results by re-executing the last statement
-    if (partiqlData.value.lastExecutedStatement) {
+    if (
+      partiqlData.value.lastExecutedStatement &&
+      /^\s*select\b/i.test(partiqlData.value.lastExecutedStatement)
+    ) {
       await executePartiqlStatement(partiqlData.value.lastExecutedStatement);
     }
     loadingBar.finish();

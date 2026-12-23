@@ -9,6 +9,7 @@ pub static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 pub mod agent;
 pub mod agent_adapters;
 pub(crate) mod ai_permissions;
+mod aws_login;
 pub mod capabilities;
 pub mod common;
 pub mod db;
@@ -43,14 +44,15 @@ use agent_adapters::{
     get_all_tools, get_tool_full_result, list_llm_models, run_agent_loop, run_agent_step,
     validate_llm_config,
 };
+use aws_login::{
+    aws_assume_role, aws_list_profiles, aws_list_profiles_with_roles, aws_sso_cancel,
+    aws_sso_get_role_credentials, aws_sso_list_accounts, aws_sso_list_roles, aws_sso_poll_token,
+    aws_sso_start_device_auth,
+};
 use capabilities::commands::{get_available_tools, invoke_capability};
 use data_studio_agent as lib;
 use data_studio_agent::storage;
-use dynamo_client::{
-    aws_assume_role, aws_list_profiles, aws_list_profiles_with_roles, aws_sso_get_role_credentials,
-    aws_sso_list_accounts, aws_sso_list_roles, aws_sso_poll_token, aws_sso_start_device_auth,
-    dynamo_test_connection,
-};
+use dynamo_client::dynamo_test_connection;
 use fetch_client::fetch_api;
 use file_api::{get_file_info, read_file_batch};
 use mongo_client::{
@@ -168,8 +170,18 @@ pub fn run() {
             get_available_tools,
             fetch_api,
             aws_list_profiles,
+            common::imports::begin_import,
+            common::imports::finish_import,
+            common::safety::resolve_write_approval,
+            common::aws_discovery::aws_discover_search,
+            common::opensearch::aws_search_request,
+            common::aws::aws_store_identity,
+            common::aws::aws_verify_identity,
+            common::aws::aws_dismiss_recovery,
+            common::aws::aws_forget_identity,
             aws_assume_role,
             aws_sso_start_device_auth,
+            aws_sso_cancel,
             aws_sso_poll_token,
             aws_sso_get_role_credentials,
             aws_sso_list_accounts,
