@@ -75,11 +75,7 @@ fn probe_model(model: &str) -> String {
 }
 
 fn redact_secret(message: String, api_key: &str) -> String {
-    if api_key.is_empty() {
-        message
-    } else {
-        message.replace(api_key, "[REDACTED]")
-    }
+    data_studio_agent::common::http_client::sanitize_secret_text(&message, &[api_key])
 }
 
 fn credential_result(status: u16) -> Result<bool, String> {
@@ -99,8 +95,9 @@ async fn validate_cloudgpu_credentials(
     proxy_mode: Option<String>,
     base_url: Option<&str>,
 ) -> Result<bool, String> {
-    let authorization = HeaderValue::from_str(&format!("Bearer {api_key}"))
+    let mut authorization = HeaderValue::from_str(&format!("Bearer {api_key}"))
         .map_err(|_| "Invalid API key.".to_string())?;
+    authorization.set_sensitive(true);
     let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30));
@@ -254,6 +251,58 @@ mod tests {
             "key [REDACTED] leaked"
         );
         assert_eq!(redact_secret("short key".into(), "short"), "[REDACTED] key");
+    }
+
+    #[test]
+    fn validation_errors_hide_proxy_credentials_and_keys_together() {
+        let message = redact_secret(
+            "request via socks5h://user:proxy-secret@example.test:1234 failed for test-key".into(),
+            "test-key",
+        );
+        assert_eq!(
+            message,
+            "request via socks5h://[REDACTED]@example.test:1234 failed for [REDACTED]"
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_proxy_mode_cannot_fall_back_to_direct_requests() {
+        let server = MockServer::start().await;
+        let result = validate_cloudgpu_credentials(
+            "key",
+            "",
+            None,
+            Some("other".into()),
+            Some(&base_url(&server)),
+        )
+        .await;
+        assert_eq!(result.unwrap_err(), "Unknown proxy mode");
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn successful_http_status_requires_a_valid_chat_response() {
+        for body in [
+            r#"{"error":{"message":"failure"},"choices":[{"message":{}}]}"#,
+            "not JSON",
+            r#"{"choices":[{}]}"#,
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/v1/chat/completions"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+            let result = validate_cloudgpu_credentials(
+                "key",
+                "",
+                None,
+                Some("none".into()),
+                Some(&base_url(&server)),
+            )
+            .await;
+            assert_eq!(result.unwrap_err(), "Invalid provider response");
+        }
     }
 
     #[tokio::test]

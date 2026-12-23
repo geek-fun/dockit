@@ -170,8 +170,9 @@
             </div>
 
             <button
+              type="button"
               class="send-button"
-              :class="{ 'send-button--blocked': modelVerified === false }"
+              :class="{ 'send-button--blocked': !isLoading && modelVerified === false }"
               :disabled="disabled || (!isLoading && !canSend && modelVerified !== false)"
               :aria-label="
                 isLoading ? t('dataStudio.agent.stop') : t('dataStudio.agent.sendMessage')
@@ -940,6 +941,7 @@ onBeforeUnmount(() => {
 }
 
 .chat-toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;

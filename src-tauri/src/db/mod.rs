@@ -33,7 +33,9 @@ pub(crate) fn initialize_agent_db(db: &AgentDb) -> Result<(), String> {
     )
     .map_err(|e| format!("Failed to ensure query_history table: {}", e))?;
 
-    // Status changes during recovery must not reorder the conversation list.
+    // SqliteSessionStore::update_session_status also writes updated_at. Status changes
+    // must not reorder conversations. Clearing messages therefore records activity in
+    // a separate UPDATE. Startup recovery already leaves updated_at untouched.
     conn.execute_batch(
         "CREATE TRIGGER IF NOT EXISTS preserve_agent_session_activity
            AFTER UPDATE OF status ON agent_sessions
