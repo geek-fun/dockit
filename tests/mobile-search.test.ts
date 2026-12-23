@@ -193,3 +193,26 @@ it('preserves the read-only DSL boundary for selected queries and documents with
     query: { bool: { filter: [] } },
   });
 });
+
+it('rejects malformed filters and credentials before contacting a server', async () => {
+  expect(() => originFor('[:::]', '443')).toThrow('invalidHost');
+  expect(() => searchBody({ ...draft, minutes: 0 }, 0)).toThrow('invalidFilter');
+  expect(() => searchBody({ ...draft, filters: [{ field: 'x y', value: 0 }] }, 0)).toThrow(
+    'invalidFilter',
+  );
+  for (const fields of [{ username: 'name:pass' }, { secret: 'value\nnext' }, { secret: '' }]) {
+    await expect(search({ ...target, ...fields }, draft)).rejects.toThrow('invalidAuth');
+  }
+  expect(ipc).not.toHaveBeenCalled();
+});
+
+it('rejects error envelopes and results that cannot identify a document', async () => {
+  for (const data of [
+    { error: { reason: 'invalid' } },
+    { hits: { hits: [{ _id: '1' }] } },
+    { hits: { hits: null } },
+  ]) {
+    ipc.mockResolvedValueOnce(ok(data));
+    await expect(search(target, draft)).rejects.toThrow('failed');
+  }
+});

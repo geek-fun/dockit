@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { exists, mkdir } from '@tauri-apps/plugin-fs';
+import { exists, mkdir, readDir, readTextFile, writeTextFile, stat } from '@tauri-apps/plugin-fs';
 import { sourceFileApi } from '@/datasources/sourceFileApi';
 import mobile from '../src-tauri/capabilities/mobile.json';
 
@@ -18,6 +18,10 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   BaseDirectory: { AppData: 'AppData' },
   exists: vi.fn(),
   mkdir: vi.fn(),
+  readDir: vi.fn(),
+  readTextFile: vi.fn(),
+  writeTextFile: vi.fn(),
+  stat: vi.fn(),
 }));
 
 describe('mobile workspace scripts', () => {
@@ -48,5 +52,33 @@ describe('mobile workspace scripts', () => {
       expect(info?.path).toBe('/sandbox/.dockit/Books.search');
       expect(exists).toHaveBeenLastCalledWith('.dockit/Books.search', { baseDir: 'AppData' });
     }
+  });
+  it('creates nested folders and uses the same app-data scope for write, append and read', async () => {
+    const folder = '.dockit/archive';
+    const path = folder + '/Logs.search';
+    const scope = { baseDir: 'AppData' };
+    await sourceFileApi.createFolder('/sandbox/' + folder);
+    expect(mkdir).toHaveBeenCalledWith(folder, { ...scope, recursive: true });
+    await sourceFileApi.saveFile(path, 'first');
+    expect(writeTextFile).toHaveBeenCalledWith(path, 'first', { ...scope, append: false });
+    vi.mocked(exists).mockResolvedValue(true);
+    await sourceFileApi.saveFile(path, 'second', true);
+    expect(writeTextFile).toHaveBeenLastCalledWith(path, 'second', { ...scope, append: true });
+    vi.mocked(readTextFile).mockResolvedValue('firstsecond');
+    expect(await sourceFileApi.readFile(path)).toBe('firstsecond');
+    expect(readTextFile).toHaveBeenCalledWith(path, scope);
+  });
+  it('hides dotfiles and keeps scripts visible when file metadata is unavailable', async () => {
+    const entry = { isFile: true, isDirectory: false, isSymlink: false };
+    vi.mocked(readDir).mockResolvedValue([
+      { ...entry, name: '.hidden' },
+      { ...entry, name: 'Logs.search' },
+    ]);
+    vi.mocked(stat).mockRejectedValueOnce(new Error('metadata unavailable'));
+    expect(await sourceFileApi.readDir()).toMatchObject([
+      { name: 'Logs.search', path: '/sandbox/.dockit/Logs.search' },
+    ]);
+    expect(readDir).toHaveBeenCalledWith('.dockit', { baseDir: 'AppData' });
+    expect(stat).toHaveBeenCalledTimes(1);
   });
 });

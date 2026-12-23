@@ -452,3 +452,197 @@ it('distinguishes a highlighted find result from an explicit DSL selection', asy
     ).toContainEqual(JSON.parse(clause));
   }
 });
+
+it('validates connection fields before testing, hides secrets and never saves a probe', async () => {
+  await open();
+  const probe = 'dialog .actions button[type=button]';
+  await click('dialog button[aria-pressed]');
+  expect(get('#secret')).toHaveProperty('type', 'text');
+  fill('[name=name]', '  ');
+  await nextTick();
+  await click(probe);
+  expect(document.activeElement).toBe(get('[name=name]'));
+  fill('[name=name]', 'Logs');
+  for (const [field, value, valid] of [
+    ['host', 'name:pass@host', 'db.example.com'],
+    ['port', '65536', '9200'],
+  ]) {
+    fill('[name=' + field + ']', value);
+    await nextTick();
+    await click(probe);
+    await vi.waitFor(() => expect(document.activeElement).toBe(get('[name=' + field + ']')));
+    fill('[name=' + field + ']', valid);
+  }
+  expect(ipc).not.toHaveBeenCalled();
+  expect(get('#secret')).toHaveProperty('type', 'password');
+  ipc
+    .mockResolvedValueOnce('{"status":401}')
+    .mockResolvedValueOnce('{"status":403}')
+    .mockResolvedValueOnce(listed);
+  await nextTick();
+  await click(probe);
+  await vi.waitFor(() => expect(document.activeElement).toBe(get('#secret')));
+  await click(probe);
+  await vi.waitFor(() =>
+    expect(get('dialog [role=status]').textContent).toContain('Index listing is unavailable'),
+  );
+  await click(probe);
+  await vi.waitFor(() =>
+    expect(get('dialog [role=status]').textContent).not.toContain('Index listing is unavailable'),
+  );
+  expect(ipc).toHaveBeenCalledTimes(3);
+  expect(localStorage.getItem('mobile.profiles.v1')).toBeNull();
+});
+
+it('clears the previous secret when switching authentication and recovers after dismissing a dirty sheet', async () => {
+  await open();
+  await click('dialog button[aria-pressed]');
+  const auth = get('dialog select') as HTMLSelectElement;
+  auth.value = 'apiKey';
+  auth.dispatchEvent(new Event('change', { bubbles: true }));
+  await nextTick();
+  expect(get('#secret')).toHaveProperty('value', '');
+  expect(get('#secret')).toHaveProperty('type', 'password');
+  expect(get('[autocomplete=username]')).toBeNull();
+  const dialog = get('dialog');
+  dialog.dispatchEvent(new MouseEvent('click', { clientX: 10 }));
+  await nextTick();
+  expect(get('dialog h3')).toBeTruthy();
+  await back();
+  expect(get('dialog h3')).toBeNull();
+  expect(get('[name=name]')).toHaveProperty('value', 'Logs');
+});
+
+it('filters and expands a large index list without running a query on selection', async () => {
+  await open();
+  const indices = Array.from({ length: 55 }, (_, i) => ({ name: 'logs-' + i }));
+  ipc.mockResolvedValueOnce(response({ indices }));
+  await click('dialog [type=submit]');
+  await vi.waitFor(() => expect(get('.index-entry button')).toBeTruthy());
+  await click('.index-entry button');
+  const rows = () => document.querySelectorAll('dialog .index-row');
+  expect(rows()).toHaveLength(50);
+  await click('dialog .catalog section button:last-child');
+  expect(rows()).toHaveLength(55);
+  await click('dialog .group-row');
+  expect(rows()).toHaveLength(0);
+  fill('dialog .catalog input', 'LOGS-54');
+  await vi.waitFor(() => expect(rows()).toHaveLength(1));
+  await click('dialog .index-row');
+  expect(get('dialog')).toBeNull();
+  expect(get('[name=index]')).toHaveProperty('value', 'logs-54');
+  expect(ipc).toHaveBeenCalledTimes(1);
+});
+
+it('blocks incomplete filters and sends the corrected filter with the query', async () => {
+  await connected();
+  await click('.filter-summary button');
+  fill('dialog [name=field]', 'log.level');
+  await click('dialog [type=submit]');
+  expect(get('dialog [role=alert]').textContent).toContain('Check the field');
+  expect(ipc).toHaveBeenCalledTimes(1);
+  fill('dialog [name=value]', 'warn');
+  ipc.mockResolvedValueOnce(result);
+  await click('dialog [type=submit]');
+  await vi.waitFor(() => expect(get('.result')).toBeTruthy());
+  const options = (ipc.mock.calls[1][1] as { options: { body: string } }).options;
+  expect(JSON.parse(options.body).query.bool.filter).toContainEqual({
+    term: { 'log.level': 'warn' },
+  });
+  expect(get('dialog')).toBeNull();
+  await back();
+  await click('[aria-label="Remove filter log.level"]');
+  expect(get('[aria-label="Remove filter log.level"]')).toBeNull();
+});
+
+it('keeps the last five scroll pages and returns to cached results without reusing a cursor', async () => {
+  await connected();
+  for (let n = 1; n <= 6; n++) {
+    const item = { ...hit, _source: { message: 'Row ' + n } };
+    ipc.mockResolvedValueOnce(
+      response({ _scroll_id: 'cursor-' + n, hits: { hits: [item], total: 300 } }),
+    );
+    await click(n === 1 ? '.run' : '[aria-label=Next]');
+    await vi.waitFor(() => expect(get('.result').textContent).toContain('Row ' + n));
+  }
+  expect(get('[aria-label=Next]')).toHaveProperty('disabled', true);
+  for (let n = 5; n >= 2; n--) {
+    await click('[aria-label=Previous]');
+    expect(get('.result').textContent).toContain('Row ' + n);
+  }
+  expect(get('[aria-label=Previous]')).toHaveProperty('disabled', true);
+  await click('[aria-label=Next]');
+  expect(get('.result').textContent).toContain('Row 3');
+  expect(ipc).toHaveBeenCalledTimes(7);
+});
+
+it('expands nested values and builds a filter from a bookmarked array field', async () => {
+  await connected();
+  const fields = Object.fromEntries(Array.from({ length: 31 }, (_, n) => ['field' + n, n]));
+  const item = { ...hit, _source: { message: 'x'.repeat(450), tags: ['warn'], ...fields } };
+  ipc.mockResolvedValue(response({ hits: { hits: [item], total: 1 } }));
+  await click('.run');
+  await vi.waitFor(() => expect(get('.result')).toBeTruthy());
+  await click('.result');
+  await vi.waitFor(() => expect(get('.tree')).toBeTruthy());
+  expect(get('.tree pre').textContent).toHaveLength(385);
+  await click('.tree [aria-expanded=false]');
+  expect(get('.tree pre').textContent).toHaveLength(450);
+  await click('.tree [aria-expanded=true]');
+  expect(get('.tree pre').textContent).toHaveLength(385);
+  await click('.tree > button');
+  expect(get('[aria-label="Copy field30"]')).toBeTruthy();
+  await click('[aria-label="Add to favorites 1"]');
+  await click('[data-route=history]');
+  await click('main header button[aria-pressed]');
+  await click('main .profile button');
+  await vi.waitFor(() => expect(get('dialog .tree')).toBeTruthy());
+  await click('dialog summary');
+  await vi.waitFor(() => expect(get('dialog [aria-label="Add filter tags"]')).toBeTruthy());
+  await click('dialog [aria-label="Add filter tags"]');
+  expect(get('dialog')).toBeNull();
+  expect(get('[aria-label="Remove filter tags"]').textContent).toContain('warn');
+  expect(ipc).toHaveBeenCalledTimes(4);
+});
+
+it('pins a saved profile and requires fresh credentials after disconnecting it', async () => {
+  await connected();
+  await click('[role=tab]');
+  await click('[aria-label="More actions Logs"]');
+  await click('dialog .stack button');
+  expect(JSON.parse(localStorage.getItem('mobile.profiles.v1')!)[0].pinned).toBe(true);
+  await click('[aria-label="More actions Logs"]');
+  await click('dialog .stack button:nth-child(2)');
+  await click('dialog .bg-destructive');
+  await click('.connection-card button');
+  expect(get('#secret')).toHaveProperty('value', '');
+  expect(get('[autocomplete=username]')).toHaveProperty('value', '');
+  await back();
+  expect(get('dialog')).toBeNull();
+  await click('[aria-label="More actions Logs"]');
+  await click('dialog .danger');
+  await click('dialog .bg-destructive');
+  expect(get('.connection-card')).toBeNull();
+  expect(JSON.parse(localStorage.getItem('mobile.profiles.v1')!)).toEqual([]);
+});
+
+it('preserves drafts when changing editor preferences and navigating back', async () => {
+  await connected();
+  const editor = EditorView.findFromDOM(get('.cm-content'))!;
+  editor.dispatch({ changes: { from: 0, insert: 'draft' } });
+  await click('[data-route=setting]');
+  for (const [i, v] of [
+    [2, '22'],
+    [3, '4'],
+  ] as const) {
+    const control = document.querySelectorAll<HTMLSelectElement>('main select')[i];
+    control.value = v;
+    control.dispatchEvent(new Event('change'));
+  }
+  await click('main [type=checkbox]');
+  expect(localStorage.getItem('mobile.fontSize')).toBe('22');
+  expect(localStorage.getItem('mobile.indent')).toBe('4');
+  expect(localStorage.getItem('mobile.lines')).toBe('false');
+  await back();
+  expect(editor.state.doc.toString()).toBe('draft');
+});
