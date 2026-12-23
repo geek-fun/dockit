@@ -1,4 +1,4 @@
-const TOOL_OUTPUT_MAX_BYTES: usize = 32 * 1024; // 32 KB
+pub(crate) const TOOL_OUTPUT_MAX_BYTES: usize = 32 * 1024; // 32 KB
 
 /// Truncate tool output to a maximum byte length, preserving UTF-8 character
 /// boundaries. If the output exceeds the limit, a truncation notice is appended.
