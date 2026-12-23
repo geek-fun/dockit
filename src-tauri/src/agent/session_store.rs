@@ -1194,18 +1194,17 @@ mod history_tests {
         assert_eq!(messages[1].id, "result-completed");
     }
 
-    fn setup_v2_conn() -> rusqlite::Connection {
+    fn setup_session_conn() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         let db = AgentDb(Arc::new(Mutex::new(conn)));
-        data_studio_agent::storage::db::migrate(&db).unwrap();
-        crate::db::ensure_query_history(&db).unwrap();
+        crate::db::initialize_agent_db(&db).unwrap();
         Arc::try_unwrap(db.0).unwrap().into_inner().unwrap()
     }
 
     #[test]
     fn session_run_requires_an_existing_unarchived_conversation() {
-        let conn = setup_v2_conn();
+        let conn = setup_session_conn();
         conn.execute(
             "INSERT INTO agent_sessions (id, title, status, created_at, updated_at)
              VALUES ('s1', '', 'running', 1000, 2000)",
@@ -1233,7 +1232,7 @@ mod history_tests {
 
     #[test]
     fn metadata_and_lifecycle_mutations_preserve_updated_at() {
-        let mut conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         conn.execute(
             "INSERT INTO agent_sessions (id, title, status, created_at, updated_at, sources, permissions_mode) VALUES ('s1', '', 'idle', 1000, 2000, '[]', 'Ask')",
             [],
@@ -1289,7 +1288,7 @@ mod history_tests {
 
     #[test]
     fn rename_rejects_empty_custom_title_and_caps_length() {
-        let conn = setup_v2_conn();
+        let conn = setup_session_conn();
         let s = create_agent_session_inner(&conn, "".into(), None, None, None, None).unwrap();
         assert!(rename_agent_session_inner(&conn, &s.id, "   \n\t  ", true).is_err());
 
@@ -1302,7 +1301,7 @@ mod history_tests {
 
     #[test]
     fn clear_messages_resets_auto_title_and_preserves_custom_title() {
-        let mut conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         let auto_s =
             create_agent_session_inner(&conn, "Auto derived".into(), None, None, None, Some(false))
                 .unwrap();
@@ -1324,7 +1323,7 @@ mod history_tests {
 
     #[test]
     fn purge_expired_archived_sessions_cascades_and_respects_retention_zero() {
-        let mut conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         let now = 100 * MS_PER_DAY;
 
         // Expired archived (archived 31 days ago)
@@ -1408,7 +1407,7 @@ mod history_tests {
 
     #[test]
     fn export_and_import_support_v2_and_legacy_v1_payloads() {
-        let mut conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         let created = create_agent_session_inner(
             &conn,
             "Cluster debug".into(),

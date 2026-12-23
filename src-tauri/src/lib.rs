@@ -274,15 +274,7 @@ pub fn run() {
             app.manage(crate::session::SessionState::default());
             let db_path = app_data_dir.join("agent.sqlite");
             let agent_db = storage::db::open(&db_path)?;
-            storage::db::migrate(&agent_db)?;
-            db::ensure_query_history(&agent_db)?;
-            {
-                let conn = agent_db.0.lock().map_err(|e| e.to_string())?;
-                storage::db::recover_stuck_sessions(&conn)?;
-                // v0.3.2 only recovers running sessions.
-                conn.execute_batch("UPDATE agent_sessions SET status='idle' WHERE status='waiting_confirmation';
-                    UPDATE agent_tool_calls SET status='interrupted' WHERE status IN ('pending','approved','executing');")?;
-            }
+            db::initialize_agent_db(&agent_db)?;
             app.manage(agent_db);
             crate::ssh::init_store_dir(&app_data_dir);
             app.manage(crate::ssh::TunnelManager::new());
