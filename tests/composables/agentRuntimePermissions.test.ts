@@ -12,6 +12,9 @@ const mockSession = {
   ],
 };
 const mockStore = {
+  clearSessionStop: vi.fn(),
+  setSessionStopped: vi.fn(),
+  clearSessionError: vi.fn(),
   sessions: [mockSession],
   removePreparingPlaceholder: vi.fn(),
   setSessionActiveTool: vi.fn(),
@@ -49,6 +52,9 @@ vi.mock('@/datasources/agentApi', () => {
     onAgentLoopToolCall: register('onAgentLoopToolCall'),
     onAgentLoopToolResult: register('onAgentLoopToolResult'),
     onAgentLoopWaitingLlm: register('onAgentLoopWaitingLlm'),
+    onAgentLoopToolRetry: register('onAgentLoopToolRetry'),
+    onAgentLoopUsage: register('onAgentLoopUsage'),
+    onAgentOutputTruncated: register('onAgentOutputTruncated'),
     onAgentLoopWarning: register('onAgentLoopWarning'),
     confirmToolCall: (...args: unknown[]) => mockConfirm(...args),
   };
@@ -77,6 +83,47 @@ describe('agent permission events', () => {
   afterEach(() => {
     disposeAgentRuntime();
     vi.useRealTimers();
+  });
+
+  it('restarts the auto-approved tool watchdog after a retry and cancels it on result', () => {
+    mockHandlers.onAgentLoopToolCall(call(false));
+    vi.advanceTimersByTime(59000);
+    mockHandlers.onAgentLoopToolRetry({
+      ...call(false),
+      attempt: 2,
+      max_attempts: 3,
+      delay_secs: 3,
+    });
+    vi.advanceTimersByTime(2000);
+    expect(mockStore.updateToolCallStatus).toHaveBeenCalledWith(
+      'chat',
+      'assistant',
+      'call',
+      'executing',
+      '↻ 2/3 · 3s',
+    );
+    mockHandlers.onAgentLoopToolResult({ ...call(false), envelope: { summary: 'ok' } });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('separates user cancellation from a budget stop', () => {
+    mockHandlers.onAgentLoopToolCall(call(true));
+    mockHandlers.onAgentLoopStopped({
+      session_id: 'chat',
+      reason: 'cancelled',
+      message: 'Stopped by user.',
+    });
+    mockHandlers.onAgentLoopDone({ session_id: 'chat' });
+    expect(mockStore.setSessionStopped).not.toHaveBeenCalled();
+    expect(mockStore.clearSessionStop).toHaveBeenCalledWith('chat');
+    expect(mockSession.messages[0].toolCalls[0].status).toBe('interrupted');
+  });
+
+  it('records provider usage and truncation for the addressed session', () => {
+    const usage = { input_tokens: 23, output_tokens: 9 };
+    mockHandlers.onAgentLoopUsage({ session_id: 'chat', usage });
+    mockHandlers.onAgentOutputTruncated({ session_id: 'chat' });
+    expect(mockSession).toMatchObject({ providerUsage: usage, outputTruncated: true });
   });
 
   it('honors current host confirmation requirements over stale frontend Auto and allow rules', () => {

@@ -16,6 +16,9 @@ import {
   onAgentLoopWaitingLlm,
   onAgentLoopCompacting,
   onAgentLoopWarning,
+  onAgentLoopUsage,
+  onAgentOutputTruncated,
+  onAgentLoopToolRetry,
 } from '@/datasources/agentApi';
 import {
   useDataStudioStore,
@@ -75,6 +78,36 @@ const shouldRequireConfirmation = (
 const isDeniedByRule = (sessionId: string, toolName: string): boolean =>
   getPendingConfirmation(sessionId, toolName)?.action === 'deny_always';
 
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const clearTool = (id: string) => {
+  clearTimeout(timers.get(id));
+  timers.delete(id);
+};
+const watchTool = (sessionId: string, id: string, delay = 0) => {
+  clearTool(id);
+  timers.set(
+    id,
+    setTimeout(
+      () => {
+        timers.delete(id);
+        const store = useDataStudioStore();
+        const message = getSessionById(store.sessions, sessionId)?.messages.find(m =>
+          m.toolCalls?.some(c => c.id === id && c.status === 'executing'),
+        );
+        if (message)
+          store.updateToolCallStatus(
+            sessionId,
+            message.id,
+            id,
+            'error',
+            'Tool execution timed out',
+          );
+      },
+      60_000 + delay * 1000,
+    ),
+  );
+};
+
 const finishSessionTools = (sessionId: string, status: 'done' | 'error') => {
   const store = useDataStudioStore();
   const session = getSessionById(store.sessions, sessionId);
@@ -86,6 +119,7 @@ const finishSessionTools = (sessionId: string, status: 'done' | 'error') => {
         message.id,
         calls.map(call => {
           if (!['pending', 'confirmed', 'executing'].includes(call.status)) return call;
+          clearTool(call.id);
           return { ...call, status: 'interrupted', requiresConfirmation: false };
         }),
       );
@@ -213,12 +247,14 @@ const initAgentRuntime = async (): Promise<void> => {
           });
         }
 
+        clearTool(tool_call_id);
         if (denied) {
           invokeConfirmToolCall(tool_call_id, false).catch(() => undefined);
           return;
         }
 
         if (!needsConfirmation) {
+          watchTool(session_id, tool_call_id);
           invokeConfirmToolCall(tool_call_id, true).catch(() => undefined);
         } else {
           store.setSessionStatus(session_id, 'waiting_confirmation');
@@ -236,6 +272,7 @@ const initAgentRuntime = async (): Promise<void> => {
         tool_name,
         arguments: args,
       }) => {
+        clearTool(tool_call_id);
         const store = useDataStudioStore();
         const session = getSessionById(store.sessions, session_id);
         if (!session) return;
@@ -329,6 +366,12 @@ const initAgentRuntime = async (): Promise<void> => {
     }),
     onAgentLoopStopped(({ session_id, reason, message }) => {
       const store = useDataStudioStore();
+      if (reason === 'cancelled') {
+        finishSessionTools(session_id, 'done');
+        store.clearSessionStop(session_id);
+        store.setSessionStatus(session_id, 'idle');
+        return;
+      }
       const validReasons: Array<AgentSessionStopReason> = [
         'iteration_cap',
         'wall_clock_budget',
@@ -422,6 +465,29 @@ const initAgentRuntime = async (): Promise<void> => {
         });
       }
     }),
+    onAgentLoopUsage(({ session_id, usage }) => {
+      const session = getSessionById(useDataStudioStore().sessions, session_id);
+      if (session) session.providerUsage = usage;
+    }),
+    onAgentOutputTruncated(({ session_id }) => {
+      const session = getSessionById(useDataStudioStore().sessions, session_id);
+      if (session) session.outputTruncated = true;
+    }),
+    onAgentLoopToolRetry(({ session_id, tool_call_id, attempt, max_attempts, delay_secs }) => {
+      const store = useDataStudioStore();
+      const message = getSessionById(store.sessions, session_id)?.messages.find(m =>
+        m.toolCalls?.some(c => c.id === tool_call_id),
+      );
+      if (!message) return;
+      watchTool(session_id, tool_call_id, delay_secs);
+      store.updateToolCallStatus(
+        session_id,
+        message.id,
+        tool_call_id,
+        'executing',
+        `↻ ${attempt}/${max_attempts} · ${delay_secs}s`,
+      );
+    }),
     onAgentLoopWarning(() => {}),
   ])
     .then(unlisteners => {
@@ -444,6 +510,8 @@ const disposeAgentRuntime = () => {
   runtimeUnlisteners.forEach(unlisten => unlisten());
   runtimeUnlisteners = [];
   runtimeInitialized = false;
+  timers.forEach(timer => clearTimeout(timer));
+  timers.clear();
   sessionRuntime.clear();
 };
 

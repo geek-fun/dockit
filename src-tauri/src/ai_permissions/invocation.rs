@@ -183,10 +183,35 @@ async fn resolve_connection(id: &str) -> Result<Value, String> {
 }
 fn read_tool(config: &Value) -> &'static str {
     match config.get("dbType").and_then(Value::as_str) {
-        Some("MONGODB") => "mongo__list_databases",
+        Some("MONGODB") => "mongo__list_collections",
         Some("DYNAMODB") => "dynamo__list_tables",
         _ => "es__cat_indices",
     }
+}
+
+// Keep only identifiers. Never put a connector's raw response or errors into the prompt.
+fn schema_names(tool: &str, raw: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(raw).ok()?;
+    let (kind, rows) = match tool {
+        "mongo__list_collections" => ("collections", value.pointer("/data/collections")?),
+        "dynamo__list_tables" => ("tables", value.pointer("/data/tableNames")?),
+        "es__cat_indices" => ("indices", &value),
+        _ => return None,
+    };
+    let names: Vec<&str> = rows
+        .as_array()?
+        .iter()
+        .filter_map(|row| {
+            if kind == "indices" {
+                row.get("index")?.as_str()
+            } else {
+                row.as_str()
+            }
+        })
+        .filter(|name| !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control))
+        .take(24)
+        .collect();
+    Some(json!({(kind): names}))
 }
 
 #[tauri::command]
@@ -214,20 +239,64 @@ pub async fn get_ai_context(
             .inner()
             .clone(),
     };
-    let mut readable = Vec::new();
-    let schemas: Vec<String> = Vec::new();
-    for (alias, config) in &access.connections {
-        let Some(id) = config.get("connectionId").and_then(Value::as_str) else {
+    let mut connections = access.connections.iter().collect::<Vec<_>>();
+    connections.sort_by_key(|(alias, _)| *alias);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut metadata = std::collections::HashMap::new();
+    for (_, config) in connections.iter().take(6) {
+        let Some(id) = config["connectionId"].as_str() else {
             continue;
         };
-        if readable.iter().any(|value| value == id) {
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+        let tool = read_tool(config);
+        let mut args = json!({});
+        if tool == "mongo__list_collections" {
+            if let Some(db) = config["database"].as_str().filter(|db| !db.is_empty()) {
+                args["database"] = json!(db);
+            }
+        }
+        let result =
+            tokio::time::timeout_at(deadline, invoke_ai(tool, &args, config, Some(&access))).await;
+        if let Ok(Ok(raw)) = result {
+            if let Some(mut names) = schema_names(tool, &raw) {
+                if let Some(database) = args.get("database") {
+                    names["database"] = database.clone();
+                }
+                metadata.insert((id, tool), names);
+            }
+        }
+    }
+
+    // Access may have changed while a connector or SSH tunnel was opening.
+    let mut readable = Vec::new();
+    let mut schemas = Vec::new();
+    let mut remaining = 8192;
+    for (alias, config) in connections {
+        let Some(id) = config["connectionId"].as_str() else {
+            continue;
+        };
+        let tool = read_tool(config);
+        if readable.iter().any(|value| value == id)
+            || !matches!(
+                authorize(tool, &json!({}), config, Some(&access)),
+                Ok(Authorization {
+                    confirmation: false,
+                    ..
+                })
+            )
+        {
             continue;
         }
-        if authorize(read_tool(config), &json!({}), config, Some(&access)).is_err() {
-            continue;
-        }
-        let _ = alias;
         readable.push(id.to_owned());
+        if let Some(names) = metadata.get(&(id, tool)) {
+            let entry = json!({"source":alias, "schema":names}).to_string();
+            if entry.len() < remaining {
+                remaining -= entry.len() + 1;
+                schemas.push(entry);
+            }
+        }
     }
     let policy = load_permission_policy(&app)?;
     let session = access.current("")?;
@@ -279,6 +348,30 @@ mod tests {
     use super::*;
     use data_studio_agent::capabilities::types::{Capability, CapabilityHandler, SourceKind};
     use std::{collections::HashMap, sync::Arc};
+
+    #[test]
+    fn schema_context_is_bounded_and_excludes_messages_and_row_data() {
+        assert_eq!(
+            schema_names("es__cat_indices", r#"[{"index":"logs","docs.count":7}]"#),
+            Some(json!({"indices":["logs"]}))
+        );
+        assert_eq!(
+            schema_names(
+                "mongo__list_collections",
+                r#"{"data":{"collections":["orders","bad\nname"]},"message":"ignored"}"#
+            ),
+            Some(json!({"collections":["orders"]}))
+        );
+        let tables = json!({"data":{"tableNames":vec!["test"; 100]}}).to_string();
+        assert_eq!(
+            schema_names("dynamo__list_tables", &tables).unwrap()["tables"]
+                .as_array()
+                .unwrap()
+                .len(),
+            24
+        );
+        assert!(schema_names("dynamo__list_tables", r#"{"message":"failure"}"#).is_none());
+    }
 
     struct NeverExecute;
     #[async_trait::async_trait]

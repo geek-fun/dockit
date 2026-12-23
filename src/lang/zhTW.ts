@@ -2251,6 +2251,8 @@ export const zhTW = {
       },
     },
     contextIndicator: {
+      lastRequest: '最近一次請求 · 輸入 / 輸出',
+      outputTruncated: '模型已達輸出上限，可要求它繼續。',
       offBadgeTitle: '自動壓縮已關閉，上下文不會自動縮減',
       popoverTitle: 'Context window',
       warningText: '自動壓縮已關閉，且上下文已超過門檻。請立即壓縮，否則下一次請求可能失敗。',

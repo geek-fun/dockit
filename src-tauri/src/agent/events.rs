@@ -55,6 +55,7 @@ impl<E: EventEmitter> EventEmitter for AgentRunEmitter<E> {
         if blocked
             && (event == "agent-loop-done"
                 || event == "agent-loop-iteration"
+                || (event == "agent-loop-stopped" && payload["reason"] == "cancelled")
                 || (event == "agent-loop-error" && payload["error"] == "cancelled"))
         {
             return;

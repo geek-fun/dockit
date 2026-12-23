@@ -396,8 +396,33 @@ const onAgentLoopCompacting = (
   handler: (payload: { session_id: string; phase: 'start' | 'end' }) => void,
 ) => listen('agent-loop-compacting', e => handler(e.payload as any));
 
+export const onAgentLoopUsage = (
+  handler: (payload: { session_id: string; usage: ProviderUsage }) => void,
+) =>
+  listen<{ session_id: string; usage: ProviderUsage }>('agent-loop-usage', e => handler(e.payload));
+
+export const onAgentOutputTruncated = (handler: (payload: { session_id: string }) => void) =>
+  listen<{ session_id: string }>('agent-loop-output-truncated', e => handler(e.payload));
+
+type RetryEvent = {
+  session_id: string;
+  tool_call_id: string;
+  attempt: number;
+  max_attempts: number;
+  delay_secs: number;
+};
+export const onAgentLoopToolRetry = (handler: (payload: RetryEvent) => void) =>
+  listen<RetryEvent>('agent-loop-tool-retry', e => handler(e.payload));
+
 const onAgentLoopWarning = (handler: (payload: { session_id: string; warning: string }) => void) =>
   listen('agent-loop-warning', e => handler(e.payload as any));
+
+export type ProviderUsage = {
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens?: number;
+  reasoning_tokens?: number;
+};
 
 export type ContextUsage = {
   session_id: string;
