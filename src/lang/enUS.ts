@@ -2239,6 +2239,8 @@ export const enUS = {
       },
     },
     contextIndicator: {
+      lastRequest: 'Last request · input / output',
+      outputTruncated: 'The model reached its output limit. Ask it to continue.',
       offBadgeTitle: 'Auto-compact is OFF — context will not shrink automatically',
       popoverTitle: 'Context window',
       warningText:

@@ -95,3 +95,22 @@ describe('Amazon OpenSearch request routing', () => {
     },
   );
 });
+
+it.each(['Search.example', 'HTTPS://Search.example'])(
+  'uses the selected SSL policy for %s and forwards bulk scope',
+  async host => {
+    const client = loadHttpClient({ ...target, host, authType: 'basic', port: 9200 });
+    vi.mocked(invoke).mockResolvedValueOnce('{"status":200,"data":{}}');
+    const importBatch = { id: 'job', sequence: 1 };
+    await client.post('/_bulk', undefined, '{}', importBatch);
+    expect(invoke).toHaveBeenCalledWith(
+      'fetch_api',
+      expect.objectContaining({
+        importBatch,
+        connectionId: '23',
+        revision: 'old',
+        options: expect.objectContaining({ agent: { ssl: true } }),
+      }),
+    );
+  },
+);

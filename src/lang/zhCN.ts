@@ -2172,6 +2172,8 @@ export const zhCN = {
       },
     },
     contextIndicator: {
+      lastRequest: '最近一次请求 · 输入 / 输出',
+      outputTruncated: '模型已达到输出上限，可要求它继续。',
       offBadgeTitle: '自动压缩已关闭 — 上下文不会自动收缩',
       popoverTitle: '上下文窗口',
       warningText: '自动压缩已关闭且上下文超出阈值。请立即压缩，否则下一次请求可能失败。',

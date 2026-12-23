@@ -3,7 +3,7 @@
     :open="!!store.credentialError && !pending && !recovery"
     @update:open="
       v => {
-        if (!v) store.credentialError = '';
+        if (!v) store.clearCredentialError();
       }
     "
   >
@@ -13,7 +13,7 @@
         <DialogDescription>{{ store.credentialError }}</DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button @click="store.credentialError = ''">{{ $t('dialogOps.close') }}</Button>
+        <Button @click="store.clearCredentialError()">{{ $t('dialogOps.close') }}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>
@@ -141,7 +141,10 @@ const dismiss = () => {
   if (key) void invoke('aws_dismiss_recovery', { key });
   recoveries.value = recoveries.value.slice(1);
 };
-const submitting = ref(false);
+const submittingId = ref<string>();
+const submitting = computed(
+  () => !!pending.value && pending.value.requestId === submittingId.value,
+);
 const error = ref('');
 const clock = useNow({ scheduler: cb => useIntervalFn(cb, 1000) });
 const remaining = computed(() =>
@@ -169,21 +172,29 @@ const target = computed(() => {
         .join(' · ')
     : '';
 });
+const removeApproval = (id: string) => {
+  approvals.value = approvals.value.filter(item => item.requestId !== id);
+};
+watch(pending, () => {
+  error.value = '';
+});
 const decide = async (approved: boolean) => {
   if (!pending.value || submitting.value) return;
   const { requestId } = pending.value;
-  submitting.value = true;
+  submittingId.value = requestId;
   error.value = '';
   try {
     await invoke('resolve_write_approval', { requestId, approved });
-    approvals.value = approvals.value.filter(p => p.requestId !== requestId);
+    removeApproval(requestId);
   } catch (e) {
-    error.value = String(e);
+    if (!approved || /expired|cancelled|canceled/i.test(String(e))) removeApproval(requestId);
+    else if (pending.value?.requestId === requestId) error.value = String(e);
   } finally {
-    submitting.value = false;
+    if (submittingId.value === requestId) submittingId.value = undefined;
   }
 };
 const subscriptions = [
+  listen<string>('write-approval-cancelled', ({ payload }) => removeApproval(payload)),
   listen<Approval>('write-approval', ({ payload }) => {
     approvals.value = [...approvals.value, payload];
   }),
@@ -207,38 +218,18 @@ const subscriptions = [
   listen<AwsAuth & { principal: { account: string; role: string; id: string } }>(
     'aws-principal-verified',
     ({ payload }) => {
-      const key =
-        payload.identityId ?? (payload.profileName ? 'profile:' + payload.profileName : undefined);
+      const key = awsIdentityKey(payload);
       if (!key) return;
       void store.pinAwsPrincipal(key, payload.principal);
-      [
-        ...store.connections,
-        ...tabs.panels.map(p => p.connection),
-        tabs.activePanel.connection,
-      ].forEach(c => {
-        const a = c && connectionAuth(c);
-        if (a && awsIdentityKey(a) === key && !a.principalId)
-          Object.assign(a, {
-            principalId: payload.principal.id,
-            principalRole: payload.principal.role,
-          });
-      });
+      tabs.updateAwsSession(key, payload.principal);
     },
   ),
   listen<AwsAuth>('aws-session-updated', ({ payload }) => {
-    const key =
-      payload.identityId ?? (payload.profileName ? 'profile:' + payload.profileName : undefined);
+    const key = awsIdentityKey(payload);
     if (!key) return;
     recoveries.value = recoveries.value.filter(item => item.key !== key);
-    [
-      ...store.connections,
-      ...tabs.panels.map(p => p.connection),
-      tabs.activePanel.connection,
-    ].forEach(c => {
-      const auth = c && connectionAuth(c);
-      if (auth && awsIdentityKey(auth) === key)
-        auth.expirationTimestamp = payload.expirationTimestamp;
-    });
+    store.updateAwsSession(key, payload.expirationTimestamp);
+    tabs.updateAwsSession(key, { expirationTimestamp: payload.expirationTimestamp });
   }),
 ];
 onBeforeUnmount(() =>

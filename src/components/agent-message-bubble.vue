@@ -173,6 +173,13 @@
               <span class="tool-name-badge">{{ tc.toolName }}</span>
               <span class="activity-label tool-verb-label">{{ toolVerb(tc.toolName, tc) }}</span>
               <span
+                v-if="tc.status === 'executing' && tc.retryProgress"
+                class="text-xs text-muted-foreground"
+                role="status"
+              >
+                {{ tc.retryProgress }}
+              </span>
+              <span
                 v-if="tc.status === 'executing'"
                 class="i-carbon-renew animate-spin activity-status-icon executing"
               />

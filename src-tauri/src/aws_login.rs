@@ -9,7 +9,7 @@ use tauri::Manager;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-fn check(app: &tauri::AppHandle) -> Result<(), String> {
+fn check<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
     crate::entitlement::ensure_local_ultimate(
         &app.state::<crate::entitlement::EntitlementState>(),
         "AWS Profile / SSO",
@@ -39,7 +39,9 @@ async fn profiles(fs: &Fs, env: &Env) -> Result<Vec<Value>, String> {
 }
 
 #[tauri::command]
-pub async fn aws_list_profiles(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+pub async fn aws_list_profiles<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Vec<String>, String> {
     let profiles = aws_list_profiles_with_roles(app).await?;
     Ok(profiles
         .iter()
@@ -48,14 +50,16 @@ pub async fn aws_list_profiles(app: tauri::AppHandle) -> Result<Vec<String>, Str
 }
 
 #[tauri::command]
-pub async fn aws_list_profiles_with_roles(app: tauri::AppHandle) -> Result<Vec<Value>, String> {
+pub async fn aws_list_profiles_with_roles<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+) -> Result<Vec<Value>, String> {
     check(&app)?;
     profiles(&Fs::default(), &Env::default()).await
 }
 
 #[tauri::command]
-pub async fn aws_assume_role(
-    app: tauri::AppHandle,
+pub async fn aws_assume_role<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     request: Value,
     mfa_token: Option<String>,
     external_id: Option<String>,
@@ -123,8 +127,8 @@ async fn sdk(region: String) -> aws_config::SdkConfig {
 }
 
 #[tauri::command]
-pub async fn aws_sso_start_device_auth(
-    app: tauri::AppHandle,
+pub async fn aws_sso_start_device_auth<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     start_url: String,
     sso_region: String,
 ) -> Result<Value, String> {
@@ -210,8 +214,8 @@ pub async fn aws_sso_cancel(request_id: String) {
 }
 
 #[tauri::command]
-pub async fn aws_sso_poll_token(
-    app: tauri::AppHandle,
+pub async fn aws_sso_poll_token<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     request_id: String,
 ) -> Result<Value, String> {
     check(&app)?;
@@ -258,8 +262,8 @@ pub async fn aws_sso_poll_token(
 }
 
 #[tauri::command]
-pub async fn aws_sso_get_role_credentials(
-    app: tauri::AppHandle,
+pub async fn aws_sso_get_role_credentials<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     request_id: String,
     account_id: String,
     role_name: String,
@@ -305,8 +309,8 @@ pub struct SsoRole {
 }
 
 #[tauri::command]
-pub async fn aws_sso_list_accounts(
-    app: tauri::AppHandle,
+pub async fn aws_sso_list_accounts<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     request_id: String,
 ) -> Result<Vec<SsoAccount>, String> {
     check(&app)?;
@@ -338,8 +342,8 @@ pub async fn aws_sso_list_accounts(
 }
 
 #[tauri::command]
-pub async fn aws_sso_list_roles(
-    app: tauri::AppHandle,
+pub async fn aws_sso_list_roles<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     request_id: String,
     account_id: String,
 ) -> Result<Vec<SsoRole>, String> {
@@ -430,3 +434,6 @@ mod tests {
         assert!(!serde_json::to_string(&entries).unwrap().contains("TEST"));
     }
 }
+
+#[cfg(all(test, unix))]
+mod flow_tests;

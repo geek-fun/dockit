@@ -409,6 +409,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stale_edit_conflicts_check_old_values_and_new_attributes_atomically() {
+        use serde_json::json;
+        use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(400)
+                    .set_body_json(json!({"__type":"ConditionalCheckFailedException"})),
+            )
+            .mount(&server)
+            .await;
+        let client = make_mock_client(&server).await;
+        let payload = json!({
+            "keys":[{"key":"id","value":"1","type":"S"}],
+            "attributes":[{"key":"name","value":"new","type":"S"}],
+            "expected":[{"key":"name","value":"old","type":"S"}],
+            "removed":["other"]
+        });
+        let result = update_item(
+            &client,
+            UpdateItemInput {
+                table_name: "users",
+                payload: &payload,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.status, 409);
+        let request = sent_body(&server).await;
+        assert_eq!(
+            request["ConditionExpression"],
+            "attribute_exists(#pk) AND #attr0 = :old0 AND attribute_not_exists(#rem0)"
+        );
+        assert_eq!(request["ExpressionAttributeValues"][":old0"]["S"], "old");
+    }
+
+    #[tokio::test]
     async fn removals_are_expressed_as_remove_not_set() {
         let server = wiremock::MockServer::start().await;
         mount_update_ok(&server).await;

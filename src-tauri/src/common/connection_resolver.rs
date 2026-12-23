@@ -113,18 +113,18 @@ fn normalize_config(connection: Value) -> Result<Value, String> {
 fn normalize_es(conn: Value) -> Value {
     let mut config = serde_json::Map::new();
     if let Some(v) = conn.get("host").and_then(|v| v.as_str()) {
-        let trimmed = v.trim();
-        // Preserve URL scheme separately — sslCertVerification controls cert
-        // verification only, not http vs https. Host is stored bare for SSH.
-        if trimmed.starts_with("https://") {
-            config.insert("protocol".to_string(), Value::String("https".to_string()));
-        } else if trimmed.starts_with("http://") {
-            config.insert("protocol".to_string(), Value::String("http".to_string()));
+        let (scheme, host) = super::es::split_host(v);
+        if let Some(scheme) = scheme {
+            config.insert("protocol".into(), Value::String(scheme.into()));
         }
-        let clean = trimmed
-            .trim_start_matches("http://")
-            .trim_start_matches("https://");
-        config.insert("host".to_string(), Value::String(clean.to_string()));
+        config.insert(
+            "host".into(),
+            Value::String(if conn["authType"] == "aws" {
+                host.to_ascii_lowercase()
+            } else {
+                host.into()
+            }),
+        );
     }
     if let Some(v) = conn.get("port") {
         config.insert("port".to_string(), v.clone());

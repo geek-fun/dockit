@@ -1,3 +1,4 @@
+import type { ImportBatch } from './capabilityInvoker';
 import { connectionReference } from './connectionReference';
 import { DynamoDBConnection } from '../store';
 import { invoke } from '@tauri-apps/api/core';
@@ -306,7 +307,7 @@ const dynamoApi = {
     con: DynamoDBConnection,
     tableName: string,
     items: Array<{ attributes: DynamoAttributeItem[] }>,
-    options?: { skipExisting?: boolean; partitionKey?: string },
+    options?: { skipExisting?: boolean; partitionKey?: string; importBatch?: ImportBatch },
   ): Promise<BatchWriteResult> => {
     const raw = await invokeCapability(
       'dynamo__batch_write_items',
@@ -317,6 +318,8 @@ const dynamoApi = {
         partition_key: options?.partitionKey,
       },
       connectionReference(con),
+      undefined,
+      options?.importBatch,
     );
     const result = parseCapabilityResponse<
       BatchWriteResult & {

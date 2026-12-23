@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { ImportBatch } from '../datasources/capabilityInvoker';
 import { lang } from '../lang';
 import { open } from '@tauri-apps/plugin-dialog';
 import { ulid } from 'ulidx';
@@ -395,18 +397,46 @@ export const useImportExportStore = defineStore('importExportStore', {
     async restoreFromFile(input: RestoreInput) {
       if (input.connection.readOnly)
         throw new CustomError(403, lang.global.t('connection.safety.readOnlyHelp'));
-      if (isSearchConnection(input.connection)) {
-        return await this.restoreToElasticsearch(input);
-      } else if (input.connection.type === DatabaseType.DYNAMODB) {
-        return await this.restoreToDynamoDB(input);
-      } else if (input.connection.type === DatabaseType.MONGODB) {
-        return await this.restoreToMongoDB(input);
-      } else {
+      const { connection } = input;
+      const append =
+        this.importStrategy === 'append' &&
+        !(isSearchConnection(connection) && this.importIsNewCollection);
+      let id: string | undefined;
+      let sequence = 0;
+      const nextBatch: NextBatch = async (sample, partitionKey, database) => {
+        if (connection.environment !== 'production' && !connection.protectedMode) return;
+        if (!id) {
+          id = await invoke<string>('begin_import', {
+            plan: {
+              connectionId: String(connection.id),
+              revision: connection.revision,
+              engine: connection.type,
+              target: input.index,
+              database,
+              partitionKey,
+              append,
+              limit: this.restoreProgress?.total,
+              fileName: input.restoreFile.split(/[\\/]/).pop(),
+              sample,
+            },
+          });
+        }
+        return { id, sequence: sequence++ };
+      };
+      try {
+        if (isSearchConnection(connection))
+          return await this.restoreToElasticsearch(input, nextBatch);
+        if (connection.type === DatabaseType.DYNAMODB)
+          return await this.restoreToDynamoDB(input, nextBatch);
+        if (connection.type === DatabaseType.MONGODB)
+          return await this.restoreToMongoDB(input, nextBatch);
         throw new CustomError(400, 'Unsupported connection type');
+      } finally {
+        if (id) await invoke('finish_import', { id });
       }
     },
 
-    async restoreToElasticsearch(input: RestoreInput) {
+    async restoreToElasticsearch(input: RestoreInput, nextBatch: NextBatch) {
       const client = loadHttpClient(input.connection as ElasticsearchConnection);
       const fileType = input.restoreFile.split('.').pop();
       const bulkSize = 1000;
@@ -511,7 +541,7 @@ export const useImportExportStore = defineStore('importExportStore', {
               })
               .map(item => jsonify.stringify(item));
 
-            const stats = await bulkRequest(client, bulkData);
+            const stats = await bulkRequest(client, bulkData, nextBatch);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += bulkData.length / 2;
@@ -599,7 +629,7 @@ export const useImportExportStore = defineStore('importExportStore', {
               const bulkChunk = accumulatedBulkLines.slice(0, bulkSize * 2);
               accumulatedBulkLines = accumulatedBulkLines.slice(bulkSize * 2);
 
-              const stats = await bulkRequest(client, bulkChunk);
+              const stats = await bulkRequest(client, bulkChunk, nextBatch);
 
               if (this.restoreProgress) {
                 this.restoreProgress.complete += bulkChunk.length / 2;
@@ -612,7 +642,7 @@ export const useImportExportStore = defineStore('importExportStore', {
           });
 
           if (accumulatedBulkLines.length > 0) {
-            const stats = await bulkRequest(client, accumulatedBulkLines);
+            const stats = await bulkRequest(client, accumulatedBulkLines, nextBatch);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += accumulatedBulkLines.length / 2;
@@ -633,7 +663,7 @@ export const useImportExportStore = defineStore('importExportStore', {
       }
     },
 
-    async restoreToDynamoDB(input: RestoreInput) {
+    async restoreToDynamoDB(input: RestoreInput, nextBatch: NextBatch) {
       const strategy = this.importStrategy;
       const dynamoConnection = input.connection as DynamoDBConnection;
       const tableName = input.index;
@@ -717,6 +747,7 @@ export const useImportExportStore = defineStore('importExportStore', {
           const result = await dynamoApi.batchWriteItems(dynamoConnection, tableName, writeBatch, {
             skipExisting: strategy === 'append',
             partitionKey: partitionKeyName,
+            importBatch: await nextBatch(writeBatch[0], partitionKeyName),
           });
           if (this.restoreProgress) {
             this.restoreProgress.inserted += result.inserted;
@@ -924,7 +955,7 @@ export const useImportExportStore = defineStore('importExportStore', {
       }
     },
 
-    async restoreToMongoDB(input: RestoreInput) {
+    async restoreToMongoDB(input: RestoreInput, nextBatch: NextBatch) {
       const mongoConnection = input.connection as MongoDBConnection;
       const collectionName = input.index;
       const fileType = input.restoreFile.split('.').pop()?.toLowerCase();
@@ -985,6 +1016,19 @@ export const useImportExportStore = defineStore('importExportStore', {
         this.syncImportProgressToTask();
 
         const upsert = this.importStrategy !== 'append';
+        const writeDocuments = async (documents: string[]) => {
+          const batch = await nextBatch(documents[0], undefined, config.database ?? 'test');
+          const result = await mongoApi.importDocuments(
+            config,
+            collectionName,
+            documents,
+            upsert,
+            mongoConnection.sshTunnel,
+            batch,
+          );
+          if (result.error) throw new CustomError(500, result.error);
+          return result;
+        };
 
         if (fileType === 'json') {
           const data = await sourceFileApi.readFile(input.restoreFile);
@@ -999,13 +1043,7 @@ export const useImportExportStore = defineStore('importExportStore', {
           for (let i = 0; i < allDocs.length; i += mongoBatchSize) {
             const batch = allDocs.slice(i, i + mongoBatchSize);
             const jsonStrings = batch.map(doc => jsonify.stringify(doc));
-            const result = await mongoApi.importDocuments(
-              config,
-              collectionName,
-              jsonStrings,
-              upsert,
-              mongoConnection.sshTunnel,
-            );
+            const result = await writeDocuments(jsonStrings);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += batch.length;
@@ -1093,13 +1131,7 @@ export const useImportExportStore = defineStore('importExportStore', {
               const sendBatch = accumulatedDocs.slice(0, mongoBatchSize);
               accumulatedDocs = accumulatedDocs.slice(mongoBatchSize);
 
-              const result = await mongoApi.importDocuments(
-                config,
-                collectionName,
-                sendBatch,
-                upsert,
-                mongoConnection.sshTunnel,
-              );
+              const result = await writeDocuments(sendBatch);
 
               if (this.restoreProgress) {
                 this.restoreProgress.complete += sendBatch.length;
@@ -1117,13 +1149,7 @@ export const useImportExportStore = defineStore('importExportStore', {
           });
 
           if (accumulatedDocs.length > 0) {
-            const result = await mongoApi.importDocuments(
-              config,
-              collectionName,
-              accumulatedDocs,
-              upsert,
-              mongoConnection.sshTunnel,
-            );
+            const result = await writeDocuments(accumulatedDocs);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += accumulatedDocs.length;
@@ -3179,11 +3205,23 @@ export const useImportExportStore = defineStore('importExportStore', {
 });
 
 // Helper functions
+type NextBatch = (
+  sample: unknown,
+  partitionKey?: string,
+  database?: string,
+) => Promise<ImportBatch | undefined>;
+
 const bulkRequest = async (
   client: { post: Function },
   bulkData: Array<unknown>,
+  nextBatch: NextBatch,
 ): Promise<{ inserted: number; updated: number; skipped: number }> => {
-  const response = await client.post(`/_bulk`, undefined, bulkData.join('\n') + '\n');
+  const response = await client.post(
+    `/_bulk`,
+    undefined,
+    bulkData.join('\n') + '\n',
+    await nextBatch(bulkData[1]),
+  );
 
   if (response.status && response.status !== 200) {
     throw new CustomError(

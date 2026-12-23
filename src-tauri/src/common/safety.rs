@@ -12,11 +12,23 @@ use uuid::Uuid;
 static PENDING: LazyLock<Mutex<HashMap<String, oneshot::Sender<bool>>>> =
     LazyLock::new(Default::default);
 
-struct Pending(String);
-impl Drop for Pending {
+pub(crate) const APPROVAL_SECONDS: u64 = 180;
+
+struct Pending<R: tauri::Runtime> {
+    id: String,
+    app: tauri::AppHandle<R>,
+}
+
+impl<R: tauri::Runtime> Drop for Pending<R> {
     fn drop(&mut self) {
-        if let Ok(mut queue) = PENDING.lock() {
-            queue.remove(&self.0);
+        let removed = PENDING
+            .lock()
+            .ok()
+            .and_then(|mut queue| queue.remove(&self.id));
+        if removed.is_some() {
+            let _ = self
+                .app
+                .emit_to("main", "write-approval-cancelled", &self.id);
         }
     }
 }
@@ -288,47 +300,63 @@ fn v_is_secret(m: &serde_json::Map<String, Value>) -> bool {
     m.get("key").and_then(Value::as_str).is_some_and(sensitive)
 }
 
-fn preview(v: &Value, depth: usize) -> Value {
+fn preview(v: &Value, depth: usize, truncated: &mut bool) -> Value {
     if depth > 10 {
+        *truncated = true;
         return json!("…");
     }
     match v {
-        Value::Object(m) => Value::Object(
-            m.iter()
-                .take(200)
-                .map(|(k, v)| {
-                    let sensitive = sensitive(k) || (k == "value" && v_is_secret(m));
-                    (
-                        k.clone(),
-                        if sensitive {
-                            json!("••••")
-                        } else {
-                            preview(v, depth + 1)
-                        },
-                    )
-                })
-                .collect(),
-        ),
+        Value::Object(m) => {
+            *truncated |= m.len() > 200;
+            Value::Object(
+                m.iter()
+                    .take(200)
+                    .map(|(k, v)| {
+                        let sensitive = sensitive(k) || (k == "value" && v_is_secret(m));
+                        (
+                            k.clone(),
+                            if sensitive {
+                                json!("••••")
+                            } else {
+                                preview(v, depth + 1, truncated)
+                            },
+                        )
+                    })
+                    .collect(),
+            )
+        }
         Value::Array(a) => {
-            Value::Array(a.iter().take(100).map(|v| preview(v, depth + 1)).collect())
+            *truncated |= a.len() > 100;
+            Value::Array(
+                a.iter()
+                    .take(100)
+                    .map(|v| preview(v, depth + 1, truncated))
+                    .collect(),
+            )
         }
         Value::String(s) if s.trim_start().starts_with(['{', '[']) => {
             if let Ok(value) = serde_json::from_str(s) {
-                preview(&value, depth + 1)
+                preview(&value, depth + 1, truncated)
             } else {
+                *truncated |= s.lines().nth(100).is_some();
                 Value::Array(
                     s.lines()
                         .take(100)
-                        .map(|line| {
-                            serde_json::from_str(line)
-                                .map(|entry| preview(&entry, depth + 1))
-                                .unwrap_or(json!("…"))
+                        .map(|line| match serde_json::from_str(line) {
+                            Ok(entry) => preview(&entry, depth + 1, truncated),
+                            Err(_) => {
+                                *truncated = true;
+                                json!("…")
+                            }
                         })
                         .collect(),
                 )
             }
         }
-        Value::String(s) => json!(s.chars().take(4096).collect::<String>()),
+        Value::String(s) => {
+            *truncated |= s.chars().nth(4096).is_some();
+            json!(s.chars().take(4096).collect::<String>())
+        }
         other => other.clone(),
     }
 }
@@ -340,21 +368,12 @@ pub(crate) async fn guard<R: tauri::Runtime>(
     operation: &str,
     args: &Value,
     read: bool,
-) -> Result<(), String> {
+) -> Result<CheckedTarget, String> {
     let protected = check(config, operation, read)?;
     if read || (!protected && !matches!(source, "Agent" | "MCP")) {
-        return Ok(());
+        return Ok(CheckedTarget::new(config, Value::Null));
     }
     let id = field_id(config)?;
-    let pending = Pending(Uuid::new_v4().to_string());
-    let (tx, rx) = oneshot::channel();
-    {
-        let mut queue = PENDING.lock().map_err(|_| "Approval service unavailable")?;
-        if queue.len() >= 32 {
-            return Err("Finish pending write approvals before submitting more changes".into());
-        }
-        queue.insert(pending.0.clone(), tx);
-    }
     let auth = &config["auth"];
     let caller = if config["authType"] == "aws"
         || (config["type"] == "DYNAMODB" && !config["endpointUrl"].is_string())
@@ -367,7 +386,8 @@ pub(crate) async fn guard<R: tauri::Runtime>(
     } else {
         Value::Null
     };
-    let content = preview(args, 0);
+    let mut truncated = false;
+    let content = preview(args, 0, &mut truncated);
     let display = serde_json::to_string_pretty(&content).map_err(|_| "Invalid change preview")?;
     let target = ["table_name", "index", "collection", "database"]
         .iter()
@@ -378,8 +398,20 @@ pub(crate) async fn guard<R: tauri::Runtime>(
         .as_str()
         .or(auth["roleName"].as_str())
         .or(auth["roleArn"].as_str());
+    let pending = Pending {
+        id: Uuid::new_v4().to_string(),
+        app: app.clone(),
+    };
+    let (tx, rx) = oneshot::channel();
+    {
+        let mut queue = PENDING.lock().map_err(|_| "Approval service unavailable")?;
+        if queue.len() >= 32 {
+            return Err("Finish pending write approvals before submitting more changes".into());
+        }
+        queue.insert(pending.id.clone(), tx);
+    }
     let info = json!({
-        "requestId": pending.0,
+        "requestId": pending.id,
         "source": source,
         "operation": operation,
         "connectionId": id,
@@ -394,12 +426,12 @@ pub(crate) async fn guard<R: tauri::Runtime>(
         "endpoint": config["host"].as_str().or(config["endpointUrl"].as_str()),
         "collection": config["collectionName"].as_str().or(config["collectionId"].as_str()),
         "preview": display.chars().take(64000).collect::<String>(),
-        "truncated": display.chars().count() > 64000 || args.to_string().len() > content.to_string().len(),
-        "expiresAt": super::aws::now() + 180
+        "truncated": truncated || display.chars().nth(64000).is_some(),
+        "expiresAt": super::aws::now() + APPROVAL_SECONDS
     });
     app.emit_to("main", "write-approval", info)
         .map_err(|_| "Cannot show the write approval")?;
-    let approved = tokio::time::timeout(Duration::from_secs(180), rx)
+    let approved = tokio::time::timeout(Duration::from_secs(APPROVAL_SECONDS), rx)
         .await
         .ok()
         .and_then(Result::ok)
@@ -407,7 +439,9 @@ pub(crate) async fn guard<R: tauri::Runtime>(
     if !approved {
         return Err("Write cancelled or approval expired. No request was sent.".into());
     }
-    ensure_current(app, config)
+    let checked = CheckedTarget::new(config, caller);
+    checked.ensure_current(app)?;
+    Ok(checked)
 }
 
 fn field_id(config: &Value) -> Result<&str, String> {
@@ -416,18 +450,50 @@ fn field_id(config: &Value) -> Result<&str, String> {
         .ok_or_else(|| "A saved connection is required for this operation".into())
 }
 
-pub(crate) fn ensure_current<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    config: &Value,
-) -> Result<(), String> {
-    let current = ConnectionResolver::resolve(app, field_id(config)?)?;
-    if current != *config {
-        return Err(
-            "The connection changed while this operation was pending. Reopen it before continuing."
-                .into(),
-        );
+#[derive(Clone, Debug)]
+pub(crate) struct CheckedTarget {
+    saved: Value,
+    caller: Value,
+}
+
+impl CheckedTarget {
+    pub(crate) fn new(saved: &Value, caller: Value) -> Self {
+        Self {
+            saved: saved.clone(),
+            caller,
+        }
     }
-    Ok(())
+
+    // An STS verification event may persist the initial pin while approval is open.
+    pub(crate) fn matches(&self, current: &Value) -> bool {
+        if current == &self.saved {
+            return true;
+        }
+        let auth = &self.saved["auth"];
+        if !auth.is_object()
+            || !auth["principalId"].is_null()
+            || !auth["principalRole"].is_null()
+            || !self.caller["id"].is_string()
+            || !self.caller["role"].is_string()
+        {
+            return false;
+        }
+        let mut pinned = self.saved.clone();
+        pinned["auth"]["principalId"] = self.caller["id"].clone();
+        pinned["auth"]["principalRole"] = self.caller["role"].clone();
+        current == &pinned
+    }
+
+    pub(crate) fn ensure_current<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+    ) -> Result<(), String> {
+        let current = ConnectionResolver::resolve(app, field_id(&self.saved)?)?;
+        if !self.matches(&current) {
+            return Err("The connection changed while this operation was pending. Reopen it before continuing.".into());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -435,21 +501,18 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn saved_target_approval_is_single_use_and_rechecks_pending_changes() {
-        use tauri::test::{mock_builder, mock_context, noop_assets};
+        use tauri::Listener;
         use tauri_plugin_store::StoreExt;
-
-        let mut context = mock_context(noop_assets());
-        context.config_mut().identifier = format!("com.dockit.test.{}", Uuid::new_v4());
-        let app = mock_builder()
-            .plugin(tauri_plugin_store::Builder::default().build())
-            .build(context)
-            .unwrap();
+        let app = crate::common::test_app();
         let handle = app.handle();
-        let store = handle
-            .store_builder(".store.dat")
-            .disable_auto_save()
-            .build()
-            .unwrap();
+        let store = handle.store(".store.dat").unwrap();
+        let (opened, requests) = std::sync::mpsc::channel();
+        handle.listen_any("write-approval", move |event| {
+            let approval: Value = serde_json::from_str(event.payload()).unwrap();
+            opened
+                .send(approval["requestId"].as_str().unwrap().to_owned())
+                .unwrap();
+        });
         let mut target = json!({
             "id": 1, "name": "fixture", "type": "DYNAMODB", "revision": "old",
             "endpointUrl": "http://localhost:8000", "auth": {"kind": "accessKey"},
@@ -487,7 +550,7 @@ mod tests {
                 result = &mut operation => panic!("missing approval for {source}: {result:?}"),
                 _ = tokio::task::yield_now() => {}
             }
-            let id = PENDING.lock().unwrap().keys().next().unwrap().clone();
+            let id = requests.try_recv().unwrap();
             if change {
                 target["revision"] = json!("new");
                 store.set("connections", json!([target]));
@@ -501,7 +564,26 @@ mod tests {
                 assert_eq!(result.is_ok(), approve);
             }
         }
-        assert!(PENDING.lock().unwrap().is_empty());
+        let (tx, rx) = std::sync::mpsc::channel();
+        handle.listen_any("write-approval-cancelled", move |event| {
+            tx.send(serde_json::from_str::<String>(event.payload()).unwrap())
+                .unwrap();
+        });
+        let abandoned = {
+            let saved = ConnectionResolver::resolve(handle, "1").unwrap();
+            let mut operation = Box::pin(guard(handle, &saved, "Agent", "write", &args, false));
+            tokio::select! {
+                biased;
+                r = &mut operation => panic!("approval was skipped: {r:?}"),
+                _ = tokio::task::yield_now() => {}
+            }
+            let id = requests.try_recv().unwrap();
+            drop(operation);
+            id
+        };
+        assert_eq!(rx.try_recv().unwrap(), abandoned);
+        assert!(resolve_write_approval(abandoned, true).is_err());
+        assert!(requests.try_recv().is_err());
     }
 
     #[test]
@@ -510,7 +592,59 @@ mod tests {
         assert!(verify_revision(&json!({"revision":"r2"}), None).is_err());
         assert!(verify_revision(&json!({"revision":"r2"}), Some("r2")).is_ok());
         let v = json!({"attributes":[{"key":"secretAccessKey","value":"fixture"}],"body":"{\"index\":{}}\n{\"password\":\"fixture\"}\n"});
-        assert!(!preview(&v, 0).to_string().contains("fixture"));
+        assert!(!preview(&v, 0, &mut false).to_string().contains("fixture"));
+    }
+
+    #[test]
+    fn pin_is_only_accepted_for_the_caller_that_was_approved() {
+        let saved = json!({"revision":"v1", "host":"search.example", "auth":{"identityId":"ref"}});
+        let caller = json!({"id":"caller", "role":"developer"});
+        let checked = CheckedTarget::new(&saved, caller.clone());
+        let mut pinned = saved.clone();
+        pinned["auth"]["principalId"] = caller["id"].clone();
+        assert!(!checked.matches(&pinned));
+        pinned["auth"]["principalRole"] = caller["role"].clone();
+        assert!(checked.matches(&saved));
+        assert!(checked.matches(&pinned));
+        assert!(!CheckedTarget::new(&saved, Value::Null).matches(&pinned));
+        assert!(!CheckedTarget::new(&pinned, caller).matches(&saved));
+        for key in [
+            "/auth/principalRole",
+            "/auth/principalId",
+            "/auth/identityId",
+            "/revision",
+            "/host",
+        ] {
+            let mut changed = pinned.clone();
+            *changed.pointer_mut(key).unwrap() = json!("other");
+            assert!(!checked.matches(&changed), "{key}");
+        }
+    }
+
+    #[test]
+    fn redaction_and_preview_limits_are_independent() {
+        let mut truncated = false;
+        let v = preview(
+            &json!({"token":"x".repeat(5000),"field":"語".repeat(4096)}),
+            0,
+            &mut truncated,
+        );
+        assert!(!truncated);
+        assert_eq!(v["token"], "••••");
+        let wide = Value::Object((0..201).map(|i| (i.to_string(), json!(i))).collect());
+        let deep = (0..12).fold(json!(1), |v, _| json!({"x":v}));
+        for input in [
+            json!({"password":"a","v":"語".repeat(4097)}),
+            json!(vec![1; 101]),
+            wide,
+            deep,
+            json!("{}\n".repeat(101)),
+            json!("{}\ninvalid"),
+        ] {
+            let mut truncated = false;
+            preview(&input, 0, &mut truncated);
+            assert!(truncated);
+        }
     }
 
     #[test]
@@ -567,6 +701,7 @@ mod tests {
         let payload = preview(
             &json!({"body":{"password":"sensitive","accessKeyId":"sensitive","x-amz-security-token":"sensitive"}}),
             0,
+            &mut false,
         );
         assert!(!payload.to_string().contains("sensitive"));
     }

@@ -230,6 +230,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn append_prevalidates_every_row_and_stops_on_non_conflict_errors() {
+        use serde_json::json;
+        use wiremock::{matchers::body_partial_json, Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let client = make_mock_client(&server).await;
+        let item = |id| json!({"attributes":[{"key":"id","value":id,"type":"S"}]});
+        let items = vec![item("new"), item("old")];
+        assert!(append_items(&client, "orders", "id", &vec![item("1"); 26])
+            .await
+            .is_err());
+        assert!(append_items(
+            &client,
+            "orders",
+            "id",
+            &[item("new"), json!({"attributes":[]})]
+        )
+        .await
+        .is_err());
+        assert!(server.received_requests().await.unwrap().is_empty());
+        for (id, code, body) in [
+            ("new", 200, json!({})),
+            (
+                "old",
+                400,
+                json!({"__type":"ConditionalCheckFailedException"}),
+            ),
+            ("bad", 400, json!({"__type":"ValidationException"})),
+        ] {
+            Mock::given(body_partial_json(json!({
+                "Item":{"id":{"S":id}},"ConditionExpression":"attribute_not_exists(#pk)",
+                "ExpressionAttributeNames":{"#pk":"id"}
+            })))
+            .respond_with(ResponseTemplate::new(code).set_body_json(body))
+            .mount(&server)
+            .await;
+        }
+        let result = append_items(&client, "orders", "id", &items)
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(result["inserted"], 1);
+        assert_eq!(result["skipped"], 1);
+        let result = append_items(
+            &client,
+            "orders",
+            "id",
+            &[item("new"), item("bad"), item("old")],
+        )
+        .await
+        .unwrap();
+        assert!(result.message.contains("item 2. 1 inserted"));
+        assert!(result.data.is_none());
+        assert_eq!(server.received_requests().await.unwrap().len(), 4);
+    }
+
+    #[tokio::test]
     async fn invalid_attribute_is_skipped_with_an_error_entry() {
         let client = make_mock_client(&wiremock::MockServer::start().await).await;
         let items = vec![serde_json::json!({

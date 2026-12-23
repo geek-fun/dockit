@@ -408,6 +408,8 @@ describe('dynamoApi - Table Lifecycle', () => {
               table_name: 'test-table',
             }),
             expect.any(String),
+            undefined,
+            undefined,
           );
           expect(result.inserted).toBe(2);
         });

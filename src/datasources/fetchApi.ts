@@ -1,3 +1,4 @@
+import type { ImportBatch } from './capabilityInvoker';
 import { buildAuthHeader, buildURL, CustomError, debug, jsonify } from '../common';
 import { lang } from '../lang';
 import { invoke } from '@tauri-apps/api/core';
@@ -6,6 +7,7 @@ import { get } from 'lodash';
 import type { SearchConnection, SshConnectionConfig } from '@/store';
 
 type FetchApiOptions = {
+  importBatch?: ImportBatch;
   connectionId?: string;
   revision?: string;
   method: string;
@@ -63,6 +65,7 @@ const handleFetch = (result: {
 
 const fetchWrapper = async ({
   source,
+  importBatch,
   method,
   path,
   queryParameters,
@@ -76,6 +79,7 @@ const fetchWrapper = async ({
   ssl,
   sshTunnel,
 }: {
+  importBatch?: ImportBatch;
   source?: Omit<Partial<SearchConnection>, 'sshTunnel'>;
   method: string;
   path?: string;
@@ -118,6 +122,7 @@ const fetchWrapper = async ({
       sslCertVerification: true,
     };
     const response = await invoke<string>('aws_search_request', {
+      ...(importBatch && { importBatch }),
       connectionId: id == null ? null : String(id),
       config: context,
       method,
@@ -132,6 +137,7 @@ const fetchWrapper = async ({
   }
   const authHeader = buildAuthHeader(authType, username, password, apiKey);
   const { data, status, details, errorType } = await fetchRequest(url, {
+    importBatch,
     connectionId: source?.id == null ? undefined : String(source.id),
     revision: source?.revision,
     method,
@@ -153,15 +159,20 @@ const fetchRequest = async (
     sshTunnel,
     connectionId,
     revision,
+    importBatch,
   }: FetchApiOptions,
 ) => {
-  const agent = { ssl: url.startsWith('https') && agentSslConf?.ssl };
+  const agent = {
+    ssl:
+      !!agentSslConf?.ssl && (/^https:\/\//i.test(url) || (!!connectionId && !url.includes('://'))),
+  };
 
   const headers = jsonify.parse(
     jsonify.stringify({ 'Content-Type': 'application/json', ...inputHeaders }),
   );
   try {
     const response = await invoke<string>('fetch_api', {
+      ...(importBatch && { importBatch }),
       url,
       ...(connectionId ? { connectionId, revision } : {}),
       options: { method, headers, body: payload ?? undefined, agent },
@@ -257,8 +268,10 @@ const loadHttpClient = (
       path: string,
       queryParameters?: string,
       payload?: string,
+      importBatch?: ImportBatch,
     ): Promise<T> =>
       fetchWrapper({
+        importBatch,
         ...con,
         source: con,
         method: 'POST',

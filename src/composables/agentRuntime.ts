@@ -1,6 +1,7 @@
 import { ulid } from 'ulidx';
 import { parseToolArguments } from '@/common';
 import {
+  cancelAgentLoop as invokeCancelAgentLoop,
   confirmToolCall as invokeConfirmToolCall,
   onAgentLoopDelta,
   onAgentLoopThinkingDelta,
@@ -16,6 +17,9 @@ import {
   onAgentLoopWaitingLlm,
   onAgentLoopCompacting,
   onAgentLoopWarning,
+  onAgentLoopUsage,
+  onAgentOutputTruncated,
+  onAgentLoopToolRetry,
 } from '@/datasources/agentApi';
 import {
   useDataStudioStore,
@@ -26,6 +30,7 @@ import {
 import type { ToolDefinition, ToolMetadata } from '@/datasources/agentApi';
 
 type SessionRuntime = {
+  decisions: Map<string, ReturnType<typeof setTimeout>>;
   tools?: Array<ToolDefinition>;
   metadata?: Record<string, ToolMetadata>;
 };
@@ -39,12 +44,19 @@ let runtimeUnlisteners: Array<() => void> = [];
 
 const getSessionRuntime = (sessionId: string): SessionRuntime => {
   if (!sessionRuntime.has(sessionId)) {
-    sessionRuntime.set(sessionId, {});
+    sessionRuntime.set(sessionId, { decisions: new Map() });
   }
   return sessionRuntime.get(sessionId)!;
 };
 
+const clearDecisions = (sessionId: string) => {
+  const decisions = sessionRuntime.get(sessionId)?.decisions;
+  decisions?.forEach(timer => clearTimeout(timer));
+  decisions?.clear();
+};
+
 const clearSessionRuntime = (sessionId: string) => {
+  clearDecisions(sessionId);
   sessionRuntime.delete(sessionId);
 };
 
@@ -75,7 +87,14 @@ const shouldRequireConfirmation = (
 const isDeniedByRule = (sessionId: string, toolName: string): boolean =>
   getPendingConfirmation(sessionId, toolName)?.action === 'deny_always';
 
+const clearDecision = (sessionId: string, id: string) => {
+  const decisions = sessionRuntime.get(sessionId)?.decisions;
+  clearTimeout(decisions?.get(id));
+  decisions?.delete(id);
+};
+
 const finishSessionTools = (sessionId: string, status: 'done' | 'error') => {
+  clearDecisions(sessionId);
   const store = useDataStudioStore();
   const session = getSessionById(store.sessions, sessionId);
   session?.messages.forEach(message => {
@@ -86,12 +105,45 @@ const finishSessionTools = (sessionId: string, status: 'done' | 'error') => {
         message.id,
         calls.map(call => {
           if (!['pending', 'confirmed', 'executing'].includes(call.status)) return call;
-          return { ...call, status: 'interrupted', requiresConfirmation: false };
+          return {
+            ...call,
+            status: 'interrupted',
+            requiresConfirmation: false,
+            retryProgress: undefined,
+          };
         }),
       );
     }
     if (message.status === 'streaming') store.setMessageStatus(sessionId, message.id, status);
   });
+};
+
+// The runtime waits for all confirmations and batches results. Only time the IPC handoff.
+const sendAutomaticDecision = (sessionId: string, id: string, allowed: boolean) => {
+  const { decisions } = getSessionRuntime(sessionId);
+  const fail = (error: string) => {
+    if (decisions.get(id) !== timer) return;
+    clearDecision(sessionId, id);
+    const store = useDataStudioStore();
+    const session = getSessionById(store.sessions, sessionId);
+    const message = session?.messages.find(m => m.toolCalls?.some(c => c.id === id));
+    if (!session || !message || !['running', 'waiting_confirmation'].includes(session.status))
+      return;
+
+    store.updateToolCallStatus(sessionId, message.id, id, 'error', error);
+    finishSessionTools(sessionId, 'error');
+    store.setSessionError(sessionId, error);
+    store.setSessionStatus(sessionId, 'error');
+    void invokeCancelAgentLoop(sessionId).catch(() => undefined);
+  };
+  const timer = setTimeout(() => fail('Tool confirmation timed out'), 60_000);
+  decisions.set(id, timer);
+  void invokeConfirmToolCall(id, allowed).then(
+    () => {
+      if (decisions.get(id) === timer) clearDecision(sessionId, id);
+    },
+    error => fail(error instanceof Error ? error.message : String(error)),
+  );
 };
 
 const initAgentRuntime = async (): Promise<void> => {
@@ -213,13 +265,9 @@ const initAgentRuntime = async (): Promise<void> => {
           });
         }
 
-        if (denied) {
-          invokeConfirmToolCall(tool_call_id, false).catch(() => undefined);
-          return;
-        }
-
-        if (!needsConfirmation) {
-          invokeConfirmToolCall(tool_call_id, true).catch(() => undefined);
+        clearDecision(session_id, tool_call_id);
+        if (denied || !needsConfirmation) {
+          sendAutomaticDecision(session_id, tool_call_id, !denied);
         } else {
           store.setSessionStatus(session_id, 'waiting_confirmation');
         }
@@ -236,6 +284,7 @@ const initAgentRuntime = async (): Promise<void> => {
         tool_name,
         arguments: args,
       }) => {
+        clearDecision(session_id, tool_call_id);
         const store = useDataStudioStore();
         const session = getSessionById(store.sessions, session_id);
         if (!session) return;
@@ -318,17 +367,21 @@ const initAgentRuntime = async (): Promise<void> => {
     onAgentLoopDone(({ session_id }) => {
       const store = useDataStudioStore();
       const session = getSessionById(store.sessions, session_id);
-      if (session) {
-        session.messages
-          .filter(message => message.role === 'assistant' && message.status === 'streaming')
-          .forEach(message => store.setMessageStatus(session_id, message.id, 'done'));
-      }
-
+      finishSessionTools(session_id, 'done');
+      // A stop event is followed by done, including when we cancelled a failed confirmation.
+      if (session?.status === 'error' || session?.status === 'stopped') return;
       store.setSessionStatus(session_id, 'idle');
       store.clearSessionError(session_id);
     }),
     onAgentLoopStopped(({ session_id, reason, message }) => {
       const store = useDataStudioStore();
+      finishSessionTools(session_id, 'done');
+      if (reason === 'cancelled') {
+        if (getSessionById(store.sessions, session_id)?.status === 'error') return;
+        store.clearSessionStop(session_id);
+        store.setSessionStatus(session_id, 'idle');
+        return;
+      }
       const validReasons: Array<AgentSessionStopReason> = [
         'iteration_cap',
         'wall_clock_budget',
@@ -346,6 +399,7 @@ const initAgentRuntime = async (): Promise<void> => {
       const store = useDataStudioStore();
       if (error === 'cancelled') {
         finishSessionTools(session_id, 'done');
+        if (getSessionById(store.sessions, session_id)?.status === 'error') return;
         store.setSessionStatus(session_id, 'idle');
         return;
       }
@@ -422,6 +476,28 @@ const initAgentRuntime = async (): Promise<void> => {
         });
       }
     }),
+    onAgentLoopUsage(({ session_id, usage }) => {
+      useDataStudioStore().setProviderUsage(session_id, usage);
+    }),
+    onAgentOutputTruncated(({ session_id }) => {
+      useDataStudioStore().markOutputTruncated(session_id);
+    }),
+    onAgentLoopToolRetry(({ session_id, tool_call_id, attempt, max_attempts, delay_secs }) => {
+      clearDecision(session_id, tool_call_id);
+      const store = useDataStudioStore();
+      const message = getSessionById(store.sessions, session_id)?.messages.find(m =>
+        m.toolCalls?.some(c => c.id === tool_call_id && c.status === 'executing'),
+      );
+      if (!message?.toolCalls) return;
+      const retryProgress = `↻ ${attempt}/${max_attempts} · ${delay_secs}s`;
+      store.setMessageToolCalls(
+        session_id,
+        message.id,
+        message.toolCalls.map(call =>
+          call.id === tool_call_id ? { ...call, retryProgress } : call,
+        ),
+      );
+    }),
     onAgentLoopWarning(() => {}),
   ])
     .then(unlisteners => {
@@ -444,6 +520,7 @@ const disposeAgentRuntime = () => {
   runtimeUnlisteners.forEach(unlisten => unlisten());
   runtimeUnlisteners = [];
   runtimeInitialized = false;
+  sessionRuntime.forEach((_, sessionId) => clearDecisions(sessionId));
   sessionRuntime.clear();
 };
 

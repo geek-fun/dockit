@@ -2268,6 +2268,8 @@ export const ptBR = {
       },
     },
     contextIndicator: {
+      lastRequest: 'Última solicitação · entrada / saída',
+      outputTruncated: 'O modelo atingiu o limite de saída. Peça para continuar.',
       offBadgeTitle:
         'A auto-compactação está DESATIVADA — o contexto não será reduzido automaticamente',
       popoverTitle: 'Janela de contexto',

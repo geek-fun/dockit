@@ -1,4 +1,6 @@
 import {
+  type AwsUpdate,
+  updateAwsConnection,
   Connection,
   DatabaseType,
   DynamoDBConnection,
@@ -64,6 +66,16 @@ export const useTabStore = defineStore('panel', {
     },
   },
   actions: {
+    updateAwsSession(key: string, update: AwsUpdate) {
+      const refresh = (panel: Panel): Panel => {
+        if (!panel.connection) return panel;
+        const connection = updateAwsConnection(panel.connection, key, update);
+        return connection === panel.connection ? panel : { ...panel, connection };
+      };
+      const index = this.panels.indexOf(this.activePanel);
+      this.panels = this.panels.map(refresh);
+      this.activePanel = index < 0 ? refresh(this.activePanel) : this.panels[index];
+    },
     async establishPanel(connectionOrFile: Connection | string): Promise<void> {
       const isFile = typeof connectionOrFile === 'string';
       if (isFile) {

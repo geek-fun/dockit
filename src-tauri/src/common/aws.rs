@@ -101,7 +101,10 @@ pub async fn aws_store_identity(auth: Value) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn aws_forget_identity(app: tauri::AppHandle, identity_id: String) -> Result<(), String> {
+pub async fn aws_forget_identity<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    identity_id: String,
+) -> Result<(), String> {
     use tauri_plugin_store::StoreExt;
     let store = app
         .store(".store.dat")
@@ -429,6 +432,7 @@ async fn verified(
             let _ = app.emit(
                 "aws-principal-verified",
                 json!({
+                    "kind": auth["kind"],
                     "identityId": auth["identityId"],
                     "profileName": auth["profileName"],
                     "principal": actual
@@ -437,6 +441,7 @@ async fn verified(
             let _ = app.emit(
                 "aws-session-updated",
                 json!({
+                    "kind": auth["kind"],
                     "identityId": auth["identityId"],
                     "profileName": auth["profileName"],
                     "expirationTimestamp": c.expiry()
@@ -510,12 +515,16 @@ pub(crate) async fn dispatch(
 
 pub(crate) async fn expired(config: &Value) {
     let auth = &config["auth"];
-    let key = if let Some(profile) = auth["profileName"].as_str() {
+    let key = if auth["kind"] == "profile" {
+        let Ok(profile) = field(auth, "profileName") else {
+            return;
+        };
         format!("profile:{profile}")
-    } else if let Some(id) = auth["identityId"].as_str() {
-        id.into()
     } else {
-        return;
+        let Ok(id) = field(auth, "identityId") else {
+            return;
+        };
+        id.to_owned()
     };
     let slot = slot(&key).await;
     let mut session = slot.lock().await;
@@ -563,7 +572,7 @@ async fn resolve(config: &Value, verify: bool) -> Result<(Credentials, Value), S
     auth["kind"] = json!(kind);
     let id = if kind == "profile" {
         format!("profile:{}", field(&auth, "profileName")?)
-    } else if auth.get("identityId").is_some() {
+    } else if !auth["identityId"].is_null() {
         Uuid::parse_str(field(&auth, "identityId")?)
             .map_err(|_| "Invalid AWS identity reference")?
             .to_string()
@@ -587,7 +596,7 @@ async fn resolve(config: &Value, verify: bool) -> Result<(Credentials, Value), S
             Some(exp) => exp.duration_since(SystemTime::now()).is_ok_and(|d| {
                 d.as_secs() > 90
                     || (d.as_secs() > 0
-                        && (auth["mfaSerial"].is_string()
+                        && (auth["mfaSerial"].as_str().is_some_and(|v| !v.is_empty())
                             || session
                                 .refreshed
                                 .is_some_and(|t| t.elapsed().as_secs() < 30)))
@@ -799,7 +808,8 @@ echo '{"Version":1,"AccessKeyId":"selected","SecretAccessKey":"fixture"}'
 "#,
         )
         .unwrap();
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
             .args([
                 "--exact",
                 "common::aws::tests::shared_named_profile_never_uses_default",
@@ -812,15 +822,107 @@ echo '{"Version":1,"AccessKeyId":"selected","SecretAccessKey":"fixture"}'
             .env("AWS_PROFILE", "default")
             .env("AWS_CONFIG_FILE", path.join("config"))
             .env("AWS_SHARED_CREDENTIALS_FILE", path.join("credentials"))
-            .env(CHILD, path.join("calls"))
-            .output()
-            .unwrap();
+            .env(CHILD, path.join("calls"));
+        if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+            child.env("LLVM_PROFILE_FILE", profile);
+        }
+        let output = child.output().unwrap();
         assert!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stdout)
         );
         assert!(path.join("calls").is_file());
+    }
+
+    #[tokio::test]
+    async fn inline_identity_allows_null_but_not_broken_references() {
+        let mut auth = json!({"kind":"accessKey","identityId":null,
+            "accessKeyId":"inline","secretAccessKey":"test","sessionToken":""});
+        let (c, caller) = resolve(&auth, false).await.unwrap();
+        assert_eq!(c.access_key_id(), "inline");
+        assert!(c.session_token().is_none() && caller.is_null());
+        for id in [json!(""), json!(false), json!("bad-ref")] {
+            auth["identityId"] = id;
+            assert!(resolve(&auth, false).await.is_err());
+        }
+        assert!(resolve(&json!({"authKind":"invalid"}), false)
+            .await
+            .is_err());
+        assert!(vault("invalid", None).await.is_err());
+        assert!(aws_store_identity(json!({"kind":"profile"})).await.is_err());
+        assert!(access_credentials(&json!({"kind":"sso"})).is_err());
+        assert!(profile(" ").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn expired_invalidates_only_the_selected_identity_and_clears_recovery() {
+        let id = Uuid::new_v4().to_string();
+        let profile = format!("profile:{id}");
+        for key in [&id, &profile] {
+            let slot = slot(key).await;
+            let mut s = slot.lock().await;
+            s.verified = true;
+            s.prompted = true;
+            s.last_failure = Some((Instant::now(), "failed".into()));
+        }
+        expired(&json!({"auth":{"kind":"sso","identityId":id,"profileName":id}})).await;
+        assert!(!slot(&id).await.lock().await.verified);
+        assert!(slot(&profile).await.lock().await.verified);
+        expired(&json!({"auth":{"kind":"profile","profileName":id,"identityId":"invalid"}})).await;
+        assert!(!slot(&profile).await.lock().await.verified);
+        aws_dismiss_recovery(id.clone()).await;
+        let slot = slot(&id).await;
+        let state = slot.lock().await;
+        assert!(!state.prompted && state.last_failure.is_none());
+    }
+
+    #[tokio::test]
+    async fn refresh_handles_empty_mfa_and_respects_the_verified_identity() {
+        for serial in ["", "arn:fixture"] {
+            let id = Uuid::new_v4().to_string();
+            let auth = json!({"kind":"sso","identityId":id,"accountId":"111111111111",
+                "roleName":"Dev","mfaSerial":serial});
+            let c = Credentials::new(
+                "fixture",
+                "test",
+                None,
+                Some(expiry(now() + 70).unwrap()),
+                "fixture",
+            );
+            let descriptor = register(auth.clone(), None, Some(c.clone())).await.unwrap();
+            assert!(descriptor["expirationTimestamp"].as_u64().unwrap() > now());
+            let mut changed = auth.clone();
+            changed["roleName"] = json!("Other");
+            assert!(register(changed.clone(), None, Some(c)).await.is_err());
+            assert!(resolve(&changed, false).await.is_err());
+            let state = slot(&id).await;
+            let actual = principal(
+                "111111111111",
+                "arn:aws:sts::111111111111:assumed-role/Dev/fixture",
+            )
+            .unwrap();
+            {
+                let mut session = state.lock().await;
+                session.principal = Some(actual.clone());
+                session.verified = true;
+                session.refreshed = Some(Instant::now() - Duration::from_secs(45));
+            }
+            if serial.is_empty() {
+                let error = resolve(&auth, true).await.unwrap_err();
+                assert!(error.contains("SIGN_IN_REQUIRED"));
+                assert_eq!(resolve(&auth, true).await.unwrap_err(), error);
+            } else {
+                assert_eq!(resolve(&auth, true).await.unwrap().1, actual);
+                let mut mismatched = auth.clone();
+                mismatched["principalId"] = json!("another");
+                assert!(resolve(&mismatched, true)
+                    .await
+                    .unwrap_err()
+                    .contains("IDENTITY_CHANGED"));
+                assert!(state.lock().await.credentials.is_none());
+            }
+        }
     }
 
     #[tokio::test]

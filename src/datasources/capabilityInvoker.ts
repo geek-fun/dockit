@@ -5,13 +5,17 @@ import { jsonify, CustomError } from '../common';
 // Shared invoke — calls Rust invoke_capability with connection_id
 // ============================================================================
 
+export type ImportBatch = { id: string; sequence: number };
+
 export const invokeCapability = async (
   name: string,
   args: Record<string, unknown>,
   connectionId?: string | { id: string; revision: string } | null,
   config?: Record<string, unknown> | null,
+  importBatch?: ImportBatch,
 ): Promise<string> => {
   return await invoke<string>('invoke_capability', {
+    ...(importBatch && { importBatch }),
     name,
     args,
     ...(connectionId && typeof connectionId === 'object'

@@ -1,3 +1,4 @@
+import { awsIdentityKey } from '../datasources/aws';
 import type { AiPermissions } from '@/common';
 import { getAiPolicy, saveAiPermissions } from '@/common';
 import { cloneDeep, isEqual, pick } from 'lodash';
@@ -346,6 +347,19 @@ export const connectionAuth = (connection: Connection) =>
   (connection.type === DatabaseType.OPENSEARCH && connection.authType === 'aws')
     ? connection.auth
     : undefined;
+
+export type AwsUpdate = { id: string; role: string } | { expirationTimestamp?: number };
+export const updateAwsConnection = (
+  connection: Connection,
+  key: string,
+  update: AwsUpdate,
+): Connection => {
+  const auth = connectionAuth(connection);
+  if (!auth || awsIdentityKey(auth) !== key || ('id' in update && auth.principalId))
+    return connection;
+  const fields = 'id' in update ? { principalId: update.id, principalRole: update.role } : update;
+  return { ...connection, auth: { ...auth, ...fields } } as Connection;
+};
 
 const normalizeAwsExpiry = (connection: Connection) => {
   const auth = connectionAuth(connection);
@@ -825,30 +839,23 @@ export const useConnectionStore = defineStore('connectionStore', {
     },
   },
   actions: {
+    clearCredentialError() {
+      this.credentialError = '';
+    },
+    updateAwsSession(key: string, expirationTimestamp?: number) {
+      this.connections = this.connections.map(c =>
+        updateAwsConnection(c, key, { expirationTimestamp }),
+      );
+    },
     async pinAwsPrincipal(key: string, principal: { id: string; role: string }) {
       await persistConnectionChange(async () => {
-        const { awsIdentityKey } = await import('../datasources/aws');
-        const pin = (c: Connection): Connection => {
-          const auth = connectionAuth(c);
-          if (!auth || auth.principalId || awsIdentityKey(auth) !== key) return c;
-          return {
-            ...c,
-            auth: {
-              ...auth,
-              principalId: principal.id,
-              principalRole: principal.role,
-            },
-          } as Connection;
-        };
+        const pin = (c: Connection) => updateAwsConnection(c, key, principal);
         try {
           // Update the saved references only. Live tab state can contain unsaved edits.
           const saved = await storeApi.get<Connection[]>('connections', []);
           const pinned = saved.map(pin);
           if (pinned.some((c, i) => c !== saved[i])) await storeApi.set('connections', pinned);
-          this.connections.forEach(c => {
-            const updated = pin(c);
-            if (c !== updated) Object.assign(c, { auth: connectionAuth(updated) });
-          });
+          this.connections = this.connections.map(pin);
         } catch (error) {
           this.credentialError = String(error);
         }

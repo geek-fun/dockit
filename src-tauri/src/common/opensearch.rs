@@ -88,7 +88,9 @@ fn endpoint(config: &Value) -> Result<Url, String> {
         );
     }
     if let Some(original) = config["tunnelOriginalHost"].as_str() {
-        if original.trim_start_matches("https://") != host
+        let (scheme, original) = super::es::split_host(original);
+        if scheme == Some("http")
+            || !original.eq_ignore_ascii_case(host)
             || config["tunnelOriginalPort"].as_u64() != url.port_or_known_default().map(u64::from)
             || !config["socks5Proxy"].is_string()
         {
@@ -342,6 +344,80 @@ mod tests {
     fn config() -> Value {
         json!({"type":"OPENSEARCH","authType":"aws","protocol":"https","port":443,"host":"123456789012.aoss.us-east-1.on.aws","awsService":"aoss","region":"us-east-1"})
     }
+    #[tokio::test]
+    async fn signed_command_rejects_stale_or_read_only_writes_before_dispatch() {
+        use tauri_plugin_store::StoreExt;
+        let app = crate::common::test_app();
+        let mut draft = config();
+        draft["id"] = json!(1);
+        draft["host"] = json!("HTTPS://Search.example");
+        draft["auth"] = json!({"kind":"profile","profileName":"dev"});
+        draft["readOnly"] = json!(true);
+        draft["revision"] = json!("v1");
+        app.store(".store.dat")
+            .unwrap()
+            .set("connections", json!([draft]));
+        let request = |id, cfg| {
+            aws_search_request(
+                None,
+                app.handle().clone(),
+                id,
+                cfg,
+                "POST".into(),
+                "/_bulk".into(),
+                Some("{}".into()),
+            )
+        };
+        assert!(request(None, draft.clone())
+            .await
+            .unwrap_err()
+            .contains("Save"));
+        let error = request(Some("1".into()), draft.clone()).await.unwrap_err();
+        assert!(error.contains("READ_ONLY"), "{error}");
+        for key in [
+            "/revision",
+            "/host",
+            "/region",
+            "/auth/profileName",
+            "/targetIndex",
+        ] {
+            let mut changed = draft.clone();
+            if key == "/targetIndex" {
+                changed["targetIndex"] = json!("other");
+            } else {
+                *changed.pointer_mut(key).unwrap() = json!("other");
+            }
+            let err = request(Some("1".into()), changed).await.unwrap_err();
+            assert!(err.contains("target changed"), "{key}: {err}");
+        }
+    }
+
+    #[test]
+    fn iam_normalizes_dns_case_but_preserves_the_ssh_authority_check() {
+        let mut input = config();
+        input["host"] = json!("HtTpS://Search.Example");
+        let mut saved =
+            crate::common::connection_resolver::ConnectionResolver::normalize(&input).unwrap();
+        assert_eq!(saved["host"], "search.example");
+        assert_eq!(saved["protocol"], "https");
+        saved["socks5Proxy"] = json!("socks5h://127.0.0.1:8080");
+        saved["tunnelOriginalPort"] = json!(443);
+        for host in ["HTTPS://SEARCH.EXAMPLE", "Search.Example"] {
+            saved["tunnelOriginalHost"] = json!(host);
+            assert_eq!(endpoint(&saved).unwrap().host_str(), Some("search.example"));
+        }
+        for host in [
+            "http://Search.Example",
+            "OTHER.example",
+            "search.example/alias",
+        ] {
+            saved["tunnelOriginalHost"] = json!(host);
+            assert!(endpoint(&saved).is_err());
+        }
+        saved["tunnelOriginalHost"] = json!("Search.Example");
+        saved["tunnelOriginalPort"] = json!(444);
+        assert!(endpoint(&saved).is_err());
+    }
     fn test_credentials(token: Option<String>) -> Credentials {
         Credentials::new(
             "AKIDEXAMPLE",
@@ -490,8 +566,9 @@ mod tests {
 }
 
 #[tauri::command]
-pub async fn aws_search_request(
-    app: tauri::AppHandle,
+pub async fn aws_search_request<R: tauri::Runtime>(
+    import_batch: Option<crate::common::imports::ImportBatch>,
+    app: tauri::AppHandle<R>,
     connection_id: Option<String>,
     config: Value,
     method: String,
@@ -535,23 +612,26 @@ pub async fn aws_search_request(
     if connection_id.is_none() && !read {
         return Err("Use a saved connection for this request".into());
     }
-    super::safety::guard(
-        &app,
-        &resolved,
-        "Editor",
-        &format!("{method} {}", path.split('?').next().unwrap_or_default()),
-        &json!({"body":body}),
-        read,
-    )
-    .await?;
-    let expected = resolved.clone();
+    let checked_target = if let Some(batch) = import_batch {
+        batch.search(&resolved, &method, &path, body.as_deref())?
+    } else {
+        super::safety::guard(
+            &app,
+            &resolved,
+            "Editor",
+            &format!("{method} {}", path.split('?').next().unwrap_or_default()),
+            &json!({"body":body}),
+            read,
+        )
+        .await?
+    };
     let needs_tunnel = resolved
         .pointer("/sshTunnel/enabled")
         .and_then(Value::as_bool)
         == Some(true);
     resolve_ssh_in_place(&app, &mut resolved).await?;
     if connection_id.is_some() {
-        super::safety::ensure_current(&app, &expected)?;
+        checked_target.ensure_current(&app)?;
     }
     if needs_tunnel && !resolved["socks5Proxy"].is_string() {
         return Err("The selected SSH route is unavailable. The request was not sent.".into());

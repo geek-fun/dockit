@@ -24,6 +24,10 @@ The scope controls discovery. Use IAM, domain policies, role mappings, Serverles
 
 Set **Read-only** to block mutations and commands of unknown effect on a saved connection. Production and protected connections require confirmation for writes. Agent and MCP mutations require a separate desktop review after their own permission checks. Cancel, timeout, or a changed target prevents dispatch. A preview can show only the original values supplied by the operation. Missing old values must not be interpreted as proof that a field is absent.
 
+Approval lasts up to three minutes. When the caller is verified for the first time, DocKit can save that exact principal during review. Changing the saved target, revision, or principal invalidates approval. Closing the request from the Agent or MCP client also dismisses its pending review.
+
+For a protected import, review the file name, row limit, destination, write mode and sample before the first batch. Each batch must match that job, in order. Finishing the import or leaving it idle for 15 minutes ends the authorization. If a batch fails, check the destination before retrying. Earlier batches may already have been written.
+
 In the DynamoDB query editor, choose the table or an eligible index and verify the key types. Omitting the partition key selects Scan. A filtered page can return zero rows and still have a next page. Check evaluated count, returned count, and consumed capacity when available.
 
 For selected rows on the current page, review each key and field change. Conditional updates check the original values of the edited fields. A conflict leaves that item unchanged. Review per-row outcomes before retrying. The operation is not atomic across rows. Append imports use conditional puts to avoid overwriting existing items.

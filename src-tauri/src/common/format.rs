@@ -1,4 +1,4 @@
-const TOOL_OUTPUT_MAX_BYTES: usize = 32 * 1024; // 32 KB
+pub(crate) const TOOL_OUTPUT_MAX_BYTES: usize = 32 * 1024; // 32 KB
 
 // Interactive queries need a complete JSON envelope, including the last cursor.
 // Agent and MCP calls retain the default output limit.

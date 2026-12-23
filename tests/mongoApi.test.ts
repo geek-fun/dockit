@@ -1409,6 +1409,8 @@ describe('mongoApi export/import', () => {
       const result = await mongoApi.exportDocuments(baseConfig, 'users');
 
       expect(invoke).toHaveBeenCalledWith('mongo_export_documents', {
+        connectionId: baseConfig.id,
+        revision: baseConfig.revision,
         config: baseConfig,
         collection: 'users',
         filter: undefined,
@@ -1431,6 +1433,8 @@ describe('mongoApi export/import', () => {
         200,
       );
       expect(invoke).toHaveBeenCalledWith('mongo_export_documents', {
+        connectionId: baseConfig.id,
+        revision: baseConfig.revision,
         config: baseConfig,
         collection: 'users',
         filter: '{"active":true}',

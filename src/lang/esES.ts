@@ -2277,6 +2277,8 @@ export const esES = {
       },
     },
     contextIndicator: {
+      lastRequest: 'Última solicitud · entrada / salida',
+      outputTruncated: 'El modelo alcanzó el límite de salida. Pídele que continúe.',
       offBadgeTitle:
         'La compactación automática está desactivada: el contexto no se reducirá automáticamente',
       popoverTitle: 'Ventana de contexto',

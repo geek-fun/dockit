@@ -539,11 +539,16 @@ const showScanWarning = computed(
 );
 
 const addFilterItem = () => {
-  dynamoQueryForm.value.formFilterItems.push({ key: '', value: '', operator: '' });
+  dynamoQueryForm.value.formFilterItems = [
+    ...dynamoQueryForm.value.formFilterItems,
+    { key: '', value: '', operator: '' },
+  ];
 };
 
 const removeFilterItem = (index: number) => {
-  dynamoQueryForm.value.formFilterItems.splice(index, 1);
+  dynamoQueryForm.value.formFilterItems = dynamoQueryForm.value.formFilterItems.filter(
+    (_, i) => i !== index,
+  );
 };
 
 const availableTargets = computed(() =>
@@ -819,17 +824,18 @@ const displayColumns = computed<ColumnDef[]>(() => {
       dataType: typeHints[col.key],
     }),
   );
-  if (flattened.length > 0) {
-    flattened.push({
+  if (!flattened.length) return flattened;
+  return [
+    ...flattened,
+    {
       key: 'actions',
       title: lang.t('editor.dynamo.actions'),
       width: 80,
       align: 'center',
       ellipsis: false,
       sticky: 'right',
-    });
-  }
-  return flattened;
+    },
+  ];
 });
 
 const formatCellValue = formatDynamoCell;

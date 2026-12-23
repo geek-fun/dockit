@@ -20,10 +20,23 @@ pub(crate) async fn execute_es_http(
     config: &Value,
     extra_root_certs: Option<Vec<reqwest::Certificate>>,
 ) -> Result<String, String> {
+    let result = execute_es_request(method, path, body, config, extra_root_certs).await?;
+    Ok(crate::common::format::truncate_tool_output(
+        result.to_string(),
+    ))
+}
+
+async fn execute_es_request(
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    config: &Value,
+    extra_root_certs: Option<Vec<reqwest::Certificate>>,
+) -> Result<Value, String> {
     if config["authType"] == "aws" {
-        return crate::common::opensearch::execute(config, method, path, body, extra_root_certs)
-            .await
-            .map(crate::common::format::truncate_tool_output);
+        let raw = crate::common::opensearch::execute(config, method, path, body, extra_root_certs)
+            .await?;
+        return serde_json::from_str(&raw).map_err(|_| "Invalid OpenSearch response".into());
     }
     let ssl = crate::common::es::get_es_ssl_flag(config);
     let mut headers = crate::common::es::build_es_headers(config);
@@ -183,9 +196,7 @@ pub(crate) async fn execute_es_http(
         result["message"] = serde_json::json!(message);
     }
 
-    Ok(crate::common::format::truncate_tool_output(
-        result.to_string(),
-    ))
+    Ok(result)
 }
 
 pub(crate) struct EsSearch;
@@ -363,6 +374,49 @@ impl_es_handler!(
     true
 );
 
+pub(crate) fn is_system_index(name: &str) -> bool {
+    name.starts_with(['.', '_'])
+}
+
+fn index_name(row: &Value) -> &str {
+    row["index"].as_str().unwrap_or_default()
+}
+
+// Keep the envelope parseable for schema lookups even on large clusters.
+fn format_indices(mut response: Value, include_system: bool) -> String {
+    use crate::common::format::{truncate_tool_output, TOOL_OUTPUT_MAX_BYTES};
+    if !matches!(response["status"].as_u64(), Some(200..=299)) {
+        return truncate_tool_output(response.to_string());
+    }
+    let Some(rows) = response["data"].as_array_mut() else {
+        return truncate_tool_output(response.to_string());
+    };
+    rows.retain(|row| include_system || !is_system_index(index_name(row)));
+    rows.sort_by(|a, b| {
+        let (a, b) = (index_name(a), index_name(b));
+        (is_system_index(a), a).cmp(&(is_system_index(b), b))
+    });
+
+    if crate::common::format::EDITOR_RESPONSE
+        .try_with(|_| ())
+        .is_ok()
+    {
+        return response.to_string();
+    }
+
+    // Reserve space for the status, array delimiters and truncation flag.
+    let mut remaining = TOOL_OUTPUT_MAX_BYTES - 64;
+    for (i, row) in rows.iter().enumerate() {
+        let Some(rest) = remaining.checked_sub(row.to_string().len() + 1) else {
+            rows.truncate(i);
+            response["truncated"] = Value::Bool(true);
+            break;
+        };
+        remaining = rest;
+    }
+    response.to_string()
+}
+
 #[async_trait::async_trait]
 impl CapabilityHandler for EsCatIndices {
     async fn handle(
@@ -395,50 +449,8 @@ impl CapabilityHandler for EsCatIndices {
             "/_cat/indices?format=json"
         };
 
-        let raw = execute_es_http("GET", query, None, config, None).await?;
-        let parsed: serde_json::Value = serde_json::from_str(&raw)
-            .map_err(|e| format!("Failed to parse cat_indices response: {}", e))?;
-
-        let Some(arr) = parsed["data"].as_array() else {
-            return Ok(raw);
-        };
-
-        let mut user: Vec<&serde_json::Value> = Vec::new();
-        let mut system: Vec<&serde_json::Value> = Vec::new();
-
-        for index in arr {
-            let name = index.get("index").and_then(|v| v.as_str()).unwrap_or("");
-            if name.starts_with('.') || name.starts_with("_") {
-                system.push(index);
-            } else {
-                user.push(index);
-            }
-        }
-
-        // Sort each group alphabetically by index name for predictable ordering
-        user.sort_by(|a, b| {
-            let an = a.get("index").and_then(|v| v.as_str()).unwrap_or("");
-            let bn = b.get("index").and_then(|v| v.as_str()).unwrap_or("");
-            an.cmp(bn)
-        });
-        system.sort_by(|a, b| {
-            let an = a.get("index").and_then(|v| v.as_str()).unwrap_or("");
-            let bn = b.get("index").and_then(|v| v.as_str()).unwrap_or("");
-            an.cmp(bn)
-        });
-
-        let sorted: Vec<&serde_json::Value> = if include_system {
-            let mut result = user;
-            result.extend(system);
-            result
-        } else {
-            user
-        };
-
-        let result =
-            serde_json::to_string(&serde_json::json!({"status": parsed["status"], "data": sorted}))
-                .map_err(|e| format!("Failed to serialize cat_indices: {}", e))?;
-        Ok(crate::common::format::truncate_tool_output(result))
+        let response = execute_es_request("GET", query, None, config, None).await?;
+        Ok(format_indices(response, include_system))
     }
 }
 
@@ -1614,6 +1626,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cat_indices_preserves_errors_and_bounds_complete_rows() {
+        let failure =
+            serde_json::json!({"status":403,"message":"denied","data":[{"index":".hidden"}]});
+        assert_eq!(
+            super::format_indices(failure.clone(), false),
+            failure.to_string()
+        );
+        let rows = vec![serde_json::json!({"index":"logs", "uuid":"x".repeat(200)}); 500];
+        let body = super::format_indices(serde_json::json!({"status":200,"data":rows}), false);
+        assert!(body.len() <= crate::common::format::TOOL_OUTPUT_MAX_BYTES);
+        let parsed: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(parsed["truncated"], true);
+        assert!(parsed["data"].as_array().unwrap().len() >= 24);
+        assert_eq!(parsed["data"][0]["index"], "logs");
+    }
+
     // ---- EsCatIndices specific tests ----
 
     #[cfg(not(target_os = "windows"))]
@@ -1641,16 +1670,11 @@ mod tests {
         let args = serde_json::json!({"include_system": true});
         let result = handler.handle(&args, Some(&mock_config(&server))).await;
         assert!(result.is_ok(), "got: {:?}", result.err());
-        let body = result.unwrap();
-        assert!(body.contains("user-index"), "should include user indices");
-        assert!(
-            body.contains(".system-index"),
-            "should include system indices when requested"
-        );
-        assert!(
-            body.contains("_internal"),
-            "should include internal indices"
-        );
+        let body: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(body["status"], 200);
+        assert_eq!(body["data"][0]["index"], "user-index");
+        assert_eq!(body["data"][1]["index"], ".system-index");
+        assert_eq!(body["data"][2]["index"], "_internal");
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -1665,8 +1689,9 @@ mod tests {
             .and(path("/_cat/indices"))
             .respond_with(ResponseTemplate::new(200).set_body_string(
                 r#"[
+                    {"index":".hidden","health":"green"},
+                    {"index":"_internal","health":"green"},
                     {"index":"z-last","health":"green"},
-                    {"index":".hidden"},
                     {"index":"a-first","health":"green"},
                     {"index":"m-middle","health":"yellow"}
                 ]"#,
@@ -1678,12 +1703,15 @@ mod tests {
         let args = serde_json::json!({});
         let result = handler.handle(&args, Some(&mock_config(&server))).await;
         assert!(result.is_ok(), "got: {:?}", result.err());
-        let body = result.unwrap();
-        assert!(!body.contains(".hidden"));
-        assert!(body.find("a-first") < body.find("z-last"));
-        assert!(body.contains("a-first"));
-        assert!(body.contains("m-middle"));
-        assert!(body.contains("z-last"));
+        let body: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({"status":200,"data":[
+                {"index":"a-first","health":"green"},
+                {"index":"m-middle","health":"yellow"},
+                {"index":"z-last","health":"green"}
+            ]})
+        );
     }
 
     // ---- register_all ----

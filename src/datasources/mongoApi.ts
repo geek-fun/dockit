@@ -1,3 +1,4 @@
+import type { ImportBatch } from './capabilityInvoker';
 import { connectionReference } from './connectionReference';
 import { invoke } from '@tauri-apps/api/core';
 import type { MongoDBConnection, MongoDBAuth, SshConnectionConfig } from '../store';
@@ -707,6 +708,8 @@ export const mongoApi = {
   ): Promise<MongoExportResult> => {
     try {
       const raw = await invoke<ApiResponse<MongoExportResult>>('mongo_export_documents', {
+        connectionId: String(config.id),
+        revision: config.revision,
         config,
         collection,
         filter,
@@ -733,9 +736,11 @@ export const mongoApi = {
     documents: string[],
     upsert?: boolean,
     sshTunnel?: SshConnectionConfig | null,
+    importBatch?: ImportBatch,
   ): Promise<MongoImportResult> => {
     try {
       const raw = await invoke<ApiResponse<MongoImportResult>>('mongo_import_documents', {
+        ...(importBatch && { importBatch }),
         connectionId: String(config.id),
         revision: config.revision,
         config,

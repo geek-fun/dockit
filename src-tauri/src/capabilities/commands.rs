@@ -17,13 +17,14 @@ use crate::common::ssh_bridge::resolve_ssh_in_place;
 /// This is the UI-facing entry point into the capability system.
 /// The agent loop uses `invoke_capability_inner` directly.
 #[tauri::command]
-pub async fn invoke_capability(
+pub async fn invoke_capability<R: tauri::Runtime>(
+    import_batch: Option<crate::common::imports::ImportBatch>,
     name: String,
     args: Value,
     connection_id: Option<String>,
     config: Option<Value>,
     revision: Option<String>,
-    app: AppHandle,
+    app: AppHandle<R>,
 ) -> Result<String, String> {
     use crate::common::safety;
     let read = safety::capability_read(&name, &args);
@@ -41,11 +42,14 @@ pub async fn invoke_capability(
     };
 
     if let Some(ref mut cfg) = resolved {
-        safety::guard(&app, cfg, "Editor", &name, &args, read).await?;
-        let saved = cfg.clone();
+        let checked_target = if let Some(batch) = import_batch {
+            batch.dynamo(cfg, &name, &args)?
+        } else {
+            safety::guard(&app, cfg, "Editor", &name, &args, read).await?
+        };
         resolve_ssh_in_place(&app, cfg).await?;
         if !read {
-            safety::ensure_current(&app, &saved)?;
+            checked_target.ensure_current(&app)?;
         }
     }
 
@@ -113,6 +117,39 @@ mod tests {
     };
     use serde_json::{json, Value};
     use std::sync::Arc;
+
+    #[tokio::test]
+    async fn editor_mutations_require_a_current_saved_writable_target() {
+        use tauri_plugin_store::StoreExt;
+        let app = crate::common::test_app();
+        let saved = json!({"id":1,"type":"DYNAMODB","revision":"v1","readOnly":true});
+        app.store(".store.dat")
+            .unwrap()
+            .set("connections", json!([saved]));
+        let request = |config, revision| {
+            super::invoke_capability(
+                None,
+                "dynamo__batch_write_items".into(),
+                json!({"items":[]}),
+                Some("1".into()),
+                config,
+                revision,
+                app.handle().clone(),
+            )
+        };
+        assert!(request(Some(saved), None)
+            .await
+            .unwrap_err()
+            .contains("saved connection"));
+        assert!(request(None, Some("v0".into()))
+            .await
+            .unwrap_err()
+            .contains("changed"));
+        assert!(request(None, Some("v1".into()))
+            .await
+            .unwrap_err()
+            .contains("READ_ONLY"));
+    }
 
     struct TestHandler;
     #[async_trait]
