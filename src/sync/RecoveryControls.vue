@@ -210,7 +210,7 @@ const rotate = () =>
           <Button variant="outline" @click="sync.remember(!sync.remembered)">
             {{ l(sync.remembered ? 'requireCode' : 'remember') }}
           </Button>
-          <template v-if="sync.error === 'different'">
+          <template v-if="sync.needsRejoin">
             <Input
               v-model="secret"
               type="password"

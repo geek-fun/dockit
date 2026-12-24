@@ -138,6 +138,32 @@ describe('authenticated changes', () => {
     await expect(first.open(box)).rejects.toBeDefined();
     await expect(first.seal('a'.repeat(65536))).rejects.toThrow('large');
   });
+  it('advances past an opaque engine and still restores the next record after restart', async () => {
+    const { send, records } = server();
+    const store = disk();
+    const code = recoveryCode();
+    const client = new Workspace('one', store, send);
+    await client.create(code);
+    const cipher = vault(await openKey(code), 'one', (await store.read())!.spaceId);
+    for (const item of [{ ...endpoint, engine: 'NewSearch' }, query]) {
+      const header = {
+        objectId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        baseVersion: 0,
+        deleted: false,
+      };
+      const box = await cipher.seal({ schema: 1, item }, header);
+      await send({ action: 'put', changes: [{ ...header, box }] });
+    }
+    await client.sync();
+    client.lock();
+    const cached = (await store.read())!;
+    expect(cached.cursor).toBe(2);
+    expect(cached.heads[records[0].objectId].box).toBe(records[0].box);
+    const next = new Workspace('one', store, send);
+    await next.unlock(code);
+    expect((await next.snapshot()).entries).toMatchObject([{ item: null }, { item: query }]);
+  });
   it('replays a lost response from durable ciphertext without double writing', async () => {
     const backend = server(),
       store = disk(),
@@ -695,10 +721,18 @@ describe('portable connection policies', () => {
   it.each([
     { method: 'unknown' },
     { awsService: 'other' },
+    { environment: 'other' },
+    { engine: 'NewSearch' },
+    { auth: 'new-auth' },
+  ])('preserves future variants as opaque and refuses to write them %j', patch => {
+    const future = { ...search, ...patch };
+    expect(readRecord(future)).toBeNull();
+    expect(() => portable(future as WorkspaceRecord)).toThrow('unsafe');
+  });
+  it.each([
     { region: 'a/b' },
     { host: 'http://search.invalid' },
     { engine: 'Elasticsearch' },
-    { environment: 'other' },
     { readOnly: 'false' },
     { protectedMode: 0 },
   ])('rejects invalid AWS and safety metadata %j', patch => {

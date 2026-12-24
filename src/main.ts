@@ -12,6 +12,7 @@ const isMobile =
 const start = async () => {
   if (isMobile) {
     const { prepareTouch } = await import('./mobile');
+    // The desktop module reads the touch class at import time. Keep its import below this call.
     prepareTouch();
   }
   await import('./desktop');

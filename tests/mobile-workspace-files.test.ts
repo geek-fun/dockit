@@ -30,6 +30,27 @@ describe('mobile workspace scripts', () => {
     vi.mocked(exists).mockResolvedValue(false);
   });
 
+  it.each(['Books.search', '.dockit/Books.search', '/sandbox/.dockit/Books.search'])(
+    'uses a single scoped path for %s',
+    async path => {
+      vi.mocked(exists).mockResolvedValue(true);
+      vi.mocked(readTextFile).mockResolvedValue('GET /books');
+      expect(await sourceFileApi.exists(path)).toBe(true);
+      await sourceFileApi.saveFile(path, 'GET /books');
+      expect(await sourceFileApi.readFile(path)).toBe('GET /books');
+      expect(writeTextFile).toHaveBeenCalledWith('.dockit/Books.search', 'GET /books', {
+        baseDir: 'AppData',
+        append: false,
+      });
+      expect(readTextFile).toHaveBeenCalledWith('.dockit/Books.search', { baseDir: 'AppData' });
+      expect(vi.mocked(exists).mock.calls.map(([name]) => name)).toEqual([
+        '.dockit/Books.search',
+        '.dockit',
+        '.dockit/Books.search',
+      ]);
+    },
+  );
+
   it('probes only the script folder when opening a new connection', async () => {
     expect(await sourceFileApi.getPathInfo('Books.search')).toBeUndefined();
     expect(exists).toHaveBeenCalledExactlyOnceWith('.dockit/Books.search', { baseDir: 'AppData' });

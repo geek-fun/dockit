@@ -69,6 +69,16 @@ export const useTabStore = defineStore('panel', {
     },
   },
   actions: {
+    updateActiveConnection(connection: Connection) {
+      const current = this.activePanel.connection;
+      if (
+        current &&
+        current.id != null &&
+        String(current.id) === String(connection.id) &&
+        current.revision === connection.revision
+      )
+        this.activePanel.connection = connection;
+    },
     updateAwsSession(key: string, update: AwsUpdate) {
       const refresh = (panel: Panel): Panel => {
         if (!panel.connection) return panel;

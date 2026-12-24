@@ -280,7 +280,7 @@ onBeforeUnmount(() => window.clearInterval(interval));
           <Button
             type="button"
             variant="outline"
-            :disabled="locked || !!cooldown || !/^\S+@\S+\.\S+$/.test(email)"
+            :disabled="locked || !!cooldown || !/^\S+@\S+\.\S+$/.test(email.trim())"
             @click="sendCode"
           >
             {{ cooldown ? cooldown + ' s' : label('send') }}

@@ -186,6 +186,26 @@ export const readRecord = (value: unknown): WorkspaceRecord | null => {
   const data = value as WorkspaceRecord;
   if (!['connection', 'query', 'favorite', 'filter', 'snippet', 'history'].includes(data.kind))
     return null;
+  // Readers keep newer enum variants opaque. Never coerce them into a known connection.
+  if (data.kind === 'connection') {
+    const future = (field: unknown, known: readonly string[]) =>
+      typeof field === 'string' &&
+      /^[a-z][a-z0-9_.-]{0,63}$/i.test(field) &&
+      !known.includes(field);
+    if (
+      future(data.engine, ['MongoDB', 'DynamoDB', 'Elasticsearch', 'OpenSearch', 'Easysearch']) ||
+      future(data.environment, ['development', 'test', 'staging', 'production']) ||
+      (data.engine === 'MongoDB' && future(data.auth, ['none', 'scram'])) ||
+      (data.engine === 'DynamoDB' && future(data.auth, awsMethods)) ||
+      (data.engine === 'OpenSearch' &&
+        (future(data.auth, ['basic', 'apiKey', 'aws']) ||
+          (data.auth === 'aws' &&
+            (future(data.method, awsMethods) || future(data.awsService, ['es', 'aoss']))))) ||
+      ((data.engine === 'Elasticsearch' || data.engine === 'Easysearch') &&
+        future(data.auth, ['basic', 'apiKey', 'aws']))
+    )
+      return null;
+  }
   const item = portable(data);
   // Newer clients may supply fields this version cannot round-trip.
   return Object.keys(data).every(field => Object.hasOwnProperty.call(item, field)) ? item : null;

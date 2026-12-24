@@ -43,7 +43,6 @@ pub async fn workspace_sync(
     if !access.starts_with("dt1.") {
         match send(&access, &payload).await {
             Err(4002) => (),
-            Err(5201) if cfg!(desktop) && payload["action"] == "status" => (),
             other => return other,
         }
     }

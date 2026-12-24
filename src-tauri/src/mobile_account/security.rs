@@ -1,20 +1,11 @@
 use super::{current, expired, get, post, proof, renew, save, text, Provider, Vault};
-use serde::Deserialize;
+use super::{read, snapshot, Change, Verification, LOCK};
 use serde_json::{json, Value};
 use std::time::Instant;
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
 const PATH: &str = "/api/v1/security";
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Verification {
-    method: Provider,
-    #[serde(default)]
-    password: String,
-    email: Option<String>,
-}
 
 impl Verification {
     async fn resolve(self, vault: &Vault, intent: &str) -> Result<Value, String> {
@@ -24,63 +15,6 @@ impl Verification {
         }
         Ok(value)
     }
-}
-
-#[derive(Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "kebab-case",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum Change {
-    Summary,
-    Email {
-        proof: Verification,
-        email: String,
-    },
-    VerifyEmail {
-        challenge: String,
-        code: String,
-    },
-    Password {
-        proof: Verification,
-        password: String,
-    },
-    Link {
-        proof: Verification,
-        provider: Provider,
-    },
-    Unlink {
-        proof: Verification,
-        provider: Provider,
-    },
-    Merge {
-        proof: Verification,
-        other: Verification,
-    },
-    ConfirmMerge {
-        confirmation: String,
-    },
-    CancelMerge {
-        confirmation: String,
-    },
-    LogoutOthers {
-        proof: Verification,
-    },
-    RevokeMobile {
-        proof: Verification,
-        activation_id: String,
-    },
-    RevokeDesktop {
-        proof: Verification,
-        device_id: String,
-        revision: Option<String>,
-    },
-    Delete {
-        proof: Verification,
-        confirm: bool,
-    },
 }
 
 // Bind short-lived challenges to this login. Web content only sees an opaque reference.
@@ -116,7 +50,7 @@ async fn resolve(handle: &str, reference: &str, field: &str) -> Result<String, S
 
 async fn prepare(vault: &Vault, handle: &str, change: Change) -> Result<Value, String> {
     let (owner, mut payload) = match change {
-        Change::Summary => return Ok(Value::Null),
+        Change::Summary {} => return Ok(Value::Null),
         Change::VerifyEmail { challenge, code } => {
             return Ok(json!({
                 "action":"verify-email","code":code,"challenge":resolve(handle,&challenge,"challenge").await?
@@ -191,18 +125,33 @@ async fn send(vault: &Vault, handle: &str, body: &Value) -> Result<Value, String
     }
 }
 
-pub async fn run(vault: &mut Vault, handle: &str, change: Change) -> Result<Value, String> {
-    current(vault, handle)?;
-    let body = prepare(vault, handle, change).await?;
-    let mut response = match send(vault, handle, &body).await {
+pub async fn run(handle: &str, change: Change) -> Result<Value, String> {
+    let before = snapshot().await?;
+    current(&before, handle)?;
+    let body = prepare(&before, handle, change).await?;
+    // A provider sheet may have been open while the account changed.
+    let sent = snapshot().await?;
+    let mut response = match send(&sent, handle, &body).await {
         Err(e) if e == expired() => {
-            renew(vault, handle).await?;
-            send(vault, handle, &body).await?
+            let retry = {
+                let _guard = LOCK.lock().await;
+                let mut live = read().await?;
+                if current(&live, handle)?.tokens.refresh_token
+                    == current(&sent, handle)?.tokens.refresh_token
+                {
+                    renew(&mut live, handle).await?;
+                }
+                live
+            };
+            send(&retry, handle, &body).await?
         }
         result => result?,
     };
+    let _guard = LOCK.lock().await;
+    let mut vault = read().await?;
+    current(&vault, handle)?;
     if body.is_null() {
-        if text(&response, "accountId")? != current(vault, handle)?.tokens.account {
+        if text(&response, "accountId")? != current(&vault, handle)?.tokens.account {
             return Err(expired());
         }
         return Ok(response);
@@ -211,11 +160,11 @@ pub async fn run(vault: &mut Vault, handle: &str, change: Change) -> Result<Valu
         clear(handle).await;
         if sign_out {
             if body["action"] == "delete" {
-                let owner = current(vault, handle)?.tokens.account.clone();
+                let owner = current(&vault, handle)?.tokens.account.clone();
                 vault.workspace_keys.remove(&owner);
             }
             vault.session = None;
-            save(vault).await?;
+            save(&vault).await?;
         }
         return Ok(json!({"signOut":sign_out}));
     }

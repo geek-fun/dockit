@@ -34,7 +34,8 @@ describe('WebView isolation', () => {
       expect(platform.app.security.capabilities).toEqual(['mobile']);
       expect(mobile).not.toHaveProperty('remote');
       expect(platform.app.security.csp).toEqual({
-        'frame-src': 'https://console.geekfun.club/mobile-verification.html',
+        'frame-src':
+          'https://console.geekfun.club/mobile-verification.html https://console.geekfun.club/mobile-verification',
       });
     },
   );

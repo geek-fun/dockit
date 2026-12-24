@@ -1133,3 +1133,14 @@ it('separates edited restored tabs from unrelated local work on account lock', a
   expect(store.panels.some(p => p.workspaceOwner === 'bob')).toBe(true);
   expect(store.panels.some(p => p.workspaceOwner === 'alice')).toBe(false);
 });
+
+it('updates only the active connection at its current revision', () => {
+  const store = useTabStore();
+  const connection = { ...searchConn, id: 15, revision: 'current' };
+  store.activePanel = { ...store.activePanel, connection };
+  store.updateActiveConnection({ ...connection, id: 19, name: 'other' });
+  store.updateActiveConnection({ ...connection, revision: 'old', name: 'stale' });
+  expect(store.activePanel.connection).toEqual(connection);
+  store.updateActiveConnection({ ...connection, name: 'refreshed' });
+  expect(store.activePanel.connection?.name).toBe('refreshed');
+});

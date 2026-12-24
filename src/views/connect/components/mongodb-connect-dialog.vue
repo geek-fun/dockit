@@ -659,7 +659,7 @@ const showMedal = (con: MongoDBConnection | null) => {
       authMode.value = 'none';
     }
 
-    modalTitle.value = lang.t('connection.edit');
+    modalTitle.value = lang.t(con.id == null ? 'connection.new' : 'connection.edit');
   } else {
     formData.value = cloneDeep(defaultFormData);
     authMode.value = 'none';

@@ -966,7 +966,7 @@ export const useConnectionStore = defineStore('connectionStore', {
 
       const tabStore = useTabStore();
       if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
 
       return connection.tables;
@@ -995,7 +995,7 @@ export const useConnectionStore = defineStore('connectionStore', {
 
       const tabStore = useTabStore();
       if (String(tabStore.activePanel?.connection?.id) === String(connection.id)) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
 
       return connection.collections;
@@ -1017,7 +1017,7 @@ export const useConnectionStore = defineStore('connectionStore', {
 
       const tabStore = useTabStore();
       if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
 
       return connection.databases;
@@ -1274,7 +1274,7 @@ export const useConnectionStore = defineStore('connectionStore', {
           panel.port === connection.port &&
           panel.clusterUuid === connection.clusterUuid;
         const activeIndex = sameTarget ? panel.activeIndex : connection.activeIndex;
-        tabStore.activePanel.connection = sameTarget ? { ...connection, activeIndex } : connection;
+        tabStore.updateActiveConnection(sameTarget ? { ...connection, activeIndex } : connection);
         configureDynamicOptions({
           activeIndex: activeIndex?.index,
           indices: connection.indices.map(i => i.index),
@@ -1320,7 +1320,7 @@ export const useConnectionStore = defineStore('connectionStore', {
       // Update activePanel.connection if it matches the fetched connection
       const tabStore = useTabStore();
       if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
     },
     async selectIndex(con: Connection, indexName: string) {
@@ -1382,7 +1382,7 @@ export const useConnectionStore = defineStore('connectionStore', {
       // may hold a separate reference (e.g. from establishPanel). Without this
       // sync, the toolbar's index selector and docs browser see no activeIndex.
       if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
     },
     async clearActiveIndex(con: Connection) {
@@ -1400,7 +1400,7 @@ export const useConnectionStore = defineStore('connectionStore', {
       // Sync the cleared connection into the active panel so the toolbar's
       // index selector and docs browser observe the deselected state.
       if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
     },
     async searchQDSL(

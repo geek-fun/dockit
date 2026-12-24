@@ -434,7 +434,7 @@ const showMedal = (con: DynamoDBConnection | null) => {
     formData.value = cloneDeep(con);
     sshConfig.value = con.sshTunnel ? { ...con.sshTunnel } : { enabled: false };
     veeResetForm({ values: { ...con } });
-    modalTitle.value = lang.t('connection.edit');
+    modalTitle.value = lang.t(con.id == null ? 'connection.new' : 'connection.edit');
   } else {
     formData.value = cloneDeep(defaultFormData);
     veeResetForm({ values: cloneDeep(defaultFormData) });

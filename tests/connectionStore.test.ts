@@ -1787,9 +1787,12 @@ describe('fetchIndices - EasySearch', () => {
       const panel = {
         connection: { ...profile, clusterUuid: 'original', activeIndex },
       };
-      vi.mocked(useTabStore).mockReturnValueOnce({ activePanel: panel } as unknown as ReturnType<
-        typeof useTabStore
-      >);
+      vi.mocked(useTabStore).mockReturnValueOnce({
+        activePanel: panel,
+        updateActiveConnection: (value: typeof panel.connection) => {
+          panel.connection = value;
+        },
+      } as unknown as ReturnType<typeof useTabStore>);
       vi.mocked(loadHttpClient).mockReturnValue({
         get: vi
           .fn()
@@ -1821,9 +1824,12 @@ describe('fetchIndices - EasySearch', () => {
       } as ElasticsearchConnection;
       const active = { ...profile, ...change };
       const panel = { connection: active };
-      vi.mocked(useTabStore).mockReturnValueOnce({ activePanel: panel } as unknown as ReturnType<
-        typeof useTabStore
-      >);
+      vi.mocked(useTabStore).mockReturnValueOnce({
+        activePanel: panel,
+        updateActiveConnection: (value: typeof panel.connection) => {
+          panel.connection = value;
+        },
+      } as unknown as ReturnType<typeof useTabStore>);
       vi.mocked(loadHttpClient).mockReturnValueOnce({
         get: vi.fn().mockResolvedValue([{ index: 'stock' }]),
       } as unknown as ReturnType<typeof loadHttpClient>);

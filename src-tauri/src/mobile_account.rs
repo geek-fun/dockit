@@ -1,12 +1,15 @@
 //! Mobile tokens and installation proof stay in native storage. The webview
 //! receives only a per-login handle, which is never accepted by the server.
 mod security;
+mod state;
+use state::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{
     common::console,
     session::{session_rejected_error, RefreshedSession},
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri_plugin_mobile_account::native;
 use tokio::sync::Mutex;
@@ -14,35 +17,12 @@ use uuid::Uuid;
 
 const APP: &str = "dockit";
 static LOCK: Mutex<()> = Mutex::const_new(());
+static LOGIN: Mutex<()> = Mutex::const_new(());
+static LOGIN_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Serialize, Deserialize)]
-struct Vault {
-    #[serde(default)]
-    workspace_keys: std::collections::BTreeMap<String, String>,
-    installation: String,
-    session: Option<Session>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Session {
-    handle: String,
-    email: String,
-    #[serde(flatten)]
-    tokens: Tokens,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Tokens {
-    #[serde(rename = "accountId")]
-    account: String,
-    access_token: String,
-    refresh_token: String,
-}
-
-impl Session {
-    fn public(&self) -> Value {
-        json!({"handle": self.handle, "accountId": self.tokens.account, "email": self.email})
-    }
+async fn snapshot() -> Result<Vault, String> {
+    let _guard = LOCK.lock().await;
+    read().await
 }
 
 fn app() -> Result<&'static tauri::AppHandle, String> {
@@ -90,17 +70,6 @@ fn expired() -> String {
     session_rejected_error("Mobile session ended")
 }
 
-fn checked_tokens(data: Value) -> Result<Tokens, String> {
-    let tokens: Tokens = serde_json::from_value(data).map_err(|_| "invalid_response")?;
-    if tokens.account.is_empty()
-        || !tokens.access_token.starts_with("ma1.")
-        || !tokens.refresh_token.starts_with("mr1.")
-    {
-        return Err("invalid_response".into());
-    }
-    Ok(tokens)
-}
-
 async fn post(path: &str, body: Value, access: Option<&str>) -> Result<Value, String> {
     let request = console::client()
         .post(format!("{}{path}", console::api_base_url()))
@@ -115,7 +84,7 @@ async fn post(path: &str, body: Value, access: Option<&str>) -> Result<Value, St
     if status.as_u16() == 429 {
         return Err("429".into());
     }
-    if status.as_u16() == 401 {
+    if status.as_u16() == 401 || (path == "/api/v1/mobile/refresh" && status.as_u16() == 403) {
         return Err(expired());
     }
     let mut raw = response
@@ -123,6 +92,9 @@ async fn post(path: &str, body: Value, access: Option<&str>) -> Result<Value, St
         .await
         .map_err(|_| "invalid_response")?;
     let code = raw["code"].as_u64().ok_or("invalid_response")?;
+    if path == "/api/v1/mobile/refresh" && crate::session::is_server_rejected(status, code) {
+        return Err(expired());
+    }
     if (status.is_success() && matches!(code, 2000 | 2001))
         || (status.as_u16() == 409 && code == 5040)
     {
@@ -178,6 +150,7 @@ pub async fn revoke(handle: &str) -> Result<(), String> {
     security::clear(handle).await;
     vault.session = None;
     save(&vault).await?;
+    drop(_guard);
     // Local sign-out must survive a network outage.
     if let Ok(mut proof) = device(&vault, false).await {
         proof["refresh_token"] = json!(lease);
@@ -186,14 +159,6 @@ pub async fn revoke(handle: &str) -> Result<(), String> {
         });
     }
     Ok(())
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Provider {
-    Apple,
-    Google,
-    Password,
 }
 
 async fn get(path: &str, token: Option<&str>) -> Result<Value, String> {
@@ -285,7 +250,11 @@ async fn google(client: &str) -> Result<String, String> {
             .body(form)
             .send()
             .await
-            .map_err(|_| "network")?
+            .map_err(|_| "network")?;
+        if !token.status().is_success() {
+            return Err("unavailable".into());
+        }
+        let token = token
             .json::<Value>()
             .await
             .map_err(|_| "invalid_response")?;
@@ -352,45 +321,31 @@ async fn proof(
     }
 }
 
-struct Pending {
-    id: String,
-    secret: String,
-    issued: std::time::Instant,
-    kind: &'static str,
-    email: String,
-}
-static PENDING: Mutex<Option<Pending>> = Mutex::const_new(None);
-
-async fn park(kind: &'static str, secret: String, email: String) -> String {
-    let id = Uuid::new_v4().to_string();
-    *PENDING.lock().await = Some(Pending {
-        id: id.clone(),
-        secret,
-        issued: std::time::Instant::now(),
-        kind,
-        email,
-    });
-    id
-}
-async fn take(id: &str) -> Result<Pending, String> {
-    let mut pending = PENDING.lock().await;
-    if !pending.as_ref().is_some_and(|item| {
-        item.id == id
-            && item.issued.elapsed().as_secs() < if item.kind == "replace" { 300 } else { 180 }
-    }) {
-        return Err("5043".into());
+async fn latest(previous: &Vault, generation: u64) -> Result<Vault, String> {
+    let vault = read().await?;
+    if generation != LOGIN_GENERATION.load(Ordering::SeqCst) || !vault.same_login(previous) {
+        return Err("cancelled".into());
     }
-    pending.take().ok_or_else(|| "5043".into())
+    Ok(vault)
 }
 
-async fn finish(vault: &mut Vault, email: String, result: Value) -> Result<Value, String> {
+async fn finish(
+    previous: &Vault,
+    generation: u64,
+    email: String,
+    result: Value,
+) -> Result<Value, String> {
     if let Some(challenge) = result["confirmation"].as_str() {
+        let _guard = LOCK.lock().await;
+        latest(previous, generation).await?;
         let id = park("replace", challenge.into(), email).await;
         return Ok(
             json!({"confirmation":id,"model":result["current"]["model"],"deviceClass":result["current"]["deviceClass"]}),
         );
     }
     if result["needs_consent"] == true {
+        let _guard = LOCK.lock().await;
+        latest(previous, generation).await?;
         let id = park(
             "apple",
             text(&result, "registration")?.to_owned(),
@@ -416,8 +371,10 @@ async fn finish(vault: &mut Vault, email: String, result: Value) -> Result<Value
         tokens,
     };
     let response = session.public();
+    let _guard = LOCK.lock().await;
+    let mut vault = latest(previous, generation).await?;
     vault.session = Some(session);
-    save(vault).await?;
+    save(&vault).await?;
     Ok(response)
 }
 
@@ -466,7 +423,7 @@ pub enum Request {
     },
     Security {
         handle: String,
-        change: security::Change,
+        change: Change,
     },
 }
 
@@ -481,16 +438,19 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
             return native(app()?, "legal", json!({"document":document})).await
         }
         Request::Cancel => {
+            let _guard = LOCK.lock().await;
+            LOGIN_GENERATION.fetch_add(1, Ordering::SeqCst);
             *PENDING.lock().await = None;
             return Ok(Value::Null);
         }
-        request => request,
-    };
-    let _guard = LOCK.lock().await;
-    let mut vault = read().await?;
-    let (email, result) = match request {
-        Request::Providers | Request::Legal { .. } | Request::Cancel => unreachable!(),
-        Request::Restore => return Ok(vault.session.as_ref().map_or(Value::Null, Session::public)),
+        Request::Restore => {
+            return Ok(snapshot()
+                .await?
+                .session
+                .as_ref()
+                .map_or(Value::Null, Session::public))
+        }
+        Request::Security { handle, change } => return security::run(&handle, change).await,
         Request::Code { email, register } => {
             return post(
                 "/api/accounts/mailer",
@@ -504,6 +464,13 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
         Request::Reset { email } => {
             return post("/api/auth/forgot-password", json!({"email":email}), None).await
         }
+        request => request,
+    };
+    // Serialize competing sign-ins without making a native sheet own the vault.
+    let _login = LOGIN.try_lock().map_err(|_| "unavailable")?;
+    let generation = LOGIN_GENERATION.load(Ordering::SeqCst);
+    let vault = snapshot().await?;
+    let (email, result) = match request {
         Request::Login {
             email,
             password,
@@ -541,6 +508,8 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
                     let token = google(text(&config, "client")?).await?;
                     let response=post("/api/auth/login",json!({"mode":"google","id_token":token,"mobile":device(&vault,true).await?}),None).await;
                     if matches!(&response,Err(code) if code=="4015") {
+                        let _guard = LOCK.lock().await;
+                        latest(&vault, generation).await?;
                         let id = park("google", token, String::new()).await;
                         return Ok(json!({"registration":id}));
                     }
@@ -578,35 +547,23 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
                 post("/api/v1/mobile/confirm", body, None).await?,
             )
         }
-        Request::Security { handle, change } => {
-            return security::run(&mut vault, &handle, change).await
-        }
+        Request::Security { .. }
+        | Request::Providers
+        | Request::Legal { .. }
+        | Request::Cancel
+        | Request::Code { .. }
+        | Request::Reset { .. }
+        | Request::Restore => unreachable!(),
     };
-    finish(&mut vault, email, result).await
+    finish(&vault, generation, email, result).await
 }
 
 pub(crate) async fn workspace_secret(owner: &str, new_key: Option<&str>) -> Result<String, String> {
     let _guard = LOCK.lock().await;
     let mut data = read().await?;
-    if new_key == Some("") && !data.workspace_keys.contains_key(owner) {
-        return Ok(String::new());
+    let (value, changed) = data.workspace_secret(owner, new_key)?;
+    if changed {
+        save(&data).await?;
     }
-    if data.session.as_ref().map(|s| s.tokens.account.as_str()) != Some(owner) {
-        return Err("locked".into());
-    }
-    if let Some(value) = new_key {
-        if value.is_empty() {
-            data.workspace_keys.remove(owner);
-            save(&data).await?;
-            return Ok(String::new());
-        }
-        if !data.workspace_keys.contains_key(owner) {
-            data.workspace_keys.insert(owner.into(), value.into());
-            save(&data).await?;
-        }
-    }
-    data.workspace_keys
-        .get(owner)
-        .cloned()
-        .ok_or_else(|| "locked".into())
+    Ok(value)
 }

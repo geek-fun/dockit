@@ -23,6 +23,7 @@ export const useSyncSession = defineStore('workspaceSession', () => {
   };
   const busy = ref(false);
   const error = ref('');
+  const needsRejoin = ref(false);
   const generation = ref(0);
   let workspace: Workspace | undefined;
   let timer: number | undefined;
@@ -50,6 +51,7 @@ export const useSyncSession = defineStore('workspaceSession', () => {
     view.value = undefined;
     status.value = undefined;
     error.value = '';
+    needsRejoin.value = false;
     copy.value = false;
     busy.value = false;
     generation.value++;
@@ -90,6 +92,7 @@ export const useSyncSession = defineStore('workspaceSession', () => {
       if (version !== generation.value) return;
       const code = e instanceof DOMException ? 'key' : e instanceof Error ? e.message : String(e);
       if (['4002', '5042', '5201'].includes(code)) lock();
+      if (code === 'different' && view.value) needsRejoin.value = true;
       error.value = code;
     } finally {
       if (version === generation.value) busy.value = false;
@@ -111,13 +114,15 @@ export const useSyncSession = defineStore('workspaceSession', () => {
   const refresh = async (client: Workspace) => {
     try {
       await client.sync();
+      if (workspace === client) needsRejoin.value = false;
     } finally {
       if (workspace === client) await update(client);
     }
   };
   const sync = () => run(refresh);
   const resume = () => {
-    if (view.value && !busy.value && document.visibilityState === 'visible') void sync();
+    if (!needsRejoin.value && view.value && !busy.value && document.visibilityState === 'visible')
+      void sync();
   };
   const unlock = (input: string, create: boolean, mode: 'code' | 'device' | 'claim' = 'code') =>
     run(async client => {
@@ -166,6 +171,7 @@ export const useSyncSession = defineStore('workspaceSession', () => {
       if (rejoin) await client.rejoin(code);
       else await client.rotate(code);
       if (workspace !== client) return;
+      needsRejoin.value = false;
       if (remembered.value) await keyAction('remove').catch(() => {});
       remembered.value = false;
       touch();
@@ -202,6 +208,7 @@ export const useSyncSession = defineStore('workspaceSession', () => {
     copy,
     busy,
     error,
+    needsRejoin,
     generation,
     lock,
     inspect,

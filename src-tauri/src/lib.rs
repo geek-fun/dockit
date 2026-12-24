@@ -1,5 +1,9 @@
 #[cfg(mobile)]
 mod mobile_account;
+#[cfg(all(desktop, test))]
+#[allow(dead_code)]
+#[path = "mobile_account/state.rs"]
+mod mobile_account_state;
 mod workspace;
 use std::sync::OnceLock;
 use tauri::AppHandle;
@@ -265,6 +269,7 @@ pub fn run() {
             crate::workspace::workspace_sync,
             crate::workspace::workspace_key,
             crate::session::revoke_session,
+            #[cfg(desktop)]
             crate::session::refresh_avatar,
             #[cfg(desktop)]
             crate::device_activation::activate_device,

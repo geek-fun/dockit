@@ -4,7 +4,7 @@
     "windows": [{ "label": "main", "title": "DocKit", "visible": true }],
     "security": {
       "capabilities": ["mobile"],
-      "csp": { "frame-src": "https://console.geekfun.club/mobile-verification.html" }
+      "csp": { "frame-src": "https://console.geekfun.club/mobile-verification.html https://console.geekfun.club/mobile-verification" }
     }
   },
   "bundle": { "createUpdaterArtifacts": false }

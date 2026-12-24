@@ -152,12 +152,13 @@ const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
 
 const saveFile = async (filePath: string, content: string, append: boolean) => {
   try {
-    const folderPath = filePath.substring(0, filePath.lastIndexOf(separator));
+    const targetPath = isMobile ? await getRelativePath(filePath) : filePath;
+    const folderPath = targetPath.substring(0, targetPath.lastIndexOf(separator));
 
-    if (!(await exists(folderPath, { baseDir: workspaceBase() }))) {
+    if (folderPath && !(await exists(folderPath, { baseDir: workspaceBase() }))) {
       await mkdir(folderPath, { baseDir: workspaceBase(), recursive: true });
     }
-    await writeTextFile(filePath, content, { baseDir: workspaceBase(), append });
+    await writeTextFile(targetPath, content, { baseDir: workspaceBase(), append });
     debug('save file success');
   } catch (err) {
     debug(`saveFile error: ${err}`);
@@ -180,13 +181,14 @@ const createFolder = async (folderPath: string) => {
 };
 
 const readFromFile = async (filePath: string) => {
-  if (!(await exists(filePath, { baseDir: workspaceBase() }))) {
+  const targetPath = isMobile ? await getRelativePath(filePath) : filePath;
+  if (!(await exists(targetPath, { baseDir: workspaceBase() }))) {
     debug('File does not exist. Creating a new file...');
     return '';
   }
 
   try {
-    return await readTextFile(filePath, { baseDir: workspaceBase() });
+    return await readTextFile(targetPath, { baseDir: workspaceBase() });
   } catch (err) {
     debug(`readFromFile error: ${err}`);
     throw err;

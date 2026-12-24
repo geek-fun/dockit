@@ -117,3 +117,24 @@ it('rejects stale confirmations and discards a response that crosses an account 
   expect(session.view).toBeUndefined();
   expect(session.error).toBe('5201');
 });
+
+it('keeps recovery mounted and defers foreground polling until rejoin or lock', async () => {
+  const session = useSyncSession();
+  await session.unlock(recoveryCode(), true);
+  await session.run(async () => {
+    throw Error('different');
+  });
+  expect(session.needsRejoin).toBe(true);
+  Object.assign(document, { visibilityState: 'visible' });
+  const calls = vi.mocked(invoke).mock.calls.length;
+  vi.advanceTimersByTime(40001);
+  window.dispatchEvent(new Event('online'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(vi.mocked(invoke).mock.calls).toHaveLength(calls);
+  await session.run(async () => {
+    throw Error('key');
+  });
+  expect(session.needsRejoin).toBe(true);
+  session.lock();
+  expect(session.needsRejoin).toBe(false);
+});

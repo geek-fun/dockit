@@ -219,7 +219,8 @@ it('guards email registration behind consent and sends a single verification cod
   await settle();
   await click('mobileAccount.register');
   expect(button('mobileAccount.send').disabled).toBe(true);
-  await fill('email', identity.email);
+  await fill('email', ' ' + identity.email + ' ');
+  expect(button('mobileAccount.send').disabled).toBe(false);
   await click('mobileAccount.send');
   lastRequest({ action: 'code', register: true, email: identity.email });
   expect(button('60 s').disabled).toBe(true);
@@ -311,7 +312,9 @@ it('recovers when verification times out and closes its port', async () => {
   vi.useFakeTimers();
   submit().click();
   await nextTick();
-  expect(document.querySelector('iframe')).toBeTruthy();
+  const frame = document.querySelector('iframe')!;
+  vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
+  frame.dispatchEvent(new Event('load'));
   vi.advanceTimersByTime(60000);
   await nextTick();
   expect(document.querySelector('iframe')).toBeNull();
@@ -656,4 +659,22 @@ it('disables destructive changes when the only social method has been revoked', 
   await settle();
   expect(ipc).toHaveBeenCalledTimes(2);
   expect(mockPlan.clearSessionState).not.toHaveBeenCalled();
+});
+
+it('uses a new port on frame reload and ignores stale verification responses', async () => {
+  openAccount('login');
+  await settle();
+  await fill('email', identity.email);
+  await fill('password', 'example-password');
+  await send();
+  const frame = document.querySelector('iframe')!;
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
+  frame.dispatchEvent(new Event('load'));
+  const stale = port.onmessage;
+  frame.dispatchEvent(new Event('load'));
+  expect(post.mock.calls[0][2][0]).not.toBe(post.mock.calls[1][2][0]);
+  stale({ data: { status: 'failed' } });
+  expect(document.querySelector('iframe')).toBe(frame);
+  await answer({ status: 'failed' });
+  expect(document.querySelector('iframe')).toBeNull();
 });
