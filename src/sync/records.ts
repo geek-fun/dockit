@@ -1,7 +1,11 @@
-import type { ConnectionSafety, DynamoDBAuth } from '@/store';
-
-type Safety = Pick<ConnectionSafety, 'environment' | 'readOnly' | 'protectedMode'>;
-type AuthMethod = DynamoDBAuth['kind'];
+// Keep the portable format independent of local profile and credential types.
+type Safety = {
+  environment?: 'development' | 'test' | 'staging' | 'production';
+  readOnly?: boolean;
+  protectedMode?: boolean;
+};
+const awsMethods = ['accessKey', 'profile', 'sso', 'assumeRole'] as const;
+type AuthMethod = (typeof awsMethods)[number];
 
 export const portableSafety = (item: Safety): Safety => {
   const { environment, readOnly, protectedMode } = item;
@@ -19,7 +23,6 @@ export const portableSafety = (item: Safety): Safety => {
   };
 };
 
-const awsMethods: AuthMethod[] = ['accessKey', 'profile', 'sso', 'assumeRole'];
 const validRegion = (value: string) => /^[a-z0-9-]{1,50}$/.test(safe(value, 50));
 
 export type Endpoint =
