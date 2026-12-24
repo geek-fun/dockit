@@ -60,13 +60,45 @@
 
               <GridItem :span="8">
                 <FormItem v-if="selectedIndexOrTable?.sortKeyName" :label="getLabel('SORT_KEY')">
-                  <Input
-                    :model-value="dynamoQueryForm.sortKey ?? ''"
-                    :placeholder="$t('editor.dynamo.enterSortKey')"
-                    @update:model-value="
-                      (val: string | number) => (dynamoQueryForm.sortKey = String(val))
-                    "
-                  />
+                  <div class="flex gap-1">
+                    <Select
+                      :model-value="dynamoQueryForm.sortOperator ?? '='"
+                      @update:model-value="val => (dynamoQueryForm.sortOperator = String(val))"
+                    >
+                      <SelectTrigger
+                        class="w-26 shrink-0"
+                        :aria-label="$t('editor.dynamo.inputOperator')"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem v-for="op in sortConditions" :key="op.value" :value="op.value">
+                          {{ op.label }}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      class="min-w-0"
+                      :model-value="dynamoQueryForm.sortKey ?? ''"
+                      :placeholder="$t('editor.dynamo.enterSortKey')"
+                      :aria-label="$t('editor.dynamo.sortKey')"
+                      @update:model-value="val => (dynamoQueryForm.sortKey = String(val))"
+                    />
+                    <Input
+                      v-if="dynamoQueryForm.sortOperator === 'between'"
+                      v-model="dynamoQueryForm.sortEnd"
+                      class="min-w-0"
+                      :aria-label="$t('editor.dynamo.upperBound')"
+                      :placeholder="$t('editor.dynamo.upperBound')"
+                    />
+                  </div>
+                  <p
+                    v-if="dynamoQueryForm.sortKey && !dynamoQueryForm.partitionKey"
+                    role="alert"
+                    class="text-xs text-destructive"
+                  >
+                    {{ $t('editor.dynamo.partitionKeyRequired') }}
+                  </p>
                 </FormItem>
               </GridItem>
             </Grid>
@@ -75,14 +107,10 @@
             <Card class="additional-filter-container mt-4">
               <CardHeader class="p-3 flex flex-row items-center justify-between">
                 <CardTitle class="text-base">{{ $t('editor.dynamo.filterTitle') }}</CardTitle>
-                <span
-                  class="i-carbon-add h-6 w-6 cursor-pointer"
-                  role="button"
-                  tabindex="0"
-                  @click="addFilterItem"
-                  @keydown.enter="addFilterItem"
-                  @keydown.space.prevent="addFilterItem"
-                />
+                <Button variant="ghost" size="sm" type="button" class="h-7" @click="addFilterItem">
+                  <span aria-hidden="true" class="i-carbon-add h-4 w-4" />
+                  {{ $t('editor.dynamo.addFilter') }}
+                </Button>
               </CardHeader>
               <CardContent class="filter-card-content p-3">
                 <ScrollArea class="filter-scroll-area">
@@ -93,7 +121,7 @@
                       :cols="24"
                       :x-gap="12"
                     >
-                      <GridItem :span="9">
+                      <GridItem :span="6">
                         <FormItem :error="getFilterError(index, 'key')">
                           <Input
                             v-model="item.key"
@@ -101,7 +129,7 @@
                           />
                         </FormItem>
                       </GridItem>
-                      <GridItem :span="4">
+                      <GridItem :span="5">
                         <FormItem :error="getFilterError(index, 'operator')">
                           <Select v-model="item.operator">
                             <SelectTrigger>
@@ -119,13 +147,50 @@
                           </Select>
                         </FormItem>
                       </GridItem>
-                      <GridItem :span="9">
-                        <FormItem :error="getFilterError(index, 'value')">
-                          <Input
-                            v-model="item.value"
-                            :placeholder="$t('editor.dynamo.inputAttrValue')"
-                          />
-                        </FormItem>
+                      <GridItem :span="11">
+                        <div v-if="needsValue(item.operator)" class="flex gap-1">
+                          <Select
+                            :model-value="item.type ?? 'auto'"
+                            @update:model-value="val => (item.type = String(val))"
+                          >
+                            <SelectTrigger
+                              class="w-22 shrink-0"
+                              :aria-label="$t('editor.dynamo.type')"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="auto">
+                                {{ $t('editor.dynamo.autoType') }}
+                              </SelectItem>
+                              <SelectItem
+                                v-for="kind in ['S', 'N', 'B', 'BOOL']"
+                                :key="kind"
+                                :value="kind"
+                              >
+                                {{ kind }}
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FormItem class="flex-1 min-w-0" :error="getFilterError(index, 'value')">
+                            <Input
+                              v-model="item.value"
+                              :placeholder="$t('editor.dynamo.inputAttrValue')"
+                              :aria-label="$t('editor.dynamo.inputAttrValue')"
+                            />
+                          </FormItem>
+                          <FormItem
+                            v-if="item.operator === 'between'"
+                            class="flex-1 min-w-0"
+                            :error="getFilterError(index, 'value2')"
+                          >
+                            <Input
+                              v-model="item.value2"
+                              :placeholder="$t('editor.dynamo.upperBound')"
+                              :aria-label="$t('editor.dynamo.upperBound')"
+                            />
+                          </FormItem>
+                        </div>
                       </GridItem>
                       <GridItem :span="2" class="flex items-start pt-px">
                         <Button
@@ -133,6 +198,11 @@
                           size="icon"
                           type="button"
                           class="h-8 w-8 mb-px"
+                          :aria-label="
+                            $t('editor.dynamo.removeNamedAttribute', {
+                              name: item.key || index + 1,
+                            })
+                          "
                           @click.prevent="removeFilterItem(index)"
                         >
                           <span class="i-carbon-trash-can h-4 w-4" />
@@ -145,7 +215,24 @@
             </Card>
           </Form>
         </CardContent>
-        <CardFooter class="card-footer">
+        <CardFooter class="card-footer flex-wrap">
+          <div class="flex items-center gap-2 mr-auto min-w-0 text-xs" aria-live="polite">
+            <strong
+              v-if="dynamoQueryForm.index"
+              :class="{ 'text-amber-600 dark:text-amber-500': showScanWarning }"
+            >
+              {{ showScanWarning ? 'Scan' : 'Query' }} · {{ dynamoQueryForm.index }}
+            </strong>
+            <span
+              v-if="dynamoData.queryData.stats && dynamoData.queryData.showResultPanel"
+              class="text-muted-foreground"
+            >
+              {{ $t('editor.dynamo.pageStats', { ...dynamoData.queryData.stats }) }}
+              <template v-if="dynamoData.queryData.stats.capacity != null">
+                · {{ dynamoData.queryData.stats.capacity }} RCU
+              </template>
+            </span>
+          </div>
           <Button variant="outline" @click="handleReset">
             {{ $t('dialogOps.reset') }}
           </Button>
@@ -173,37 +260,61 @@
         @update:page-size="size => loadQueryPage(() => changePageSize(size))"
         @close="handleCloseResultPanel"
       >
+        <template #toolbar>
+          <Button
+            v-if="selectedRows.length"
+            size="sm"
+            variant="outline"
+            class="h-7"
+            :disabled="!!activeConnection?.readOnly || loadingRef.queryResult"
+            @click="bulkOpen = true"
+          >
+            {{ $t('connection.safety.review') }} · {{ selectedRows.length }}
+          </Button>
+        </template>
         <template #cell="{ column, row }">
           <template v-if="column.key === 'actions'">
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <Button variant="ghost" size="icon" class="h-7 w-7" @click.stop>
-                  <span class="i-carbon-overflow-menu-horizontal h-3.5 w-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" class="w-36">
-                <DropdownMenuItem @click="handleEdit(row)">
-                  <span class="i-carbon-edit h-3.5 w-3.5 mr-2" />
-                  {{ $t('editor.dynamo.editItem') }}
-                </DropdownMenuItem>
-                <DropdownMenuItem @click="handleCopyRow(row, 'json')">
-                  <span class="i-carbon-json h-3.5 w-3.5 mr-2" />
-                  {{ $t('editor.copyJson') }}
-                </DropdownMenuItem>
-                <DropdownMenuItem @click="handleCopyRow(row, 'csv')">
-                  <span class="i-carbon-csv h-3.5 w-3.5 mr-2" />
-                  {{ $t('editor.copyCsv') }}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  class="text-destructive focus:text-destructive"
-                  @click="handleDeleteClick(row)"
-                >
-                  <span class="i-carbon-trash-can h-3.5 w-3.5 mr-2" />
-                  {{ $t('editor.dynamo.deleteItem') }}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div class="flex items-center justify-center gap-1">
+              <Checkbox
+                v-if="!activeConnection?.readOnly"
+                :checked="selectedRows.includes(row)"
+                :aria-label="
+                  $t('connection.safety.selectRow', {
+                    number: (dynamoData.queryData.data?.indexOf(row) ?? 0) + 1,
+                  })
+                "
+                @update:checked="val => toggleRow(row, !!val)"
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <Button variant="ghost" size="icon" class="h-7 w-7" @click.stop>
+                    <span class="i-carbon-overflow-menu-horizontal h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" class="w-36">
+                  <DropdownMenuItem @click="handleEdit(row)">
+                    <span class="i-carbon-edit h-3.5 w-3.5 mr-2" />
+                    {{ $t('editor.dynamo.editItem') }}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem @click="handleCopyRow(row, 'json')">
+                    <span class="i-carbon-json h-3.5 w-3.5 mr-2" />
+                    {{ $t('editor.copyJson') }}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem @click="handleCopyRow(row, 'csv')">
+                    <span class="i-carbon-csv h-3.5 w-3.5 mr-2" />
+                    {{ $t('editor.copyCsv') }}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    class="text-destructive focus:text-destructive"
+                    @click="handleDeleteClick(row)"
+                  >
+                    <span class="i-carbon-trash-can h-3.5 w-3.5 mr-2" />
+                    {{ $t('editor.dynamo.deleteItem') }}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </template>
           <span v-else>{{ formatCellValue(row[column.key]) }}</span>
         </template>
@@ -224,10 +335,25 @@
     </template>
   </SplitPane>
 
+  <ChangeRows
+    v-if="
+      bulkOpen &&
+      selectedRows.length &&
+      activeConnection?.type === DatabaseType.DYNAMODB &&
+      activePanel.activeTable
+    "
+    :table="activePanel.activeTable"
+    :connection="activeConnection"
+    :rows="selectedItems"
+    :keys="tableKeys"
+    @close="closeBulk"
+  />
   <!-- Edit Item Modal -->
   <edit-item
     v-model:show="showEditModal"
     :item="editingItem"
+    :target="[activeConnection?.name, activePanel?.activeTable].filter(Boolean).join(' · ')"
+    :busy="loadingRef.queryResult"
     :attribute-types="editingAttributeTypes"
     :partition-key-name="partitionKeyName"
     :partition-key-type="partitionKeyType"
@@ -272,7 +398,6 @@ import {
   Connection,
   DatabaseType,
   DynamoDBConnection,
-  DynamoIndexOrTableOption,
   useConnectionStore,
   useDbDataStore,
   useHistoryStore,
@@ -282,6 +407,8 @@ import {
 import { CustomError } from '../../../../common';
 import { useLang } from '../../../../lang';
 import EditItem from './edit-item.vue';
+import ChangeRows from './change-rows.vue';
+import { Checkbox } from '@/components/ui/checkbox';
 import DeleteConfirmModal from './delete-confirm-modal.vue';
 import { ResultPanel } from '@/components/result';
 import { inferColumnTypes } from '@/components/result/columnTypes';
@@ -333,7 +460,7 @@ const selectedIndexOrTable = computed({
   },
 });
 
-const filterConditions = ref([
+const filterConditions = computed(() => [
   { label: lang.t('editor.dynamo.filterLabels.eq'), value: '=' },
   { label: lang.t('editor.dynamo.filterLabels.ne'), value: '!=' },
   { label: lang.t('editor.dynamo.filterLabels.lte'), value: '<=' },
@@ -374,54 +501,80 @@ const editingAttributeTypes = ref<Record<string, string>>({});
 
 const indexSelectDisabled = computed(() => !activePanel.value?.activeTable);
 
+const needsValue = (operator: string) =>
+  !['attribute_exists', 'attribute_not_exists'].includes(operator);
+const sortConditions = computed(() =>
+  filterConditions.value.filter(
+    ({ value }) =>
+      ['=', '>', '>=', '<', '<=', 'between'].includes(value) ||
+      (value === 'begins_with' && selectedIndexOrTable.value?.sortKeyType !== 'N'),
+  ),
+);
+
 const validationPassed = computed(() => {
-  if (!dynamoQueryForm.value.index) return false;
-
-  for (const item of dynamoQueryForm.value.formFilterItems) {
-    if (item.key || item.operator || item.value) {
-      if (!item.key || !item.operator || !item.value) return false;
-    }
-  }
-
-  return true;
-});
-
-const getFilterError = (index: number, field: 'key' | 'operator' | 'value') => {
-  const item = dynamoQueryForm.value.formFilterItems[index];
-  if (!item) return undefined;
-  const hasAny = item.key || item.operator || item.value;
-  if (!hasAny) return undefined;
-  if (!item[field]) return lang.t('editor.dynamo.attributeValueRequired');
-  return undefined;
-};
-
-const showScanWarning = computed(() => {
-  return (
-    dynamoQueryForm.value.index &&
-    (!dynamoQueryForm.value.partitionKey || dynamoQueryForm.value.partitionKey.trim() === '')
+  const { index, partitionKey, sortKey, sortOperator, sortEnd, formFilterItems } =
+    dynamoQueryForm.value;
+  if (!index || !selectedIndexOrTable.value || (sortKey && !partitionKey)) return false;
+  if (sortOperator === 'between' && (!sortKey || !sortEnd)) return false;
+  if (sortOperator && sortOperator !== '=' && !sortKey) return false;
+  return formFilterItems.every(
+    item =>
+      item.key &&
+      item.operator &&
+      (!needsValue(item.operator) || (item.value && (item.operator !== 'between' || item.value2))),
   );
 });
 
+const getFilterError = (index: number, field: 'key' | 'operator' | 'value' | 'value2') => {
+  const item = dynamoQueryForm.value.formFilterItems[index];
+  if (!item || !(item.key || item.operator || item.value || item.value2) || item[field])
+    return undefined;
+  if (field === 'key') return lang.t('editor.dynamo.attributeNameRequired');
+  if (field === 'operator') return lang.t('editor.dynamo.inputOperator');
+  return lang.t('editor.dynamo.attributeValueRequired');
+};
+
+const showScanWarning = computed(
+  () => !!dynamoQueryForm.value.index && !dynamoQueryForm.value.partitionKey,
+);
+
 const addFilterItem = () => {
-  dynamoQueryForm.value.formFilterItems.push({ key: '', value: '', operator: '' });
+  dynamoQueryForm.value.formFilterItems = [
+    ...dynamoQueryForm.value.formFilterItems,
+    { key: '', value: '', operator: '' },
+  ];
 };
 
 const removeFilterItem = (index: number) => {
-  dynamoQueryForm.value.formFilterItems.splice(index, 1);
+  dynamoQueryForm.value.formFilterItems = dynamoQueryForm.value.formFilterItems.filter(
+    (_, i) => i !== index,
+  );
 };
 
-const indicesOrTableOptions = ref<Array<DynamoIndexOrTableOption>>([]);
+const availableTargets = computed(() =>
+  getDynamoIndexOrTableOption.value(
+    activeConnection.value as DynamoDBConnection,
+    activePanel.value?.activeTable,
+  ),
+);
+const indicesOrTableOptions = computed(() =>
+  availableTargets.value.map(item => ({
+    ...item,
+    value: item.label,
+    label: [item.label, item.partitionKeyName, item.sortKeyName].filter(Boolean).join(' · '),
+  })),
+);
 
 const handleSelectUpdate = (value: string) => {
-  const tableName = activePanel.value?.activeTable;
-  const indices = getDynamoIndexOrTableOption.value(
-    activeConnection.value as DynamoDBConnection,
-    tableName,
-  );
-  const option = indicesOrTableOptions.value.find(opt => opt.value === value);
-  if (option) {
-    selectedIndexOrTable.value = indices.find(({ label }) => label === option.label);
+  if (dynamoQueryForm.value.index !== value) {
+    Object.assign(dynamoQueryForm.value, {
+      partitionKey: null,
+      sortKey: null,
+      sortOperator: '=',
+      sortEnd: undefined,
+    });
   }
+  selectedIndexOrTable.value = availableTargets.value.find(item => item.label === value);
   dynamoQueryForm.value.index = value;
 };
 
@@ -431,9 +584,9 @@ const getLabel = (label: string) => {
   }
   switch (label) {
     case 'PARTITION_KEY':
-      return `${selectedIndexOrTable.value.partitionKeyName} (Partition Key):`;
+      return `${selectedIndexOrTable.value.partitionKeyName} (PK · ${selectedIndexOrTable.value.partitionKeyType ?? 'S'})`;
     case 'SORT_KEY':
-      return `${selectedIndexOrTable.value.sortKeyName} (Sort Key):`;
+      return `${selectedIndexOrTable.value.sortKeyName} (SK · ${selectedIndexOrTable.value.sortKeyType ?? 'S'})`;
     default:
       return label;
   }
@@ -446,11 +599,14 @@ const handleIndexOpen = async (isOpen: boolean) => {
   }
   loadingRef.value.index = true;
   try {
+    const panel = activePanel.value;
     const tableName = activePanel.value?.activeTable;
     await fetchIndices(activeConnection.value as Connection, tableName);
-    indicesOrTableOptions.value = getDynamoIndexOrTableOption
-      .value(activeConnection.value as DynamoDBConnection, tableName)
-      .map(item => ({ ...item, value: item.label }));
+    if (activePanel.value === panel && activePanel.value?.activeTable === tableName) {
+      selectedIndexOrTable.value = availableTargets.value.find(
+        item => item.label === dynamoQueryForm.value.index,
+      );
+    }
   } catch (err) {
     message.error(`status: ${(err as Error).name}, details: ${(err as Error).message}`, {
       closable: true,
@@ -477,7 +633,9 @@ const queryToDynamo = async (event?: MouseEvent) => {
     return;
   }
 
-  const { partitionKey, sortKey, formFilterItems, index } = dynamoQueryForm.value;
+  const conn = activeConnection.value as DynamoDBConnection;
+  const { partitionKey, sortKey, sortOperator, sortEnd, formFilterItems, index } =
+    dynamoQueryForm.value;
   const tableName = activePanel.value?.activeTable;
   if (!tableName) {
     message.error(lang.t('dialogOps.noActiveTable'));
@@ -488,28 +646,42 @@ const queryToDynamo = async (event?: MouseEvent) => {
     loadingRef.value.queryResult = true;
     loadingBar.start();
 
-    await getDynamoData(activeConnection.value as DynamoDBConnection, {
+    await getDynamoData(conn, {
       tableName,
       partitionKey: partitionKey ?? undefined,
       sortKey: sortKey ?? undefined,
-      filters: formFilterItems,
+      sortOperator,
+      sortEnd,
+      filters: formFilterItems.map(item => ({ ...item })),
       index: index ?? undefined,
     });
 
-    const conn = activeConnection.value as DynamoDBConnection;
     const queryDesc = [
       partitionKey ? `PK=${partitionKey}` : null,
-      sortKey ? `SK=${sortKey}` : null,
+      sortKey
+        ? ['SK', sortOperator ?? '=', sortKey, sortOperator === 'between' ? sortEnd : null]
+            .filter(Boolean)
+            .join(' ')
+        : null,
       ...(formFilterItems
         ?.filter(f => f.key && f.operator)
-        .map(f => `${f.key}${f.operator}${f.value}`) ?? []),
+        .map(f =>
+          [
+            f.key,
+            f.operator,
+            needsValue(f.operator) ? f.value : null,
+            f.operator === 'between' ? f.value2 : null,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        ) ?? []),
     ]
       .filter(Boolean)
       .join(', ');
 
     historyStore.addEntry({
       databaseType: DatabaseType.DYNAMODB,
-      method: 'Query',
+      method: partitionKey ? 'Query' : 'Scan',
       path: tableName,
       index: index ?? undefined,
       qdsl: queryDesc || undefined,
@@ -571,6 +743,51 @@ const partitionKeyType = computed(() => activeTableSummary.value?.partitionKey?.
 const sortKeyName = computed(() => activeTableSummary.value?.sortKey?.name ?? undefined);
 const sortKeyType = computed(() => activeTableSummary.value?.sortKey?.valueType ?? undefined);
 
+const bulkOpen = ref(false);
+const selectedRows = ref<Record<string, unknown>[]>([]);
+const tableKeys = computed(() =>
+  [
+    { name: partitionKeyName.value, type: partitionKeyType.value },
+    ...(sortKeyName.value ? [{ name: sortKeyName.value, type: sortKeyType.value ?? 'S' }] : []),
+  ].filter(k => k.name),
+);
+const selectedItems = computed(() =>
+  selectedRows.value.map(item => ({
+    item,
+    types:
+      dynamoData.value.queryData.attributeTypes?.[
+        dynamoData.value.queryData.data?.indexOf(item) ?? -1
+      ] ?? {},
+  })),
+);
+const toggleRow = (item: Record<string, unknown>, checked: boolean) => {
+  selectedRows.value = checked
+    ? [...selectedRows.value, item]
+    : selectedRows.value.filter(r => r !== item);
+};
+const closeBulk = async (changed: boolean) => {
+  bulkOpen.value = false;
+  if (changed) {
+    selectedRows.value = [];
+    await loadQueryPage(refreshDynamoData);
+  }
+};
+watch(
+  [
+    () => activePanel.value,
+    () => activeConnection.value?.revision,
+    () => dynamoData.value.queryData.data,
+    () => activeConnection.value?.id,
+    () => activePanel.value?.activeTable,
+  ],
+  () => {
+    bulkOpen.value = false;
+    selectedRows.value = [];
+    showEditModal.value = false;
+    showDeleteModal.value = false;
+  },
+);
+
 const handleEdit = (row: Record<string, unknown>) => {
   editingItem.value = row;
   editingAttributeTypes.value =
@@ -607,17 +824,18 @@ const displayColumns = computed<ColumnDef[]>(() => {
       dataType: typeHints[col.key],
     }),
   );
-  if (flattened.length > 0) {
-    flattened.push({
+  if (!flattened.length) return flattened;
+  return [
+    ...flattened,
+    {
       key: 'actions',
       title: lang.t('editor.dynamo.actions'),
-      width: 60,
+      width: 80,
       align: 'center',
       ellipsis: false,
       sticky: 'right',
-    });
-  }
-  return flattened;
+    },
+  ];
 });
 
 const formatCellValue = formatDynamoCell;
@@ -632,6 +850,7 @@ const handleEditSubmit = async (
   keys: AttributeItem[],
   attributes: AttributeItem[],
   removed: string[],
+  expected: AttributeItem[],
 ) => {
   if (!activeConnection.value) return;
   const tableName = activePanel.value?.activeTable;
@@ -640,13 +859,19 @@ const handleEditSubmit = async (
   try {
     loadingRef.value.queryResult = true;
     loadingBar.start();
+    const snapshot = dynamoData.value.queryData;
     await updateItem(
       activeConnection.value as DynamoDBConnection,
       tableName,
       keys,
       attributes,
       removed,
+      expected,
     );
+    if (snapshot !== dynamoData.value.queryData || tableName !== activePanel.value?.activeTable) {
+      loadingBar.finish();
+      return;
+    }
     message.success(lang.t('editor.dynamo.updateItemSuccess'));
     showEditModal.value = false;
     await refreshDynamoData();

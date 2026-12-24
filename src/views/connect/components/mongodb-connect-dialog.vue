@@ -216,6 +216,14 @@
               </GridItem>
             </template>
 
+            <GridItem :span="8">
+              <SafetyFields
+                v-model:label="formData.environmentLabel"
+                v-model:environment="formData.environment"
+                v-model:read-only="formData.readOnly"
+                v-model:protected-mode="formData.protectedMode"
+              />
+            </GridItem>
             <!-- Advanced Section -->
             <GridItem :span="8">
               <div class="advanced-section">
@@ -300,6 +308,7 @@
 <script setup lang="ts">
 import { isMobile } from '@/mobile/platform';
 import { openPlan } from '@/mobile/account';
+import { SafetyFields } from '@/components/connection-safety';
 import { ConnectionPermissionEditor } from '@/components/ai-permissions';
 
 import { computed, ref, watch } from 'vue';

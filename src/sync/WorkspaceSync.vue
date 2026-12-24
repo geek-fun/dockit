@@ -15,7 +15,7 @@ import {
 import { accountPage } from '@/mobile/account';
 import { recoveryCode } from './crypto';
 import type { Entry } from './engine';
-import type { WorkspaceRecord } from './records';
+import { portableSafety, type WorkspaceRecord } from './records';
 import RecoveryControls from './RecoveryControls.vue';
 import { useHistoryStore } from '@/store';
 import { useSyncSession } from './session';
@@ -173,7 +173,7 @@ function preview() {
   const c = connection.value;
   if (!c) return;
   const refId = c.id !== undefined ? 'connection/' + c.id : undefined;
-  const base = { name: c.name, group: '', kind: 'connection' } as const;
+  const base = { ...portableSafety(c), name: c.name, group: '', kind: 'connection' } as const;
   if (c.type === DatabaseType.MONGODB) {
     if (c.auth.kind === 'uri') {
       sync.error = 'unsafe';
@@ -209,7 +209,7 @@ function preview() {
           host: url ? url.protocol + '//' + url.hostname : '',
           port: Number(url?.port || (url?.protocol === 'http:' ? 80 : 443)),
           region: c.region,
-          auth: 'accessKey',
+          auth: c.auth.kind,
         },
         refId,
       );
@@ -217,6 +217,25 @@ function preview() {
       sync.error = 'unsafe';
       return;
     }
+  }
+  if (c.authType === 'aws') {
+    if (c.type !== DatabaseType.OPENSEARCH || !c.auth || !c.region || !c.awsService) {
+      sync.error = 'unsafe';
+      return;
+    }
+    return importRecord(
+      {
+        ...base,
+        engine: 'OpenSearch',
+        host: c.host,
+        port: Number(c.port),
+        auth: 'aws',
+        method: c.auth.kind,
+        region: c.region,
+        awsService: c.awsService,
+      },
+      refId,
+    );
   }
   importRecord(
     {
@@ -287,6 +306,7 @@ function openLocal(row: Entry) {
     if (item.engine === 'MongoDB')
       return mongo.value?.showMedal({
         type: DatabaseType.MONGODB,
+        ...portableSafety(item),
         name: item.name,
         host: item.host,
         port: item.port,
@@ -298,10 +318,11 @@ function openLocal(row: Entry) {
     if (item.engine === 'DynamoDB')
       return dynamo.value?.showMedal({
         type: DatabaseType.DYNAMODB,
+        ...portableSafety(item),
         name: item.name,
         region: item.region,
         endpointUrl: item.host ? item.host + ':' + item.port : undefined,
-        auth: { kind: 'accessKey', accessKeyId: '', secretAccessKey: '' },
+        auth: { kind: item.auth },
       });
     form.value?.showMedal({
       type:
@@ -310,10 +331,14 @@ function openLocal(row: Entry) {
           : item.engine === 'OpenSearch'
             ? DatabaseType.OPENSEARCH
             : DatabaseType.ELASTICSEARCH,
+      ...portableSafety(item),
       name: item.name,
       host: item.host,
       port: item.port,
       authType: item.auth,
+      ...(item.auth === 'aws'
+        ? { auth: { kind: item.method }, region: item.region, awsService: item.awsService }
+        : {}),
       username: '',
       password: '',
       apiKey: '',
@@ -516,12 +541,14 @@ function accept() {
             <Input v-model="draft.name" />
           </label>
           <template v-if="draft.kind === 'connection'">
-            <span>{{ draft.engine }} · {{ draft.auth }}</span>
+            <span>{{ draft.engine }} · {{ draft.auth === 'aws' ? draft.method : draft.auth }}</span>
             <label>
               {{ label('group') }}
               <Input v-model="draft.group" />
             </label>
-            <span v-if="draft.engine === 'DynamoDB'">{{ draft.region }}</span>
+            <span v-if="draft.engine === 'DynamoDB' || draft.auth === 'aws'">
+              {{ draft.region }}
+            </span>
             <label>
               {{ t('connection.host') }}
               <Input v-model="draft.host" autocapitalize="none" spellcheck="false" />

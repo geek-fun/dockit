@@ -31,6 +31,7 @@
     <template #2>
       <EsResultPanel
         id="es-result-panel"
+        :key="JSON.stringify([activePanel.id, activeConnection?.id, activeConnection?.revision])"
         ref="displayRef"
         :connection="activeConnection as SearchConnection"
         :index="lastExecutedIndex"
@@ -228,7 +229,11 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
     return;
   }
 
-  const panelId = activePanel.value.id;
+  const panel = activePanel.value;
+  const current = () =>
+    activePanel.value === panel &&
+    activeConnection.value?.id === connection.id &&
+    activeConnection.value?.revision === connection.revision;
   resultError.value = undefined;
   resultLoading.value = true;
   showDisplayEditor('');
@@ -253,7 +258,7 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
       connectionId: connection.id!,
     });
 
-    if (activePanel.value.id === panelId && activeConnection.value?.id === connection.id) {
+    if (current()) {
       const format = new URLSearchParams(action.queryParams ?? '').get('format') ?? undefined;
       lastExecutedPosition.value = position;
       lastExecutedIndex.value = action.index || (connection as SearchConnection).activeIndex?.index;
@@ -268,7 +273,7 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
     loadingBar.finish();
   } catch (err) {
     loadingBar.error();
-    if (activePanel.value.id === panelId && activeConnection.value?.id === connection.id) {
+    if (current()) {
       const details = err instanceof Error ? err.message : String(err ?? '');
       resultError.value = details || lang.t('dialogOps.actionFailed');
     }
@@ -279,6 +284,17 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
 
 const handleRefresh = () => {
   if (!lastExecutedPosition.value) return;
+  const request = searchTokens.find(
+    t => t.position.startLineNumber === lastExecutedPosition.value?.lineNumber,
+  );
+  if (
+    !request ||
+    !(
+      request.method === 'GET' ||
+      (request.method === 'POST' && /^_?(search|count|msearch|mget)$/.test(request.path))
+    )
+  )
+    return;
   void executeQueryAction(lastExecutedPosition.value);
 };
 
@@ -790,9 +806,16 @@ onMounted(async () => {
 });
 
 watch(
-  () => [activePanel.value.id, activePanel.value.editorType],
+  () => [
+    activePanel.value.id,
+    activePanel.value.editorType,
+    activeConnection.value?.id,
+    activeConnection.value?.revision,
+  ],
   () => {
     resultError.value = undefined;
+    lastExecutedPosition.value = null;
+    lastExecutedIndex.value = undefined;
     restoreSavedResult();
   },
 );

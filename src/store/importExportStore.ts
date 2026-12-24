@@ -1,8 +1,11 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { ImportBatch } from '../datasources/capabilityInvoker';
+import { lang } from '../lang';
 import { open } from '@tauri-apps/plugin-dialog';
 import { ulid } from 'ulidx';
 import { get } from 'lodash';
 import { defineStore } from 'pinia';
-import { CustomError, debug, jsonify, retryWithBackoff, isRetryableError } from '../common';
+import { CustomError, debug, jsonify } from '../common';
 import {
   dynamoApi,
   esApi,
@@ -22,7 +25,49 @@ import {
   SearchConnection,
   findTable,
   isSearchConnection,
+  optionalMetadataDenied,
 } from './connectionStore.ts';
+
+type IndexSchema = {
+  mappings?: {
+    properties?: Record<string, { type?: string; properties?: unknown }>;
+  };
+};
+
+const exportMapping = async (
+  client: ReturnType<typeof loadHttpClient>,
+  connection: SearchConnection,
+  index: string,
+): Promise<IndexSchema | undefined> => {
+  try {
+    const mappings = await client.get<Record<string, IndexSchema>>(`/${index}/_mapping`);
+    const entries = Object.values(mappings);
+    return mappings[index] ?? (entries.length === 1 ? entries[0] : undefined);
+  } catch (error) {
+    if (connection.authType === 'aws' && optionalMetadataDenied(error)) return;
+    throw error;
+  }
+};
+
+const exportCount = async (
+  client: ReturnType<typeof loadHttpClient>,
+  connection: SearchConnection,
+  index: string,
+): Promise<number> => {
+  try {
+    const response = await client.get<{ count: number }>(`/${index}/_count`);
+    return response.count;
+  } catch (error) {
+    if (connection.authType !== 'aws' || !optionalMetadataDenied(error)) throw error;
+    const response = await client.get<{ hits: { total: number | { value: number } } }>(
+      `/${index}/_search`,
+      'size=0&track_total_hits=true',
+    );
+    return typeof response.hits.total === 'number'
+      ? response.hits.total
+      : response.hits.total.value;
+  }
+};
 
 // Import (Restore) types
 export type RestoreInput = {
@@ -350,18 +395,48 @@ export const useImportExportStore = defineStore('importExportStore', {
     },
 
     async restoreFromFile(input: RestoreInput) {
-      if (isSearchConnection(input.connection)) {
-        return await this.restoreToElasticsearch(input);
-      } else if (input.connection.type === DatabaseType.DYNAMODB) {
-        return await this.restoreToDynamoDB(input);
-      } else if (input.connection.type === DatabaseType.MONGODB) {
-        return await this.restoreToMongoDB(input);
-      } else {
+      if (input.connection.readOnly)
+        throw new CustomError(403, lang.global.t('connection.safety.readOnlyHelp'));
+      const { connection } = input;
+      const append =
+        this.importStrategy === 'append' &&
+        !(isSearchConnection(connection) && this.importIsNewCollection);
+      let id: string | undefined;
+      let sequence = 0;
+      const nextBatch: NextBatch = async (sample, partitionKey, database) => {
+        if (connection.environment !== 'production' && !connection.protectedMode) return;
+        if (!id) {
+          id = await invoke<string>('begin_import', {
+            plan: {
+              connectionId: String(connection.id),
+              revision: connection.revision,
+              engine: connection.type,
+              target: input.index,
+              database,
+              partitionKey,
+              append,
+              limit: this.restoreProgress?.total,
+              fileName: input.restoreFile.split(/[\\/]/).pop(),
+              sample,
+            },
+          });
+        }
+        return { id, sequence: sequence++ };
+      };
+      try {
+        if (isSearchConnection(connection))
+          return await this.restoreToElasticsearch(input, nextBatch);
+        if (connection.type === DatabaseType.DYNAMODB)
+          return await this.restoreToDynamoDB(input, nextBatch);
+        if (connection.type === DatabaseType.MONGODB)
+          return await this.restoreToMongoDB(input, nextBatch);
         throw new CustomError(400, 'Unsupported connection type');
+      } finally {
+        if (id) await invoke('finish_import', { id });
       }
     },
 
-    async restoreToElasticsearch(input: RestoreInput) {
+    async restoreToElasticsearch(input: RestoreInput, nextBatch: NextBatch) {
       const client = loadHttpClient(input.connection as ElasticsearchConnection);
       const fileType = input.restoreFile.split('.').pop();
       const bulkSize = 1000;
@@ -466,7 +541,7 @@ export const useImportExportStore = defineStore('importExportStore', {
               })
               .map(item => jsonify.stringify(item));
 
-            const stats = await bulkRequest(client, bulkData);
+            const stats = await bulkRequest(client, bulkData, nextBatch);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += bulkData.length / 2;
@@ -554,7 +629,7 @@ export const useImportExportStore = defineStore('importExportStore', {
               const bulkChunk = accumulatedBulkLines.slice(0, bulkSize * 2);
               accumulatedBulkLines = accumulatedBulkLines.slice(bulkSize * 2);
 
-              const stats = await bulkRequest(client, bulkChunk);
+              const stats = await bulkRequest(client, bulkChunk, nextBatch);
 
               if (this.restoreProgress) {
                 this.restoreProgress.complete += bulkChunk.length / 2;
@@ -567,7 +642,7 @@ export const useImportExportStore = defineStore('importExportStore', {
           });
 
           if (accumulatedBulkLines.length > 0) {
-            const stats = await bulkRequest(client, accumulatedBulkLines);
+            const stats = await bulkRequest(client, accumulatedBulkLines, nextBatch);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += accumulatedBulkLines.length / 2;
@@ -588,7 +663,8 @@ export const useImportExportStore = defineStore('importExportStore', {
       }
     },
 
-    async restoreToDynamoDB(input: RestoreInput) {
+    async restoreToDynamoDB(input: RestoreInput, nextBatch: NextBatch) {
+      const strategy = this.importStrategy;
       const dynamoConnection = input.connection as DynamoDBConnection;
       const tableName = input.index;
       const tableSummary = findTable(dynamoConnection, tableName);
@@ -668,51 +744,21 @@ export const useImportExportStore = defineStore('importExportStore', {
             }>;
           }>,
         ) => {
-          try {
-            const result = await dynamoApi.batchWriteItems(
-              dynamoConnection,
-              tableName,
-              writeBatch,
-              {
-                skipExisting: this.importStrategy === 'append',
-                partitionKey: partitionKeyName,
-              },
-            );
-            if (this.restoreProgress) {
-              this.restoreProgress.inserted += result.inserted;
-              this.restoreProgress.skipped += result.skipped;
-            }
-            this.syncImportProgressToTask();
-          } catch (error) {
-            if (isRetryableError(error)) {
-              try {
-                const retryResult = await retryWithBackoff(
-                  () =>
-                    dynamoApi.batchWriteItems(dynamoConnection, tableName, writeBatch, {
-                      skipExisting: this.importStrategy === 'append',
-                      partitionKey: partitionKeyName,
-                    }),
-                  { maxRetries: 3 },
-                  isRetryableError,
-                );
-                if (this.restoreProgress) {
-                  this.restoreProgress.inserted += retryResult.inserted;
-                  this.restoreProgress.skipped += retryResult.skipped;
-                }
-                this.syncImportProgressToTask();
-              } catch {
-                if (this.restoreProgress) {
-                  this.restoreProgress.skipped += writeBatch.length;
-                }
-                this.syncImportProgressToTask();
-              }
-            } else {
-              if (this.restoreProgress) {
-                this.restoreProgress.skipped += writeBatch.length;
-              }
-              this.syncImportProgressToTask();
-            }
+          const result = await dynamoApi.batchWriteItems(dynamoConnection, tableName, writeBatch, {
+            skipExisting: strategy === 'append',
+            partitionKey: partitionKeyName,
+            importBatch: await nextBatch(writeBatch[0], partitionKeyName),
+          });
+          if (this.restoreProgress) {
+            this.restoreProgress.inserted += result.inserted;
+            this.restoreProgress.skipped += result.skipped;
           }
+          this.syncImportProgressToTask();
+          if (result.errorCount || result.unprocessedCount || result.errors?.length)
+            throw new CustomError(
+              409,
+              `Import stopped. ${result.errorCount || result.errors?.length || 0} invalid, ${result.unprocessedCount || 0} unprocessed. Check the target before retrying.`,
+            );
         };
 
         const convertItemToAttributes = (
@@ -909,7 +955,7 @@ export const useImportExportStore = defineStore('importExportStore', {
       }
     },
 
-    async restoreToMongoDB(input: RestoreInput) {
+    async restoreToMongoDB(input: RestoreInput, nextBatch: NextBatch) {
       const mongoConnection = input.connection as MongoDBConnection;
       const collectionName = input.index;
       const fileType = input.restoreFile.split('.').pop()?.toLowerCase();
@@ -945,6 +991,8 @@ export const useImportExportStore = defineStore('importExportStore', {
       };
 
       const config: MongoConnectionConfig = {
+        id: mongoConnection.id,
+        revision: mongoConnection.revision,
         host: mongoConnection.host,
         port: mongoConnection.port,
         auth: mongoConnection.auth,
@@ -968,6 +1016,19 @@ export const useImportExportStore = defineStore('importExportStore', {
         this.syncImportProgressToTask();
 
         const upsert = this.importStrategy !== 'append';
+        const writeDocuments = async (documents: string[]) => {
+          const batch = await nextBatch(documents[0], undefined, config.database ?? 'test');
+          const result = await mongoApi.importDocuments(
+            config,
+            collectionName,
+            documents,
+            upsert,
+            mongoConnection.sshTunnel,
+            batch,
+          );
+          if (result.error) throw new CustomError(500, result.error);
+          return result;
+        };
 
         if (fileType === 'json') {
           const data = await sourceFileApi.readFile(input.restoreFile);
@@ -982,13 +1043,7 @@ export const useImportExportStore = defineStore('importExportStore', {
           for (let i = 0; i < allDocs.length; i += mongoBatchSize) {
             const batch = allDocs.slice(i, i + mongoBatchSize);
             const jsonStrings = batch.map(doc => jsonify.stringify(doc));
-            const result = await mongoApi.importDocuments(
-              config,
-              collectionName,
-              jsonStrings,
-              upsert,
-              mongoConnection.sshTunnel,
-            );
+            const result = await writeDocuments(jsonStrings);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += batch.length;
@@ -1076,13 +1131,7 @@ export const useImportExportStore = defineStore('importExportStore', {
               const sendBatch = accumulatedDocs.slice(0, mongoBatchSize);
               accumulatedDocs = accumulatedDocs.slice(mongoBatchSize);
 
-              const result = await mongoApi.importDocuments(
-                config,
-                collectionName,
-                sendBatch,
-                upsert,
-                mongoConnection.sshTunnel,
-              );
+              const result = await writeDocuments(sendBatch);
 
               if (this.restoreProgress) {
                 this.restoreProgress.complete += sendBatch.length;
@@ -1100,13 +1149,7 @@ export const useImportExportStore = defineStore('importExportStore', {
           });
 
           if (accumulatedDocs.length > 0) {
-            const result = await mongoApi.importDocuments(
-              config,
-              collectionName,
-              accumulatedDocs,
-              upsert,
-              mongoConnection.sshTunnel,
-            );
+            const result = await writeDocuments(accumulatedDocs);
 
             if (this.restoreProgress) {
               this.restoreProgress.complete += accumulatedDocs.length;
@@ -1896,7 +1939,17 @@ export const useImportExportStore = defineStore('importExportStore', {
         throw new CustomError(400, 'Import configuration is incomplete');
       }
 
+      const selected = this.importConnection;
+      const target = this.importTargetIndex;
+      const file = this.importDataFile;
+      const current = () =>
+        selected === this.importConnection &&
+        target === this.importTargetIndex &&
+        file === this.importDataFile;
+      if (selected.readOnly)
+        throw new CustomError(403, lang.global.t('connection.safety.readOnlyHelp'));
       const compatibility = await this.validateDatabaseCompatibility();
+      if (!current()) throw new CustomError(409, 'Import target changed.');
       if (!compatibility.valid) {
         throw new CustomError(400, compatibility.errors.join('; '));
       }
@@ -1908,6 +1961,7 @@ export const useImportExportStore = defineStore('importExportStore', {
         await this.createTargetCollection();
       }
 
+      if (!current()) throw new CustomError(409, 'Import target changed.');
       this.importCreationPhase = 'importing';
 
       const restoreInput: RestoreInput = {
@@ -2088,22 +2142,11 @@ export const useImportExportStore = defineStore('importExportStore', {
       if (!this.connection || !this.selectedIndex) return;
       if (!isSearchConnection(this.connection)) return;
 
-      const client = loadHttpClient(this.connection as SearchConnection);
-
+      const connection = this.connection;
+      const index = this.selectedIndex;
+      const client = loadHttpClient(connection);
       try {
-        // Get mapping
-        const mappingResponse = await client.get<{
-          [key: string]: {
-            mappings: {
-              properties: {
-                [key: string]: { type?: string; properties?: unknown };
-              };
-            };
-          };
-        }>(`/${this.selectedIndex}/_mapping`);
-
-        const { mappings = { properties: {} } } = mappingResponse[this.selectedIndex];
-
+        const schema = await exportMapping(client, connection, index);
         // Get sample documents
         const sampleResponse = await client.get<{
           hits: {
@@ -2112,14 +2155,23 @@ export const useImportExportStore = defineStore('importExportStore', {
               _source: { [key: string]: unknown };
             }>;
           };
-        }>(`/${this.selectedIndex}/_search`, undefined, jsonify.stringify({ size: 1 }));
+        }>(`/${index}/_search`, undefined, jsonify.stringify({ size: 1 }));
 
         const sampleDoc = sampleResponse.hits?.hits?.[0]?._source || {};
         const sampleId = sampleResponse.hits?.hits?.[0]?._id || '';
 
-        // Get document count
-        const countResponse = await client.get<{ count: number }>(`/${this.selectedIndex}/_count`);
-        this.estimatedRows = countResponse.count;
+        const count = await exportCount(client, connection, index);
+        if (this.connection !== connection || this.selectedIndex !== index) return;
+        this.estimatedRows = count;
+        const properties = schema?.mappings?.properties ?? {};
+        const columns = Object.keys(properties).length
+          ? properties
+          : Object.fromEntries(
+              Object.entries(sampleDoc).map(([name, value]) => [
+                name,
+                { type: typeof value === 'string' ? 'text' : typeof value },
+              ]),
+            );
 
         // Build fields array - only root-level fields for simplicity
         // First add _id as a special field
@@ -2134,7 +2186,7 @@ export const useImportExportStore = defineStore('importExportStore', {
 
         // Then add fields from mappings (if any exist)
         fields.push(
-          ...Object.entries(mappings.properties || {})
+          ...Object.entries(columns)
             .filter(([name]) => !name.includes('.')) // Only root-level fields
             .map(([name, config]) => {
               const type = (config as { type?: string }).type || 'object';
@@ -2423,47 +2475,32 @@ export const useImportExportStore = defineStore('importExportStore', {
           }
         }
 
-        // Get total count
-        const countResponse = await client.get<{ count: number }>(`/${input.index}/_count`);
-        this.exportProgress = {
-          complete: 0,
-          total: countResponse.count,
-        };
+        const rowCount = await exportCount(client, esConnection, input.index);
+        this.exportProgress = { complete: 0, total: rowCount };
         this.syncExportProgressToTask();
 
-        // Get mapping for metadata
-        const mappingResponse = await client.get<{
-          [key: string]: {
-            mappings: {
-              properties: {
-                [key: string]: unknown;
-              };
-            };
-          };
-        }>(`/${input.index}/_mapping`);
-
-        const indexMapping = mappingResponse[input.index];
-
-        // Get aliases
+        const indexMapping = input.includeMetadata
+          ? await exportMapping(client, esConnection, input.index)
+          : undefined;
         let aliases = {};
-        try {
-          const aliasResponse = await client.get<{
-            [key: string]: { aliases: { [key: string]: unknown } };
-          }>(`/${input.index}/_alias`);
-          aliases = aliasResponse[input.index]?.aliases || {};
-        } catch {
-          // Aliases might not be available
-        }
-
-        // Get index stats
         let stats = {};
-        try {
-          const statsResponse = await client.get<{
-            indices: { [key: string]: { total: unknown } };
-          }>(`/${input.index}/_stats`);
-          stats = statsResponse.indices?.[input.index]?.total || {};
-        } catch {
-          // Stats might not be available
+        if (input.includeMetadata && esConnection.awsService !== 'aoss') {
+          try {
+            const response = await client.get<Record<string, { aliases: Record<string, unknown> }>>(
+              `/${input.index}/_alias`,
+            );
+            aliases = response[input.index]?.aliases || {};
+          } catch (err) {
+            if (esConnection.authType === 'aws' && !optionalMetadataDenied(err)) throw err;
+          }
+          try {
+            const response = await client.get<{ indices: Record<string, { total: unknown }> }>(
+              `/${input.index}/_stats`,
+            );
+            stats = response.indices?.[input.index]?.total || {};
+          } catch (err) {
+            if (esConnection.authType === 'aws' && !optionalMetadataDenied(err)) throw err;
+          }
         }
 
         // Build metadata according to required format
@@ -2480,7 +2517,7 @@ export const useImportExportStore = defineStore('importExportStore', {
             dataFile: dataFileName,
             encoding: 'utf-8',
             exportedAt: new Date().toISOString(),
-            rowCount: countResponse.count,
+            rowCount,
             includedFields: input.fields.filter(f => f.includeInExport).map(f => f.name),
           },
           schema: indexMapping?.mappings || {},
@@ -2541,7 +2578,7 @@ export const useImportExportStore = defineStore('importExportStore', {
             try {
               searchBody.query = jsonify.parse(input.filterQuery);
             } catch {
-              // Invalid query, ignore
+              throw new CustomError(400, 'Invalid export filter. No documents were requested.');
             }
           }
 
@@ -2579,7 +2616,10 @@ export const useImportExportStore = defineStore('importExportStore', {
           if (hits.length === 0) {
             hasMore = false;
           } else {
-            searchAfter = hits[hits.length - 1].sort;
+            const next = hits[hits.length - 1].sort;
+            if (!next?.length || jsonify.stringify(next) === jsonify.stringify(searchAfter))
+              throw new CustomError(502, 'The search cursor did not advance. Export stopped.');
+            searchAfter = next;
 
             let dataToWrite: string;
 
@@ -2840,6 +2880,8 @@ export const useImportExportStore = defineStore('importExportStore', {
       const collectionName = input.index;
 
       const config: MongoConnectionConfig = {
+        id: mongoConnection.id,
+        revision: mongoConnection.revision,
         host: mongoConnection.host,
         port: mongoConnection.port,
         auth: mongoConnection.auth,
@@ -3163,11 +3205,23 @@ export const useImportExportStore = defineStore('importExportStore', {
 });
 
 // Helper functions
+type NextBatch = (
+  sample: unknown,
+  partitionKey?: string,
+  database?: string,
+) => Promise<ImportBatch | undefined>;
+
 const bulkRequest = async (
   client: { post: Function },
   bulkData: Array<unknown>,
+  nextBatch: NextBatch,
 ): Promise<{ inserted: number; updated: number; skipped: number }> => {
-  const response = await client.post(`/_bulk`, undefined, bulkData.join('\n') + '\n');
+  const response = await client.post(
+    `/_bulk`,
+    undefined,
+    bulkData.join('\n') + '\n',
+    await nextBatch(bulkData[1]),
+  );
 
   if (response.status && response.status !== 200) {
     throw new CustomError(
@@ -3205,8 +3259,11 @@ const bulkRequest = async (
         ) {
           skipped++;
         } else {
-          // Other errors are also considered skipped
-          skipped++;
+          throw new CustomError(
+            operation.status || 500,
+            'Bulk import partially failed. Check the target before retrying. ' +
+              (operation.error.type ?? ''),
+          );
         }
       } else if (operation.status >= 200 && operation.status < 300) {
         // Success - check result to determine if insert or update
@@ -3222,8 +3279,7 @@ const bulkRequest = async (
           updated++;
         }
       } else {
-        // Unknown status, count as skipped to be safe
-        skipped++;
+        throw new CustomError(502, 'Unknown bulk item outcome. Check the target before retrying.');
       }
     }
   }

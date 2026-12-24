@@ -645,3 +645,63 @@ describe('recovery protocol', () => {
     expect((await io.read())?.pending).toHaveLength(1);
   });
 });
+
+describe('portable connection policies', () => {
+  const search = {
+    ...endpoint,
+    engine: 'OpenSearch',
+    auth: 'aws',
+    port: 443,
+    method: 'sso',
+    region: 'us-east-1',
+    awsService: 'aoss',
+    environment: 'production',
+    readOnly: true,
+    protectedMode: true,
+  } as const;
+
+  it('round trips AWS routing and safety without exporting a local identity', () => {
+    const local = {
+      ...search,
+      environmentLabel: 'Internal',
+      profileName: 'local',
+      identityId: 'local-id',
+      sessionToken: 'temporary',
+      roleArn: 'local-role',
+      revision: 'local-revision',
+    };
+    expect(readRecord(portable(local))).toEqual(search);
+    expect(readRecord(local)).toBeNull();
+  });
+
+  it.each(['profile', 'sso', 'accessKey', 'assumeRole'] as const)(
+    'keeps the DynamoDB %s method for local rebinding',
+    auth => {
+      const value = {
+        ...endpoint,
+        engine: 'DynamoDB',
+        region: 'us-east-1',
+        host: '',
+        port: 443,
+        auth,
+        readOnly: true,
+        protectedMode: false,
+        environment: 'staging',
+      } as const;
+      expect(readRecord(portable({ ...value }))).toEqual(value);
+    },
+  );
+
+  it.each([
+    { method: 'unknown' },
+    { awsService: 'other' },
+    { region: 'a/b' },
+    { host: 'http://search.invalid' },
+    { engine: 'Elasticsearch' },
+    { environment: 'other' },
+    { readOnly: 'false' },
+    { protectedMode: 0 },
+  ])('rejects invalid AWS and safety metadata %j', patch => {
+    expect(() => readRecord({ ...search, ...patch })).toThrow('unsafe');
+  });
+});

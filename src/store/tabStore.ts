@@ -1,5 +1,7 @@
 import { nextPanelId, panelAfterClose, panelFileName } from '@/common/workspace';
 import {
+  type AwsUpdate,
+  updateAwsConnection,
   Connection,
   DatabaseType,
   DynamoDBConnection,
@@ -37,12 +39,15 @@ export type DynamoIndexOrTableOption = {
   label: string;
   value: string;
   partitionKeyName: string;
+  partitionKeyType?: string;
+  sortKeyType?: string;
   sortKeyName?: string;
 };
 
 export const useTabStore = defineStore('panel', {
   state: () => ({
     activePanel: homePanel,
+    selectionVersion: 0,
     panels: [homePanel],
     defaultSnippet: 0,
     pendingInsertQuery: null as string | null,
@@ -64,6 +69,16 @@ export const useTabStore = defineStore('panel', {
     },
   },
   actions: {
+    updateAwsSession(key: string, update: AwsUpdate) {
+      const refresh = (panel: Panel): Panel => {
+        if (!panel.connection) return panel;
+        const connection = updateAwsConnection(panel.connection, key, update);
+        return connection === panel.connection ? panel : { ...panel, connection };
+      };
+      const index = this.panels.indexOf(this.activePanel);
+      this.panels = this.panels.map(refresh);
+      this.activePanel = index < 0 ? refresh(this.activePanel) : this.panels[index];
+    },
     async establishPanel(
       connectionOrFile: Connection | string,
       initialQuery?: string,
@@ -187,27 +202,39 @@ export const useTabStore = defineStore('panel', {
     },
 
     async selectConnection(con: Connection): Promise<void> {
-      const { connections, freshConnection, fetchTables } = useConnectionStore();
-      const connection = connections.find(({ id }) => id === con.id);
-      if (!connection) {
-        throw new CustomError(404, lang.global.t('connection.notFound'));
+      const panel = this.activePanel;
+      const version = ++this.selectionVersion;
+      const store = useConnectionStore();
+      const connection = store.connections.find(({ id }) => id === con.id);
+      if (!connection) throw new CustomError(404, lang.global.t('connection.notFound'));
+      const previous = panel.connection;
+      const refreshed =
+        connection.type === DatabaseType.DYNAMODB
+          ? { tables: await store.fetchTables(connection) }
+          : await store.freshConnection(connection);
+      if (
+        version !== this.selectionVersion ||
+        panel !== this.activePanel ||
+        !store.connections.includes(connection)
+      )
+        return;
+      if (refreshed) Object.assign(connection, refreshed);
+      if (
+        previous &&
+        (previous.id !== connection.id || previous.revision !== connection.revision)
+      ) {
+        panel.activeTable = undefined;
+        panel.queryResult = undefined;
       }
-
-      if (connection.type === DatabaseType.DYNAMODB) {
-        const tables = await fetchTables(connection);
-        if (tables?.length && !this.activePanel.activeTable) {
-          const favorites = (connection as DynamoDBConnection).favoriteTables ?? [];
-          const firstFavorite = favorites.find(f => tables.some(t => t.name === f));
-          this.activePanel.activeTable = firstFavorite ?? tables[0].name;
-        }
-      } else {
-        const refreshed = await freshConnection(connection);
-        if (refreshed) {
-          Object.assign(connection, refreshed);
+      if (connection.type === DatabaseType.DYNAMODB && connection.tables?.length) {
+        const tables = connection.tables;
+        if (!panel.activeTable) {
+          panel.activeTable =
+            connection.favoriteTables?.find(name => tables.some(t => t.name === name)) ??
+            tables[0].name;
         }
       }
-
-      this.activePanel.connection = connection;
+      panel.connection = connection;
     },
 
     loadDefaultSnippet(): void {

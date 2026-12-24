@@ -13,6 +13,13 @@
       </DialogHeader>
 
       <div class="modal-content">
+        <TargetBadge
+          :connection="tabStore.activeConnection"
+          :target="tabStore.activePanel?.activeTable"
+        />
+        <p class="text-xs font-mono break-all my-2">
+          {{ props.keys.map(key => key.key + ' = ' + String(key.value)).join(' · ') }}
+        </p>
         <Alert v-if="isSuccess" variant="success" class="mb-4">
           <AlertDescription>
             {{ lang.t('editor.dynamo.deleteItemSuccess') }}
@@ -64,6 +71,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import TargetBadge from '@/components/connection-safety/target-badge.vue';
 import { X, Loader2 } from '@lucide/vue';
 import { MIN_LOADING_TIME, SUCCESS_MESSAGE_DELAY } from '../../../../common';
 import { useLang } from '../../../../lang';
@@ -106,15 +114,21 @@ const handleOpenChange = (open: boolean) => {
 const loading = ref(false);
 const { message, isIdle, isSuccess, isError, succeed, fail, reset } = useDialogResult();
 
-// Reset state when modal opens
+let generation = 0;
+let target: { connection: DynamoDBConnection; tableName: string; revision?: string } | undefined;
 watch(
   () => props.show,
-  newVal => {
-    if (newVal) {
-      reset();
-      loading.value = false;
-    }
+  show => {
+    generation++;
+    target = undefined;
+    if (!show) return;
+    reset();
+    loading.value = false;
+    const connection = tabStore.activeConnection as DynamoDBConnection | null;
+    const tableName = tabStore.activePanel?.activeTable;
+    if (connection && tableName) target = { connection, tableName, revision: connection.revision };
   },
+  { immediate: true },
 );
 
 const handleCancel = () => {
@@ -127,10 +141,16 @@ const handleRetry = async () => {
 };
 
 const handleConfirm = async () => {
-  const connection = tabStore.activeConnection as DynamoDBConnection | null;
-  const tableName = tabStore.activePanel?.activeTable;
-  if (!props.keys || props.keys.length === 0 || !connection || !tableName) return;
-
+  if (
+    !target ||
+    target.connection !== tabStore.activeConnection ||
+    target.revision !== tabStore.activeConnection?.revision ||
+    target.tableName !== tabStore.activePanel?.activeTable
+  )
+    return handleCancel();
+  if (!props.keys?.length || loading.value) return;
+  const { connection, tableName } = target;
+  const current = generation;
   const startTime = Date.now();
 
   try {
@@ -146,11 +166,12 @@ const handleConfirm = async () => {
       await new Promise(resolve => setTimeout(resolve, remainingTime));
     }
 
+    if (generation !== current) return;
     succeed();
 
     // Close modal after 1 second
     setTimeout(() => {
-      emit('update:show', false);
+      if (generation === current) emit('update:show', false);
     }, SUCCESS_MESSAGE_DELAY);
   } catch (error: unknown) {
     // Ensure minimum loading time before showing error
@@ -160,9 +181,9 @@ const handleConfirm = async () => {
       await new Promise(resolve => setTimeout(resolve, remainingTime));
     }
 
-    fail(formatApiError(error));
+    if (generation === current) fail(formatApiError(error));
   } finally {
-    loading.value = false;
+    if (generation === current) loading.value = false;
   }
 };
 </script>

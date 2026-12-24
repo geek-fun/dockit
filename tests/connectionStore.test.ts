@@ -1805,6 +1805,36 @@ describe('fetchIndices - EasySearch', () => {
     },
   );
 
+  it.each([{ id: 4 }, { revision: 'changed' }])(
+    'does not apply a background refresh to a different active target %j',
+    async change => {
+      const { loadHttpClient } = await import('../src/datasources');
+      const { useTabStore } = await import('../src/store/tabStore');
+      const { configureDynamicOptions } = await import('../src/common/monaco');
+      const store = useConnectionStore();
+      const profile = {
+        id: 3,
+        revision: 'first',
+        type: DatabaseType.ELASTICSEARCH,
+        host: 'https://search.invalid',
+        port: 443,
+      } as ElasticsearchConnection;
+      const active = { ...profile, ...change };
+      const panel = { connection: active };
+      vi.mocked(useTabStore).mockReturnValueOnce({ activePanel: panel } as unknown as ReturnType<
+        typeof useTabStore
+      >);
+      vi.mocked(loadHttpClient).mockReturnValueOnce({
+        get: vi.fn().mockResolvedValue([{ index: 'stock' }]),
+      } as unknown as ReturnType<typeof loadHttpClient>);
+      vi.mocked(configureDynamicOptions).mockClear();
+      store.connections = [profile];
+      await store.fetchIndices(profile);
+      expect(panel.connection).toBe(active);
+      expect(configureDynamicOptions).not.toHaveBeenCalled();
+    },
+  );
+
   it('uses expand_wildcards=all for EasySearch connections', async () => {
     const { loadHttpClient } = await import('../src/datasources');
     const mockGet = vi.fn().mockResolvedValue([

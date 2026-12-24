@@ -173,11 +173,11 @@
               <span class="tool-name-badge">{{ tc.toolName }}</span>
               <span class="activity-label tool-verb-label">{{ toolVerb(tc.toolName, tc) }}</span>
               <span
-                v-if="tc.status === 'executing' && tc.result"
+                v-if="tc.status === 'executing' && tc.retryProgress"
                 class="text-xs text-muted-foreground"
                 role="status"
               >
-                {{ tc.result }}
+                {{ tc.retryProgress }}
               </span>
               <span
                 v-if="tc.status === 'executing'"

@@ -36,7 +36,8 @@ mod tests {
 
     #[test]
     fn test_bson_to_value_double() {
-        assert_eq!(bson_to_value(&Bson::Double(3.14)), json!(3.14));
+        let value = std::f64::consts::PI;
+        assert_eq!(bson_to_value(&Bson::Double(value)), json!(value));
     }
 
     #[test]

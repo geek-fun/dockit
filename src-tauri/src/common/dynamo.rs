@@ -1,77 +1,15 @@
-use aws_config::meta::region::RegionProviderChain;
-use aws_config::profile::ProfileFileCredentialsProvider;
 use aws_config::Region;
 use aws_sdk_cloudwatch::Client as CloudWatchClient;
-use aws_sdk_dynamodb::{config::Credentials, Client as DynamoClient};
+use aws_sdk_dynamodb::Client as DynamoClient;
 use serde_json::Value;
 
-fn build_aws_config_loader(config: &Value) -> Result<aws_config::ConfigLoader, String> {
-    let region = config
-        .get("region")
-        .and_then(|v| v.as_str())
-        .ok_or("Missing region")?;
-
-    let region_provider = RegionProviderChain::first_try(Region::new(region.to_string()))
-        .or_default_provider()
-        .or_else("us-east-1");
-
-    let mut config_builder =
-        aws_config::defaults(aws_config::BehaviorVersion::latest()).region(region_provider);
-
-    // Handle different auth types
-    if let Some(auth_kind) = config.get("authKind").and_then(|v| v.as_str()) {
-        match auth_kind {
-            "accessKey" | "sso" | "assumeRole" => {
-                let access_key_id = config
-                    .get("accessKeyId")
-                    .and_then(|v| v.as_str())
-                    .ok_or("Missing accessKeyId")?;
-                let secret_access_key = config
-                    .get("secretAccessKey")
-                    .and_then(|v| v.as_str())
-                    .ok_or("Missing secretAccessKey")?;
-                let session_token = config
-                    .get("sessionToken")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string());
-
-                let creds = Credentials::new(
-                    access_key_id,
-                    secret_access_key,
-                    session_token,
-                    None,
-                    "dockit-agent",
-                );
-                config_builder = config_builder.credentials_provider(creds);
-            }
-            "profile" => {
-                let profile_name = config
-                    .get("profileName")
-                    .and_then(|v| v.as_str())
-                    .ok_or("Missing profileName")?;
-                let profile_provider = ProfileFileCredentialsProvider::builder()
-                    .profile_name(profile_name)
-                    .build();
-                config_builder = config_builder.credentials_provider(profile_provider);
-            }
-            _ => {
-                return Err(format!("Unsupported auth kind: {}", auth_kind));
-            }
-        }
-    } else {
-        // Fallback to direct credentials for backward compatibility
-        let access_key_id = config
-            .get("accessKeyId")
-            .and_then(|v| v.as_str())
-            .ok_or("Missing accessKeyId")?;
-        let secret_access_key = config
-            .get("secretAccessKey")
-            .and_then(|v| v.as_str())
-            .ok_or("Missing secretAccessKey")?;
-
-        let creds = Credentials::new(access_key_id, secret_access_key, None, None, "dockit-agent");
-        config_builder = config_builder.credentials_provider(creds);
-    }
+async fn build_aws_config_loader(config: &Value) -> Result<aws_config::ConfigLoader, String> {
+    let region = super::aws::field(config, "region")?;
+    let credentials = super::aws::credentials(config).await?;
+    let mut config_builder = aws_config::defaults(aws_config::BehaviorVersion::latest())
+        .region(Region::new(region.to_string()))
+        .retry_config(aws_config::retry::RetryConfig::disabled())
+        .credentials_provider(credentials);
 
     if let Some(proxy) = config
         .get("socks5Proxy")
@@ -96,7 +34,7 @@ pub(crate) async fn create_dynamo_client(
     config: &Value,
     tunnel_port: Option<u16>,
 ) -> Result<DynamoClient, String> {
-    let mut config_builder = build_aws_config_loader(config)?;
+    let mut config_builder = build_aws_config_loader(config).await?;
     let has_proxy = config
         .get("socks5Proxy")
         .and_then(Value::as_str)
@@ -155,7 +93,7 @@ pub(crate) async fn create_cloudwatch_client(
     config: &Value,
     tunnel_port: Option<u16>,
 ) -> Result<CloudWatchClient, String> {
-    let mut config_builder = build_aws_config_loader(config)?;
+    let mut config_builder = build_aws_config_loader(config).await?;
 
     // Apply tunnel endpoint override before the configured endpoint_url,
     // skipping a synthesized DynamoDB region endpoint so CloudWatch keeps

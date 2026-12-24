@@ -7,6 +7,8 @@ use data_studio_agent::{
     tool_executor::{ToolCallPreparation, ToolExecutionError},
 };
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 use tauri::Manager;
 use tauri_plugin_store::StoreExt;
 
@@ -119,6 +121,13 @@ pub(crate) fn prepare_agent_call(
     } else {
         json!({})
     };
+    if !authorization.app_local {
+        if let Some(id) = config["connectionId"].as_str() {
+            let app = crate::APP_HANDLE.get().ok_or("App not initialized")?;
+            let current = crate::common::connection_resolver::ConnectionResolver::resolve(app, id)?;
+            config["__target_revision"] = current["revision"].clone();
+        }
+    }
     config["__ai_confirmation_required"] = json!(authorization.confirmation);
     Ok(ToolCallPreparation {
         connection_config: config,
@@ -163,8 +172,42 @@ pub(crate) async fn invoke_ai(
         None
     } else {
         match config.get("connectionId").and_then(Value::as_str) {
-            Some(id) => Some(resolve_connection(id).await?),
-            None => None,
+            Some(id) => {
+                let app = crate::APP_HANDLE
+                    .get()
+                    .ok_or("App not initialized".to_string())?;
+                let expected =
+                    crate::common::connection_resolver::ConnectionResolver::resolve(app, id)?;
+                if access.is_some()
+                    && config
+                        .get("__target_revision")
+                        .is_some_and(|revision| *revision != expected["revision"])
+                {
+                    return Err(ToolExecutionError::Denied(
+                        "The connection changed after the tool was prepared".into(),
+                    ));
+                }
+                let read = crate::common::safety::capability_read(name, args);
+                let checked_target = crate::common::safety::guard(
+                    app,
+                    &expected,
+                    if access.is_some() { "Agent" } else { "MCP" },
+                    name,
+                    args,
+                    read,
+                )
+                .await
+                .map_err(ToolExecutionError::Denied)?;
+                let mut routed = expected.clone();
+                crate::common::ssh_bridge::resolve_ssh_in_place(app, &mut routed).await?;
+                checked_target.ensure_current(app)?;
+                Some(routed)
+            }
+            None => {
+                return Err(ToolExecutionError::Denied(
+                    "Select a saved database connection".into(),
+                ))
+            }
         }
     };
     // Resolution can await connection/SSH setup. Revalidate at dispatch after it completes.
@@ -172,15 +215,21 @@ pub(crate) async fn invoke_ai(
     if access.is_some() {
         check_confirmation(config, authorization.confirmation)?;
     }
-    Ok(registry::invoke_capability_inner(name, args.clone(), resolved).await?)
+    let dispatch = crate::common::aws::dispatch(name, args.clone(), resolved);
+    if access.is_some() && !crate::common::safety::capability_read(name, &Value::Null) {
+        return Ok(
+            tokio::time::timeout(std::time::Duration::from_secs(30), dispatch)
+                .await
+                .map_err(|_| {
+                    ToolExecutionError::Failed(
+                        "Tool execution timed out. Verify the outcome before retrying.".into(),
+                    )
+                })??,
+        );
+    }
+    Ok(dispatch.await?)
 }
 
-async fn resolve_connection(id: &str) -> Result<Value, String> {
-    let app = crate::APP_HANDLE.get().ok_or("App not initialized")?;
-    let mut config = crate::common::connection_resolver::ConnectionResolver::resolve(app, id)?;
-    crate::common::ssh_bridge::resolve_ssh_in_place(app, &mut config).await?;
-    Ok(config)
-}
 fn read_tool(config: &Value) -> &'static str {
     match config.get("dbType").and_then(Value::as_str) {
         Some("MONGODB") => "mongo__list_collections",
@@ -189,13 +238,20 @@ fn read_tool(config: &Value) -> &'static str {
     }
 }
 
+fn valid_identifier(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control)
+}
+
 // Keep only identifiers. Never put a connector's raw response or errors into the prompt.
 fn schema_names(tool: &str, raw: &str) -> Option<Value> {
     let value: Value = serde_json::from_str(raw).ok()?;
     let (kind, rows) = match tool {
         "mongo__list_collections" => ("collections", value.pointer("/data/collections")?),
         "dynamo__list_tables" => ("tables", value.pointer("/data/tableNames")?),
-        "es__cat_indices" => ("indices", &value),
+        "es__cat_indices" if value.is_array() => ("indices", &value),
+        "es__cat_indices" if matches!(value["status"].as_u64(), Some(200..=299)) => {
+            ("indices", &value["data"])
+        }
         _ => return None,
     };
     let names: Vec<&str> = rows
@@ -203,21 +259,98 @@ fn schema_names(tool: &str, raw: &str) -> Option<Value> {
         .iter()
         .filter_map(|row| {
             if kind == "indices" {
-                row.get("index")?.as_str()
+                row.get("index")?
+                    .as_str()
+                    .filter(|name| !crate::capabilities::es::is_system_index(name))
             } else {
                 row.as_str()
             }
         })
-        .filter(|name| !name.is_empty() && name.len() <= 128 && !name.chars().any(char::is_control))
+        .filter(|name| valid_identifier(name))
         .take(24)
         .collect();
     Some(json!({(kind): names}))
 }
 
+async fn schema_context<'a, Fut>(
+    sources: &'a HashMap<String, Value>,
+    budget: Duration,
+    fetch: impl Fn(&'static str, Value, &'a Value) -> Fut,
+    can_read: impl Fn(&str, &Value) -> bool,
+) -> (Vec<String>, String)
+where
+    Fut: std::future::Future<Output = Option<String>>,
+{
+    let mut connections = sources.iter().collect::<Vec<_>>();
+    connections.sort_by_key(|(alias, _)| *alias);
+    let deadline = tokio::time::Instant::now() + budget;
+    let mut seen = HashSet::new();
+    let mut requests = Vec::new();
+    for &(_, config) in &connections {
+        let Some(id) = config["connectionId"].as_str() else {
+            continue;
+        };
+        let tool = read_tool(config);
+        if !seen.insert((id, tool)) {
+            continue;
+        }
+        let mut args = json!({});
+        if tool == "mongo__list_collections" && !config["database"].is_null() {
+            let Some(db) = config["database"]
+                .as_str()
+                .filter(|db| valid_identifier(db))
+            else {
+                continue;
+            };
+            args["database"] = json!(db);
+        }
+        let request = fetch(tool, args.clone(), config);
+        requests.push(async move {
+            let raw = tokio::time::timeout_at(deadline, request).await.ok()??;
+            let mut names = schema_names(tool, &raw)?;
+            if let Some(database) = args.get("database") {
+                names["database"] = database.clone();
+            }
+            Some(((id, tool), names))
+        });
+        if requests.len() == 6 {
+            break;
+        }
+    }
+    let metadata: HashMap<_, _> = futures::future::join_all(requests)
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+
+    // Access may have changed while a connector or SSH tunnel was opening.
+    let mut readable = Vec::new();
+    let mut schemas = Vec::new();
+    let mut remaining = 8192;
+    for (alias, config) in connections {
+        let Some(id) = config["connectionId"].as_str() else {
+            continue;
+        };
+        let tool = read_tool(config);
+        if readable.iter().any(|value| value == id) || !can_read(tool, config) {
+            continue;
+        }
+        readable.push(id.to_owned());
+        if let Some(names) = metadata.get(&(id, tool)) {
+            let entry = json!({"source":alias, "schema":names}).to_string();
+            if entry.len() < remaining {
+                remaining -= entry.len() + 1;
+                schemas.push(entry);
+            }
+        }
+    }
+    (readable, schemas.join("\n"))
+}
+
 #[tauri::command]
 pub async fn get_ai_context(
     session_id: String,
-    connections: std::collections::HashMap<String, Value>,
+    connections: HashMap<String, Value>,
     context_kind: String,
     app: tauri::AppHandle,
 ) -> Result<Value, String> {
@@ -239,71 +372,31 @@ pub async fn get_ai_context(
             .inner()
             .clone(),
     };
-    let mut connections = access.connections.iter().collect::<Vec<_>>();
-    connections.sort_by_key(|(alias, _)| *alias);
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
-    let mut metadata = std::collections::HashMap::new();
-    for (_, config) in connections.iter().take(6) {
-        let Some(id) = config["connectionId"].as_str() else {
-            continue;
-        };
-        if tokio::time::Instant::now() >= deadline {
-            break;
-        }
-        let tool = read_tool(config);
-        let mut args = json!({});
-        if tool == "mongo__list_collections" {
-            if let Some(db) = config["database"].as_str().filter(|db| !db.is_empty()) {
-                args["database"] = json!(db);
-            }
-        }
-        let result =
-            tokio::time::timeout_at(deadline, invoke_ai(tool, &args, config, Some(&access))).await;
-        if let Ok(Ok(raw)) = result {
-            if let Some(mut names) = schema_names(tool, &raw) {
-                if let Some(database) = args.get("database") {
-                    names["database"] = database.clone();
-                }
-                metadata.insert((id, tool), names);
-            }
-        }
-    }
-
-    // Access may have changed while a connector or SSH tunnel was opening.
-    let mut readable = Vec::new();
-    let mut schemas = Vec::new();
-    let mut remaining = 8192;
-    for (alias, config) in connections {
-        let Some(id) = config["connectionId"].as_str() else {
-            continue;
-        };
-        let tool = read_tool(config);
-        if readable.iter().any(|value| value == id)
-            || !matches!(
-                authorize(tool, &json!({}), config, Some(&access)),
-                Ok(Authorization {
-                    confirmation: false,
-                    ..
-                })
-            )
-        {
-            continue;
-        }
-        readable.push(id.to_owned());
-        if let Some(names) = metadata.get(&(id, tool)) {
-            let entry = json!({"source":alias, "schema":names}).to_string();
-            if entry.len() < remaining {
-                remaining -= entry.len() + 1;
-                schemas.push(entry);
-            }
-        }
-    }
+    let access_ref = &access;
+    let (readable, schema) =
+        schema_context(
+            &access.connections,
+            Duration::from_secs(3),
+            |tool, args, config| async move {
+                invoke_ai(tool, &args, config, Some(access_ref)).await.ok()
+            },
+            |tool, config| {
+                matches!(
+                    authorize(tool, &json!({}), config, Some(&access)),
+                    Ok(Authorization {
+                        confirmation: false,
+                        ..
+                    })
+                )
+            },
+        )
+        .await;
     let policy = load_permission_policy(&app)?;
     let session = access.current("")?;
     let effective_permissions =
         connection_permission_context(&policy, &access.connections, &session.restrictions);
     Ok(
-        json!({"readableConnectionIds": readable, "schema": schemas.join("\n"), "effectivePermissions": effective_permissions}),
+        json!({"readableConnectionIds": readable, "schema": schema, "effectivePermissions": effective_permissions}),
     )
 }
 
@@ -350,6 +443,31 @@ mod tests {
     use std::{collections::HashMap, sync::Arc};
 
     #[test]
+    fn schema_context_reads_successful_index_envelopes_only() {
+        let mut rows = vec![json!({"index":".hidden"}); 24];
+        rows.extend([
+            json!({"index":"_internal"}),
+            json!({"index":"logs","docs.count":42}),
+        ]);
+        let response = json!({"status":200,"data":rows});
+        assert_eq!(
+            schema_names("es__cat_indices", &response.to_string()),
+            Some(json!({"indices":["logs"]}))
+        );
+        for status in [
+            json!(199),
+            json!(300),
+            json!(403),
+            json!(null),
+            json!("200"),
+        ] {
+            let response = json!({"status":status,"data":rows});
+            assert!(schema_names("es__cat_indices", &response.to_string()).is_none());
+        }
+        assert!(schema_names("es__cat_indices", r#"{"data":[{"index":"logs"}]}"#).is_none());
+    }
+
+    #[test]
     fn schema_context_is_bounded_and_excludes_messages_and_row_data() {
         assert_eq!(
             schema_names("es__cat_indices", r#"[{"index":"logs","docs.count":7}]"#),
@@ -371,6 +489,121 @@ mod tests {
             24
         );
         assert!(schema_names("dynamo__list_tables", r#"{"message":"failure"}"#).is_none());
+    }
+
+    #[tokio::test]
+    async fn schema_context_keeps_fast_results_and_rechecks_access_after_fetch() {
+        let sources = HashMap::from([
+            ("a".into(), json!({"connectionId":"slow"})),
+            (
+                "b".into(),
+                json!({"connectionId":"fast","dbType":"OPENSEARCH"}),
+            ),
+            (
+                "c".into(),
+                json!({"connectionId":"revoked","dbType":"EASYSEARCH"}),
+            ),
+            ("d".into(), json!({"connectionId":"failed"})),
+        ]);
+        let fetched = &std::cell::Cell::new(false);
+        let (readable, schema) = schema_context(
+            &sources,
+            Duration::from_millis(30),
+            |tool, _, config| async move {
+                assert_eq!(tool, "es__cat_indices");
+                match config["connectionId"].as_str().unwrap() {
+                    "slow" => std::future::pending().await,
+                    "failed" => None,
+                    _ => {
+                        fetched.set(true);
+                        Some(json!({"status":200,"data":[{"index":"logs"}]}).to_string())
+                    }
+                }
+            },
+            |_, config| {
+                assert!(fetched.get());
+                config["connectionId"] != "revoked"
+            },
+        )
+        .await;
+        assert_eq!(readable, ["slow", "fast", "failed"]);
+        assert_eq!(
+            serde_json::from_str::<Value>(&schema).unwrap(),
+            json!({"source":"b","schema":{"indices":["logs"]}})
+        );
+    }
+
+    #[tokio::test]
+    async fn schema_context_deduplicates_before_limiting_requests_and_preserves_alias_order() {
+        let mut sources = HashMap::from([("a".into(), json!({"connectionId":"1"}))]);
+        for id in 1..=7 {
+            sources.insert(format!("b{id}"), json!({"connectionId":id.to_string()}));
+        }
+        let calls = std::cell::RefCell::new(Vec::new());
+        let (readable, schema) = schema_context(
+            &sources,
+            Duration::from_secs(1),
+            |_, _, config| {
+                calls
+                    .borrow_mut()
+                    .push(config["connectionId"].as_str().unwrap().to_owned());
+                std::future::ready(Some(r#"[{"index":"logs"}]"#.into()))
+            },
+            |_, _| true,
+        )
+        .await;
+        assert_eq!(calls.into_inner(), ["1", "2", "3", "4", "5", "6"]);
+        assert_eq!(readable, ["1", "2", "3", "4", "5", "6", "7"]);
+        let aliases: Vec<_> = schema
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["source"].clone())
+            .collect();
+        assert_eq!(aliases, ["a", "b2", "b3", "b4", "b5", "b6"]);
+    }
+
+    #[tokio::test]
+    async fn schema_context_rejects_invalid_databases_and_bounds_prompt_size() {
+        let mut sources = HashMap::new();
+        for (id, database) in [
+            json!(""),
+            json!("bad\nname"),
+            json!("x".repeat(129)),
+            json!(42),
+            json!("orders"),
+            json!("inventory"),
+            json!("billing"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            sources.insert(
+                id.to_string(),
+                json!({"connectionId":id.to_string(),"dbType":"MONGODB","database":database}),
+            );
+        }
+        let calls = std::cell::Cell::new(0);
+        let (_, schema) = schema_context(
+            &sources,
+            Duration::from_secs(1),
+            |tool, args, _| {
+                calls.set(calls.get() + 1);
+                assert_eq!(tool, "mongo__list_collections");
+                assert!(matches!(
+                    args["database"].as_str(),
+                    Some("orders" | "inventory" | "billing")
+                ));
+                std::future::ready(Some(
+                    json!({"data":{"collections":vec!["x".repeat(128);24]}}).to_string(),
+                ))
+            },
+            |_, _| true,
+        )
+        .await;
+        assert_eq!(calls.get(), 3);
+        assert_eq!(schema.lines().count(), 2);
+        assert!(schema.len() <= 8192);
+        assert!(schema.contains("orders"));
+        assert!(!schema.contains("billing"));
     }
 
     struct NeverExecute;

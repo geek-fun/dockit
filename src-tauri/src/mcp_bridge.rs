@@ -469,7 +469,32 @@ async fn handle_tools<R: Runtime>(
     };
     let mut result = tools_payload(&policy);
     result["connections"] = list_connections(&policy);
+    filter_serverless_tools(&mut result);
     Json(result).into_response()
+}
+
+fn filter_serverless_tools(result: &mut Value) {
+    let only_serverless = result["connections"].as_array().is_some_and(|items| {
+        let mut search = items
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c["type"].as_str(),
+                    Some("ELASTICSEARCH" | "OPENSEARCH" | "EASYSEARCH")
+                )
+            })
+            .peekable();
+        search.peek().is_some() && search.all(|c| c["awsService"] == "aoss")
+    });
+    if only_serverless {
+        if let Some(tools) = result["tools"].as_array_mut() {
+            tools.retain(|tool| {
+                !tool["name"]
+                    .as_str()
+                    .is_some_and(crate::common::safety::serverless_unsupported)
+            });
+        }
+    }
 }
 
 /// Gate a capability against the MCP permission policy.
@@ -832,7 +857,7 @@ fn advertised_risk_level(cap: &Capability) -> RiskLevel {
 }
 
 fn to_safe_connection_summary(connection: &Value) -> Value {
-    json!({
+    let mut summary = json!({
         "id": connection.get("id"),
         "name": connection.get("name"),
         "type": connection.get("type"),
@@ -841,7 +866,21 @@ fn to_safe_connection_summary(connection: &Value) -> Value {
         // First discovery tool an agent should call for this connection type
         // to learn its objects before querying.
         "discover": json!(discover_tool_for(&type_str(connection))),
-    })
+    });
+    for key in [
+        "awsService",
+        "region",
+        "environment",
+        "environmentLabel",
+        "readOnly",
+        "protectedMode",
+        "targetIndex",
+    ] {
+        if let Some(value) = connection.get(key) {
+            summary[key] = value.clone();
+        }
+    }
+    summary
 }
 
 pub(crate) fn connection_id_str(connection: &Value) -> Option<String> {
@@ -1315,6 +1354,27 @@ mod tests {
                 "{name} cannot delete data or manage structure on its own"
             );
         }
+    }
+
+    #[test]
+    fn serverless_hides_management_only_when_no_other_search_connection_can_use_it() {
+        let mut result = json!({
+            "connections": [{"type":"OPENSEARCH","awsService":"aoss"}, {"type":"DYNAMODB"}],
+            "tools": [{"name":"es__cluster_health"},{"name":"es__search"},
+                      {"name":"es__update_aliases"},{"name":"es__put_alias"}]
+        });
+        let mut mixed = result.clone();
+        mixed["connections"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"ELASTICSEARCH"}));
+        filter_serverless_tools(&mut mixed);
+        assert_eq!(mixed["tools"].as_array().unwrap().len(), 4);
+        filter_serverless_tools(&mut result);
+        assert_eq!(
+            result["tools"],
+            json!([{"name":"es__search"},{"name":"es__update_aliases"}])
+        );
     }
 
     #[test]

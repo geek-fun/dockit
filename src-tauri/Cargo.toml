@@ -31,6 +31,10 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 tokio = { version = "1", features = ["full"] }
 log = "0.4.29"
 futures = "0.3.31"
+aws-types = "1.7"
+aws-credential-types = "1.3"
+aws-sigv4 = "1.6"
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 aws-config = { version = "1.8.16", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process", "sso"] }
 aws-sdk-dynamodb = { version = "1.111.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-cloudwatch = { version = "1.110.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
@@ -53,6 +57,8 @@ axum = "0.8"
 portpicker = "0.1.1"
 
 [dev-dependencies]
+aws-smithy-runtime-api = { version = "1", features = ["client"] }
+aws-smithy-types = "1"
 wiremock = "0.6"
 mockall = "0.15"
 tauri = { version = "2.10", features = ["test"] }

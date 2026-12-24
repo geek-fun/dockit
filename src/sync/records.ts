@@ -1,3 +1,27 @@
+import type { ConnectionSafety, DynamoDBAuth } from '@/store';
+
+type Safety = Pick<ConnectionSafety, 'environment' | 'readOnly' | 'protectedMode'>;
+type AuthMethod = DynamoDBAuth['kind'];
+
+export const portableSafety = (item: Safety): Safety => {
+  const { environment, readOnly, protectedMode } = item;
+  if (
+    (environment !== undefined &&
+      !['development', 'test', 'staging', 'production'].includes(environment)) ||
+    (readOnly !== undefined && typeof readOnly !== 'boolean') ||
+    (protectedMode !== undefined && typeof protectedMode !== 'boolean')
+  )
+    throw Error('unsafe');
+  return {
+    ...(environment !== undefined ? { environment } : {}),
+    ...(readOnly !== undefined ? { readOnly } : {}),
+    ...(protectedMode !== undefined ? { protectedMode } : {}),
+  };
+};
+
+const awsMethods: AuthMethod[] = ['accessKey', 'profile', 'sso', 'assumeRole'];
+const validRegion = (value: string) => /^[a-z0-9-]{1,50}$/.test(safe(value, 50));
+
 export type Endpoint =
   | {
       engine: 'MongoDB';
@@ -7,7 +31,16 @@ export type Endpoint =
       tls: boolean;
       database: string;
     }
-  | { engine: 'DynamoDB'; host: string; port: number; auth: 'accessKey'; region: string }
+  | { engine: 'DynamoDB'; host: string; port: number; auth: AuthMethod; region: string }
+  | {
+      engine: 'OpenSearch';
+      host: string;
+      port: number;
+      auth: 'aws';
+      method: AuthMethod;
+      region: string;
+      awsService: 'es' | 'aoss';
+    }
   | {
       engine: 'Elasticsearch' | 'OpenSearch' | 'Easysearch';
       host: string;
@@ -15,7 +48,7 @@ export type Endpoint =
       auth: 'basic' | 'apiKey';
     };
 export type WorkspaceRecord =
-  | ({ kind: 'connection'; name: string; group: string } & Endpoint)
+  | ({ kind: 'connection'; name: string; group: string } & Endpoint & Safety)
   | {
       kind: 'query' | 'favorite' | 'filter' | 'snippet' | 'history';
       name: string;
@@ -65,6 +98,7 @@ export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
   }
   if (item.kind !== 'connection') throw Error('unsupported');
   const { engine, auth, port } = item;
+  const safety = portableSafety(item);
   const group = safe(item.group, 100).trim();
   if (item.engine === 'MongoDB') {
     if (
@@ -78,6 +112,7 @@ export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
       throw Error('unsafe');
     return {
       kind: 'connection',
+      ...safety,
       engine: item.engine,
       name,
       group,
@@ -89,8 +124,7 @@ export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
     };
   }
   if (item.engine === 'DynamoDB') {
-    if (!/^[a-z0-9-]{1,50}$/.test(safe(item.region, 50)) || item.auth !== 'accessKey')
-      throw Error('unsafe');
+    if (!validRegion(item.region) || !awsMethods.includes(item.auth)) throw Error('unsafe');
     if (
       item.host &&
       (!/^https?:\/\/(?:[a-z0-9._-]+|\[[a-f0-9:.]+\])$/i.test(safe(item.host, 300)) ||
@@ -101,6 +135,7 @@ export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
       throw Error('unsafe');
     return {
       kind: 'connection',
+      ...safety,
       engine: item.engine,
       name,
       group,
@@ -112,7 +147,6 @@ export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
   }
   if (
     !['Elasticsearch', 'OpenSearch', 'Easysearch'].includes(engine) ||
-    !['basic', 'apiKey'].includes(auth) ||
     !Number.isInteger(port) ||
     port < 1 ||
     port > 65535
@@ -121,15 +155,27 @@ export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
   const host = safe(item.host, 300).trim().replace(/\/$/, '');
   if (!/^https?:\/\/(?:[a-z0-9._-]+|\[[a-f0-9:.]+\])$/i.test(host)) throw Error('unsafe');
   const url = new URL(host);
-  return {
-    kind: 'connection',
-    name,
-    host: url.origin,
-    port,
-    auth: item.auth,
-    engine: item.engine,
-    group,
-  };
+  const base = { kind: 'connection', ...safety, name, host: url.origin, port, group } as const;
+  if (item.auth === 'aws') {
+    if (
+      engine !== 'OpenSearch' ||
+      url.protocol !== 'https:' ||
+      !validRegion(item.region) ||
+      !awsMethods.includes(item.method) ||
+      !['es', 'aoss'].includes(item.awsService)
+    )
+      throw Error('unsafe');
+    return {
+      ...base,
+      engine: 'OpenSearch',
+      auth: 'aws',
+      method: item.method,
+      region: item.region,
+      awsService: item.awsService,
+    };
+  }
+  if (!['basic', 'apiKey'].includes(auth)) throw Error('unsafe');
+  return { ...base, auth: item.auth, engine: item.engine };
 };
 
 export const readRecord = (value: unknown): WorkspaceRecord | null => {

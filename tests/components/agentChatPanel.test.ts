@@ -6,19 +6,29 @@ import ChatPanel from '@/components/chat-panel.vue';
 vi.mock('@/store', () => ({
   useAppStore: () =>
     reactive({
+      setFeatureModelRoute: vi.fn().mockResolvedValue(undefined),
+      verifyModelAvailability: vi.fn().mockResolvedValue(false),
       llmSettings: ref({ providers: [], models: { sidebarAssistant: {}, dataStudio: {} } }),
     }),
 }));
 vi.mock('@/store/dataStudioStore', () => ({
   useDataStudioStore: () => ({ sessions: [{ id: 'chat', outputTruncated: true }] }),
 }));
-vi.mock('@/composables', () => ({ useMessageService: () => ({}) }));
+vi.mock('@/composables', () => ({ useMessageService: () => ({ warning: vi.fn() }) }));
 vi.mock('vue-router', () => ({ useRouter: () => ({}) }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/components/ai-permissions', () => ({ ToolPermissionReview: {} }));
 vi.mock('@/components/agent-message-bubble.vue', () => ({ default: {} }));
 vi.mock('@/components/context-indicator.vue', () => ({ default: { render: () => null } }));
-vi.mock('@/components/model-picker.vue', () => ({ default: { render: () => null } }));
+vi.mock('@/components/model-picker.vue', () => ({
+  default: {
+    emits: ['update:modelValue'],
+    setup:
+      (_props: unknown, { emit }: { emit: (_event: string, _id: string) => void }) =>
+      () =>
+        h('button', { class: 'verify', onClick: () => emit('update:modelValue', 'model') }),
+  },
+}));
 vi.mock('@/views/data-studio/components/tool-confirmation-card.vue', () => ({ default: {} }));
 
 describe('agent composer', () => {
@@ -35,6 +45,8 @@ describe('agent composer', () => {
           feature,
           sessionId: 'chat',
           messages: [],
+          showModelPicker: true,
+          sessionModelId: 'model',
           isLoading: loading.value,
           onStopLoop: stop,
           onSend: send,
@@ -50,6 +62,7 @@ describe('agent composer', () => {
         app.mount(root);
         await nextTick();
         const control = root.querySelector<HTMLButtonElement>('button.send-button')!;
+        expect(control.type).toBe('button');
         expect(control.disabled).toBe(false);
         expect(control.getAttribute('aria-label')).toBe('dataStudio.agent.stop');
         control.focus();
@@ -61,6 +74,17 @@ describe('agent composer', () => {
         await nextTick();
         expect(control.disabled).toBe(true);
         expect(root.textContent).toContain('dataStudio.contextIndicator.outputTruncated');
+
+        root.querySelector<HTMLButtonElement>('button.verify')!.click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(control.classList.contains('send-button--blocked')).toBe(true);
+        loading.value = true;
+        await nextTick();
+        expect(control.classList.contains('send-button--blocked')).toBe(false);
+        expect(control.disabled).toBe(false);
+        control.click();
+        expect(stop).toHaveBeenCalledTimes(2);
+        expect(send).not.toHaveBeenCalled();
       } finally {
         app.unmount();
         vi.unstubAllGlobals();

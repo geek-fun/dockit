@@ -85,7 +85,11 @@
                       class="flex-1 rounded-r-none"
                       placeholder="http://localhost"
                       @input="handleHostInput"
-                      @blur="handleBlur('host')"
+                      @blur="
+                        handleBlur('host');
+                        authType === 'aws' && formData.host !== lastHost && applyEndpoint();
+                      "
+                      @focus="lastHost = formData.host"
                     />
                     <TooltipProvider>
                       <Tooltip>
@@ -93,6 +97,7 @@
                           <button
                             type="button"
                             class="inline-flex items-center justify-center px-3 border border-l-0 border-input rounded-r-md bg-muted hover:bg-accent"
+                            :disabled="authType === 'aws'"
                             @click="switchSSL(!formData.sslCertVerification)"
                           >
                             <span
@@ -160,6 +165,13 @@
                       <TabsTrigger class="flex-1 py-0.5" value="apiKey">
                         {{ $t('connection.authTypeApiKey') }}
                       </TabsTrigger>
+                      <TabsTrigger
+                        v-if="formData.type === DatabaseType.OPENSEARCH"
+                        class="flex-1 py-0.5"
+                        value="aws"
+                      >
+                        AWS IAM
+                      </TabsTrigger>
                     </TabsList>
                   </Tabs>
                 </FormItem>
@@ -196,6 +208,64 @@
                     </FormItem>
                   </template>
 
+                  <template v-else-if="authType === 'aws' && formData.auth">
+                    <AwsIdentityFields v-model="formData.auth" v-model:region="formData.region" />
+                    <FormItem class="mt-3" :label="$t('connection.awsService')" required>
+                      <Tabs
+                        :model-value="formData.awsService"
+                        @update:model-value="val => selectService(String(val))"
+                      >
+                        <TabsList class="w-full h-8">
+                          <TabsTrigger class="flex-1" value="es">OpenSearch · es</TabsTrigger>
+                          <TabsTrigger class="flex-1" value="aoss">Serverless · aoss</TabsTrigger>
+                        </TabsList>
+                      </Tabs>
+                    </FormItem>
+                    <div class="flex items-center gap-2 mt-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        :disabled="discovering || !formData.region || !isAwsReady(formData.auth)"
+                        @click="discover"
+                      >
+                        <Loader2 v-if="discovering" class="h-4 w-4 animate-spin" />
+                        {{ $t('connection.awsDiscover') }}
+                      </Button>
+                      <SearchableSelect
+                        v-if="resources.length"
+                        :model-value="formData.host"
+                        class="flex-1 min-w-0"
+                        :placeholder="$t('connection.host')"
+                        :options="resources"
+                        :search-threshold="0"
+                        @update:model-value="chooseEndpoint"
+                      />
+                    </div>
+                    <p
+                      v-if="discoveryResult"
+                      role="status"
+                      class="text-xs mt-2 break-words text-muted-foreground"
+                    >
+                      {{ discoveryResult }}
+                    </p>
+                    <div
+                      v-if="formData.awsService === 'aoss' && endpointInfo.accountEndpoint"
+                      class="flex gap-2 mt-3"
+                    >
+                      <FormItem class="flex-1" :label="$t('connection.awsCollectionName')">
+                        <Input
+                          v-model="formData.collectionName"
+                          :disabled="!!formData.collectionId"
+                        />
+                      </FormItem>
+                      <FormItem class="flex-1" :label="$t('connection.awsCollectionId')">
+                        <Input
+                          v-model="formData.collectionId"
+                          :disabled="!!formData.collectionName"
+                        />
+                      </FormItem>
+                    </div>
+                  </template>
                   <template v-else>
                     <FormItem
                       :label="$t('connection.apiKey')"
@@ -231,6 +301,12 @@
             </template>
           </Grid>
 
+          <SafetyFields
+            v-model:label="formData.environmentLabel"
+            v-model:environment="formData.environment"
+            v-model:read-only="formData.readOnly"
+            v-model:protected-mode="formData.protectedMode"
+          />
           <!-- Advanced Section -->
           <div class="advanced-section">
             <button type="button" class="advanced-toggle" @click="showAdvanced = !showAdvanced">
@@ -307,6 +383,10 @@
 <script setup lang="ts">
 import { isMobile } from '@/mobile/platform';
 import { openPlan } from '@/mobile/account';
+import { SafetyFields } from '@/components/connection-safety';
+import AwsIdentityFields from './aws-identity-fields.vue';
+import { SearchableSelect } from '@/components/ui/combobox';
+import { awsApi, inferOpenSearch, isAwsReady } from '@/datasources';
 import { ConnectionPermissionEditor } from '@/components/ai-permissions';
 
 import { computed, ref, watch } from 'vue';
@@ -355,7 +435,7 @@ const saveLoading = ref(false);
 const { message, isSuccess, isError, succeed, fail, reset: resetResult } = useDialogResult();
 const showPassword = ref(false);
 const showApiKey = ref(false);
-const authType = ref<'basic' | 'apiKey'>('basic');
+const authType = ref<'basic' | 'apiKey' | 'aws'>('basic');
 const { handleBlur, getError, markSubmitted, resetValidation } = useFormValidation();
 const sshConfig = ref<SshConnectionConfig>({ enabled: false });
 const sshProfileDialogRef = ref<InstanceType<typeof SshProfileDialog> | null>(null);
@@ -390,7 +470,7 @@ const defaultFormData = {
   username: '',
   password: '',
   apiKey: '',
-  authType: 'basic' as 'basic' | 'apiKey',
+  authType: 'basic' as 'basic' | 'apiKey' | 'aws',
   selectedIndex: '',
   queryParameters: '',
   sslCertVerification: true,
@@ -418,7 +498,7 @@ const formSchema = toTypedSchema(
       name: z.string().min(1, lang.t('connection.formValidation.nameRequired')),
       host: z.string().min(1, lang.t('connection.formValidation.hostRequired')),
       port: z.number({ required_error: lang.t('connection.formValidation.portRequired') }).min(1),
-      authType: z.enum(['basic', 'apiKey']).default('basic'),
+      authType: z.enum(['basic', 'apiKey', 'aws']).default('basic'),
       username: z.string().optional(),
       password: z.string().optional(),
       apiKey: z.string().optional(),
@@ -457,9 +537,90 @@ watch(
   { deep: true },
 );
 
+const discovering = ref(false);
+const discoveryResult = ref('');
+const resources = ref<{ label: string; value: string }[]>([]);
+let discoveryVersion = 0;
+watch(
+  [
+    () => formData.value.auth,
+    () => formData.value.region,
+    () => formData.value.awsService,
+    sshConfig,
+  ],
+  () => {
+    discoveryVersion++;
+    resources.value = [];
+    discoveryResult.value = '';
+    discovering.value = false;
+  },
+  { deep: true },
+);
+const chooseEndpoint = (host: string) => {
+  formData.value.host = host;
+  lastHost.value = host;
+  formData.value.port = 443;
+  formData.value.selectedIndex = '';
+  formData.value.collectionName = formData.value.collectionId = undefined;
+};
+const discover = async () => {
+  const tick = ++discoveryVersion;
+  const { region, auth, awsService } = formData.value;
+  discovering.value = true;
+  resources.value = [];
+  discoveryResult.value = '';
+  try {
+    const result = await awsApi.discover({ region, auth, awsService, sshTunnel: sshConfig.value });
+    if (tick !== discoveryVersion) return;
+    resources.value = result.resources.flatMap(({ name, endpoint }) =>
+      endpoint ? [{ label: name + ' · ' + endpoint, value: endpoint }] : [],
+    );
+    discoveryResult.value = result.resources.length
+      ? result.warnings.join(' · ')
+      : lang.t('connection.awsNone');
+  } catch (e) {
+    if (tick === discoveryVersion) discoveryResult.value = String(e);
+  } finally {
+    if (tick === discoveryVersion) discovering.value = false;
+  }
+};
+const lastHost = ref('');
+const endpointInfo = computed(() => inferOpenSearch(formData.value.host));
+const selectService = (service: string) => {
+  formData.value.awsService = service === 'aoss' ? 'aoss' : 'es';
+  formData.value.collectionName = undefined;
+  formData.value.collectionId = undefined;
+};
+const applyEndpoint = () => {
+  if (authType.value !== 'aws') return;
+  const host = formData.value.host.trim();
+  formData.value.host = host && !host.includes('://') ? 'https://' + host : host;
+  formData.value.host = formData.value.host.replace(/\/+$/, '');
+  if (formData.value.host === lastHost.value && formData.value.awsService) return;
+  lastHost.value = formData.value.host;
+  selectService(endpointInfo.value.service);
+  if (endpointInfo.value.region) formData.value.region = endpointInfo.value.region;
+  formData.value.sslCertVerification = true;
+};
 const isFormValid = computed(() => {
   const hasName = formData.value.name && formData.value.name.trim() !== '';
   const hasHost = formData.value.host && formData.value.host.trim() !== '';
+  if (authType.value === 'aws') {
+    const { region, host, port, auth, awsService, collectionId, collectionName, selectedIndex } =
+      formData.value;
+    return !!(
+      hasName &&
+      /^https:\/\/[a-z0-9.-]+$/i.test(host) &&
+      port > 0 &&
+      port <= 65535 &&
+      region &&
+      isAwsReady(auth) &&
+      (!selectedIndex || !/[/*?,#\s]/.test(selectedIndex)) &&
+      (awsService !== 'aoss' ||
+        !endpointInfo.value.accountEndpoint ||
+        !!collectionName?.trim() !== !!collectionId?.trim())
+    );
+  }
   const hasPort = formData.value.port !== null && formData.value.port !== undefined;
 
   if (
@@ -473,6 +634,7 @@ const isFormValid = computed(() => {
 });
 
 const handleHostInput = () => {
+  if (authType.value === 'aws') return;
   if (
     formData.value.type === DatabaseType.ELASTICSEARCH ||
     formData.value.type === DatabaseType.OPENSEARCH ||
@@ -506,8 +668,21 @@ const switchSSL = (target: boolean) => {
 };
 
 const onAuthTypeChange = (value: string) => {
-  authType.value = value as 'basic' | 'apiKey';
+  authType.value = value as 'basic' | 'apiKey' | 'aws';
   formData.value.authType = authType.value;
+  if (value === 'aws') {
+    formData.value.auth = { kind: 'accessKey' };
+    formData.value.port = 443;
+    formData.value.username = formData.value.password = formData.value.apiKey = '';
+    applyEndpoint();
+  } else {
+    formData.value.auth = undefined;
+    formData.value.awsService = undefined;
+    formData.value.collectionId =
+      formData.value.collectionName =
+      formData.value.targetIndex =
+        undefined;
+  }
   if (value === 'apiKey') {
     formData.value.username = '';
     formData.value.password = '';
@@ -527,12 +702,14 @@ const showMedal = (
   con: SearchConnection | null,
   initialType?: DatabaseType.ELASTICSEARCH | DatabaseType.OPENSEARCH | DatabaseType.EASYSEARCH,
 ) => {
+  lastHost.value = con?.host ?? '';
   showModal.value = true;
   resetResult();
   hostValidate.value = { status: undefined, feedback: '' };
   if (con) {
-    const selectedIndex = con.activeIndex?.index || '';
-    const resolvedAuthType = (con.authType as 'basic' | 'apiKey' | undefined) || 'basic';
+    const selectedIndex =
+      con.authType === 'aws' ? (con.targetIndex ?? '') : con.activeIndex?.index || '';
+    const resolvedAuthType = (con.authType as 'basic' | 'apiKey' | 'aws' | undefined) || 'basic';
     formData.value = {
       ...cloneDeep(con),
       prompt: con.prompt ?? undefined,
@@ -580,7 +757,7 @@ const testConnect = async (event: MouseEvent) => {
   markSubmitted();
 
   const { valid } = await validate();
-  if (!valid) {
+  if (!valid || !isFormValid.value) {
     fail(lang.t('connection.validationFailed'));
     return;
   }
@@ -600,8 +777,11 @@ const testConnectConfirm = async () => {
   const startTime = Date.now();
 
   try {
-    await freshConnection({
+    const checked = await freshConnection({
       ...formData.value,
+      id: undefined,
+      targetIndex:
+        authType.value === 'aws' ? formData.value.selectedIndex.trim() || undefined : undefined,
       activeIndex: formData.value.selectedIndex
         ? { index: formData.value.selectedIndex }
         : undefined,
@@ -614,7 +794,7 @@ const testConnectConfirm = async () => {
       await new Promise(resolve => setTimeout(resolve, remainingTime));
     }
 
-    succeed(lang.t('connection.testSuccess'));
+    succeed([lang.t('connection.testSuccess'), ...(checked.discoveryWarnings ?? [])].join(' · '));
   } catch (e) {
     const elapsed = Date.now() - startTime;
     const remainingTime = Math.max(0, MIN_LOADING_TIME - elapsed);
@@ -623,7 +803,7 @@ const testConnectConfirm = async () => {
     }
 
     const error = e as CustomError;
-    fail(error.details || `Connection failed (status: ${error.status})`);
+    fail(error.details || error.message || String(e));
   } finally {
     testLoading.value = false;
   }
@@ -635,7 +815,7 @@ const saveConnect = async (event: MouseEvent) => {
   markSubmitted();
 
   const { valid } = await validate();
-  if (!valid) {
+  if (!valid || !isFormValid.value) {
     fail(lang.t('connection.validationFailed'));
     return;
   }
@@ -649,6 +829,8 @@ const saveConnectConfirm = async () => {
   try {
     const result = await saveConnection({
       ...formData.value,
+      targetIndex:
+        authType.value === 'aws' ? formData.value.selectedIndex.trim() || undefined : undefined,
       activeIndex: formData.value.selectedIndex
         ? { index: formData.value.selectedIndex }
         : undefined,
@@ -661,7 +843,7 @@ const saveConnectConfirm = async () => {
     }
   } catch (e) {
     const error = e as CustomError;
-    fail(error.details || `Connection failed (status: ${error.status})`);
+    fail(error.details || error.message || String(e));
   } finally {
     saveLoading.value = false;
   }

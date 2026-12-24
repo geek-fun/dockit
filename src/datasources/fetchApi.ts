@@ -1,11 +1,15 @@
+import type { ImportBatch } from './capabilityInvoker';
 import { buildAuthHeader, buildURL, CustomError, debug, jsonify } from '../common';
 import { lang } from '../lang';
 import { invoke } from '@tauri-apps/api/core';
 import { get } from 'lodash';
 
-import type { SshConnectionConfig } from '@/store';
+import type { SearchConnection, SshConnectionConfig } from '@/store';
 
 type FetchApiOptions = {
+  importBatch?: ImportBatch;
+  connectionId?: string;
+  revision?: string;
   method: string;
   headers: {
     [key: string]: string | number | undefined;
@@ -60,6 +64,8 @@ const handleFetch = (result: {
 };
 
 const fetchWrapper = async ({
+  source,
+  importBatch,
   method,
   path,
   queryParameters,
@@ -73,13 +79,15 @@ const fetchWrapper = async ({
   ssl,
   sshTunnel,
 }: {
+  importBatch?: ImportBatch;
+  source?: Omit<Partial<SearchConnection>, 'sshTunnel'>;
   method: string;
   path?: string;
   queryParameters?: string;
   payload?: string;
   username?: string;
   password?: string;
-  authType?: 'basic' | 'apiKey';
+  authType?: 'basic' | 'apiKey' | 'aws';
   apiKey?: string;
   host: string;
   port: number;
@@ -87,8 +95,51 @@ const fetchWrapper = async ({
   sshTunnel?: SshConnectionConfig | null;
 }) => {
   const url = buildURL(host, port, path, queryParameters);
+  if (authType === 'aws' && source) {
+    const target = new URL(url);
+    const { id, type, auth, region, awsService, collectionId, collectionName, targetIndex } =
+      source;
+    const context = {
+      revision: source.revision,
+      type,
+      host,
+      port,
+      auth:
+        id == null
+          ? auth
+          : {
+              kind: auth?.kind,
+              identityId: auth?.identityId,
+              profileName: auth?.profileName,
+            },
+      region,
+      awsService,
+      collectionId,
+      collectionName,
+      targetIndex,
+      authType,
+      sshTunnel: id == null ? sshTunnel : undefined,
+      sslCertVerification: true,
+    };
+    const response = await invoke<string>('aws_search_request', {
+      ...(importBatch && { importBatch }),
+      connectionId: id == null ? null : String(id),
+      config: context,
+      method,
+      path: target.pathname + target.search,
+      body: payload ?? null,
+    }).catch(e => {
+      throw new CustomError(502, String(e));
+    });
+    const result = jsonify.parse(response);
+    if (result.status >= 400) throw new CustomError(result.status, result.message);
+    return handleFetch({ ...result, details: result.message });
+  }
   const authHeader = buildAuthHeader(authType, username, password, apiKey);
   const { data, status, details, errorType } = await fetchRequest(url, {
+    importBatch,
+    connectionId: source?.id == null ? undefined : String(source.id),
+    revision: source?.revision,
     method,
     headers: { ...authHeader },
     payload,
@@ -100,16 +151,30 @@ const fetchWrapper = async ({
 
 const fetchRequest = async (
   url: string,
-  { method, headers: inputHeaders, payload, agent: agentSslConf, sshTunnel }: FetchApiOptions,
+  {
+    method,
+    headers: inputHeaders,
+    payload,
+    agent: agentSslConf,
+    sshTunnel,
+    connectionId,
+    revision,
+    importBatch,
+  }: FetchApiOptions,
 ) => {
-  const agent = { ssl: url.startsWith('https') && agentSslConf?.ssl };
+  const agent = {
+    ssl:
+      !!agentSslConf?.ssl && (/^https:\/\//i.test(url) || (!!connectionId && !url.includes('://'))),
+  };
 
   const headers = jsonify.parse(
     jsonify.stringify({ 'Content-Type': 'application/json', ...inputHeaders }),
   );
   try {
     const response = await invoke<string>('fetch_api', {
+      ...(importBatch && { importBatch }),
       url,
+      ...(connectionId ? { connectionId, revision } : {}),
       options: { method, headers, body: payload ?? undefined, agent },
       sshTunnel: sshTunnel || null,
     });
@@ -155,61 +220,99 @@ const fetchRequest = async (
   }
 };
 
-const loadHttpClient = (con: {
-  host: string;
-  port: number;
-  username?: string;
-  password?: string;
-  authType?: 'basic' | 'apiKey';
-  apiKey?: string;
-  sslCertVerification: boolean;
-  sshTunnel?: SshConnectionConfig | null;
-}) => ({
-  get: async <T = unknown>(path?: string, queryParameters?: string, payload?: string): Promise<T> =>
-    fetchWrapper({
-      ...con,
-      method: 'GET',
-      path,
-      queryParameters,
-      payload,
-      ssl: con.sslCertVerification,
-      sshTunnel: con.sshTunnel,
-    }) as Promise<T>,
-  post: async <T = unknown>(path: string, queryParameters?: string, payload?: string): Promise<T> =>
-    fetchWrapper({
-      ...con,
-      method: 'POST',
-      path,
-      queryParameters,
-      payload,
-      ssl: con.sslCertVerification,
-      sshTunnel: con.sshTunnel,
-    }) as Promise<T>,
-  put: async <T = unknown>(path: string, queryParameters?: string, payload?: string): Promise<T> =>
-    fetchWrapper({
-      ...con,
-      method: 'PUT',
-      path,
-      queryParameters,
-      payload,
-      ssl: con.sslCertVerification,
-      sshTunnel: con.sshTunnel,
-    }) as Promise<T>,
+const loadHttpClient = (
+  input: Pick<
+    Partial<SearchConnection>,
+    | 'id'
+    | 'revision'
+    | 'type'
+    | 'auth'
+    | 'region'
+    | 'awsService'
+    | 'collectionName'
+    | 'collectionId'
+    | 'targetIndex'
+  > & {
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+    authType?: 'basic' | 'apiKey' | 'aws';
+    apiKey?: string;
+    sslCertVerification: boolean;
+    sshTunnel?: SshConnectionConfig | null;
+  },
+) => {
+  const con = {
+    ...input,
+    auth: input.auth ? { ...input.auth } : undefined,
+    sshTunnel: input.sshTunnel ? JSON.parse(JSON.stringify(input.sshTunnel)) : input.sshTunnel,
+  };
+  return {
+    get: async <T = unknown>(
+      path?: string,
+      queryParameters?: string,
+      payload?: string,
+    ): Promise<T> =>
+      fetchWrapper({
+        ...con,
+        source: con,
+        method: 'GET',
+        path,
+        queryParameters,
+        payload,
+        ssl: con.sslCertVerification,
+        sshTunnel: con.sshTunnel,
+      }) as Promise<T>,
+    post: async <T = unknown>(
+      path: string,
+      queryParameters?: string,
+      payload?: string,
+      importBatch?: ImportBatch,
+    ): Promise<T> =>
+      fetchWrapper({
+        importBatch,
+        ...con,
+        source: con,
+        method: 'POST',
+        path,
+        queryParameters,
+        payload,
+        ssl: con.sslCertVerification,
+        sshTunnel: con.sshTunnel,
+      }) as Promise<T>,
+    put: async <T = unknown>(
+      path: string,
+      queryParameters?: string,
+      payload?: string,
+    ): Promise<T> =>
+      fetchWrapper({
+        ...con,
+        source: con,
+        method: 'PUT',
+        path,
+        queryParameters,
+        payload,
+        ssl: con.sslCertVerification,
+        sshTunnel: con.sshTunnel,
+      }) as Promise<T>,
 
-  delete: async <T = unknown>(
-    path: string,
-    queryParameters?: string,
-    payload?: string,
-  ): Promise<T> =>
-    fetchWrapper({
-      ...con,
-      method: 'DELETE',
-      path,
-      queryParameters,
-      payload,
-      ssl: con.sslCertVerification,
-      sshTunnel: con.sshTunnel,
-    }) as Promise<T>,
-});
+    delete: async <T = unknown>(
+      path: string,
+      queryParameters?: string,
+      payload?: string,
+    ): Promise<T> =>
+      fetchWrapper({
+        ...con,
+        source: con,
+        method: 'DELETE',
+        path,
+        queryParameters,
+        payload,
+        ssl: con.sslCertVerification,
+        sshTunnel: con.sshTunnel,
+      }) as Promise<T>,
+  };
+};
 
 export { loadHttpClient };

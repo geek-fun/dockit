@@ -91,9 +91,7 @@ pub fn create_http_client(
                     Ok(proxy) => {
                         builder = builder.proxy(proxy);
                     }
-                    Err(e) => {
-                        log::warn!("Failed to configure proxy '{}': {}", proxy_url, e);
-                    }
+                    Err(_) => log::warn!("Failed to configure manual proxy"),
                 };
             }
         }

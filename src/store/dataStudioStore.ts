@@ -99,6 +99,7 @@ export type AgentToolCall = {
   args: ToolCallArgs;
   status: AgentToolCallStatus;
   result?: string;
+  retryProgress?: string;
   resultTruncated?: boolean;
   resultFullLength?: number;
   durationMs?: number;
@@ -772,6 +773,9 @@ export const useDataStudioStore = defineStore('dataStudio', {
         s.id === sessionId
           ? {
               ...s,
+              ...(message.role === 'user'
+                ? { providerUsage: undefined, outputTruncated: false }
+                : {}),
               messages: [...s.messages, message],
               updated_at: bumpActivity ? Math.max(s.updated_at, message.timestamp) : s.updated_at,
             }
@@ -896,6 +900,7 @@ export const useDataStudioStore = defineStore('dataStudio', {
                 return {
                   ...tc,
                   status,
+                  retryProgress: undefined,
                   requiresConfirmation: status === 'pending',
                   ...(storedResult !== undefined
                     ? { result: storedResult, resultTruncated, resultFullLength }
@@ -1081,17 +1086,37 @@ export const useDataStudioStore = defineStore('dataStudio', {
       updateSessionStatus(sessionId, 'idle').catch(() => undefined);
     },
 
+    setProviderUsage(sessionId: string, usage: AgentSession['providerUsage']) {
+      this.sessions = this.sessions.map(s =>
+        s.id === sessionId ? { ...s, providerUsage: usage } : s,
+      );
+    },
+
+    markOutputTruncated(sessionId: string) {
+      this.sessions = this.sessions.map(s =>
+        s.id === sessionId ? { ...s, outputTruncated: true } : s,
+      );
+    },
+
     clearSessionStop(sessionId: string) {
       this.sessions = this.sessions.map(s =>
         s.id === sessionId
-          ? { ...s, outputTruncated: false, stopReason: undefined, stopMessage: undefined }
+          ? {
+              ...s,
+              status: s.status === 'stopped' ? 'idle' : s.status,
+              outputTruncated: false,
+              stopReason: undefined,
+              stopMessage: undefined,
+            }
           : s,
       );
     },
 
     async setSessionModelId(sessionId: string, modelId: string | null) {
       this.sessions = this.sessions.map(s =>
-        s.id === sessionId ? { ...s, model_id: modelId } : s,
+        s.id === sessionId && s.model_id !== modelId
+          ? { ...s, model_id: modelId, providerUsage: undefined, outputTruncated: false }
+          : s,
       );
       await updateSessionMeta(sessionId, undefined, undefined, modelId);
       this.sessionHistoryRevision += 1;

@@ -549,6 +549,8 @@ const getEsAuthType = (
 ): { label: string; icon: string; color: string } | null => {
   if (!isSearchConnection(connection)) return null;
   const es = connection as SearchConnection;
+  if (es.authType === 'aws')
+    return { label: 'AWS IAM · ' + es.awsService, icon: 'i-carbon-locked', color: 'text-blue-500' };
   if (es.authType === 'basic')
     return {
       label: lang.t('connection.authTypeBasic'),
