@@ -17,6 +17,8 @@ static LOCK: Mutex<()> = Mutex::const_new(());
 
 #[derive(Serialize, Deserialize)]
 struct Vault {
+    #[serde(default)]
+    workspace_keys: std::collections::BTreeMap<String, String>,
     installation: String,
     session: Option<Session>,
 }
@@ -55,6 +57,7 @@ async fn read() -> Result<Vault, String> {
     if value.is_empty() {
         let installation = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let vault = Vault {
+            workspace_keys: Default::default(),
             installation,
             session: None,
         };
@@ -580,4 +583,30 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
         }
     };
     finish(&mut vault, email, result).await
+}
+
+pub(crate) async fn workspace_secret(owner: &str, new_key: Option<&str>) -> Result<String, String> {
+    let _guard = LOCK.lock().await;
+    let mut data = read().await?;
+    if new_key == Some("") && !data.workspace_keys.contains_key(owner) {
+        return Ok(String::new());
+    }
+    if data.session.as_ref().map(|s| s.tokens.account.as_str()) != Some(owner) {
+        return Err("locked".into());
+    }
+    if let Some(value) = new_key {
+        if value.is_empty() {
+            data.workspace_keys.remove(owner);
+            save(&data).await?;
+            return Ok(String::new());
+        }
+        if !data.workspace_keys.contains_key(owner) {
+            data.workspace_keys.insert(owner.into(), value.into());
+            save(&data).await?;
+        }
+    }
+    data.workspace_keys
+        .get(owner)
+        .cloned()
+        .ok_or_else(|| "locked".into())
 }

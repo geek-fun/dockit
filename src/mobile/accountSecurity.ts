@@ -52,6 +52,7 @@ export type Merge = {
     | 'duplicateProvider'
     | 'bothHaveHistory'
     | 'keepBillingOwner'
+    | 'cloudWorkspace'
     | 'noTransfer'
     | 'privileged'
     | null;

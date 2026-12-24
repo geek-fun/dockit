@@ -16,6 +16,8 @@ type Panel = {
   id: number;
   name: string;
   connection?: Connection;
+  workspaceOwner?: string;
+  restoredText?: string;
   activeTable?: string;
   file?: string;
   content?: string;
@@ -62,7 +64,11 @@ export const useTabStore = defineStore('panel', {
     },
   },
   actions: {
-    async establishPanel(connectionOrFile: Connection | string): Promise<void> {
+    async establishPanel(
+      connectionOrFile: Connection | string,
+      initialQuery?: string,
+      workspaceOwner?: string,
+    ): Promise<void> {
       const isFile = typeof connectionOrFile === 'string';
       if (isFile) {
         const fileInfo = await sourceFileApi.getPathInfo(connectionOrFile);
@@ -84,10 +90,13 @@ export const useTabStore = defineStore('panel', {
         const isMongoDB = connectionOrFile.type === DatabaseType.MONGODB;
         const isSearch = isSearchConnection(connectionOrFile);
         const fileExt = isDynamoDB ? '.partiql' : isMongoDB ? '.mongo' : '.search';
-        const fileName = panelFileName(this.panels, connectionOrFile.name, fileExt);
-        let content = isDynamoDB || isMongoDB ? '' : defaultCodeSnippet;
+        const restored = isSearch && initialQuery !== undefined;
+        const fileName = restored
+          ? 'Query-' + crypto.randomUUID() + fileExt
+          : panelFileName(this.panels, connectionOrFile.name, fileExt);
+        let content = restored ? initialQuery : isDynamoDB || isMongoDB ? '' : defaultCodeSnippet;
 
-        const fileInfo = await sourceFileApi.getPathInfo(fileName);
+        const fileInfo = restored ? undefined : await sourceFileApi.getPathInfo(fileName);
         if (fileInfo) {
           content = await sourceFileApi.readFile(fileInfo.path);
         }
@@ -95,6 +104,7 @@ export const useTabStore = defineStore('panel', {
           id: nextPanelId(this.panels),
           name: fileInfo?.displayPath ?? fileName,
           connection: connectionOrFile,
+          ...(restored && workspaceOwner ? { workspaceOwner, restoredText: initialQuery } : {}),
           file: fileInfo?.path,
           content,
           editorType: isDynamoDB ? 'DYNAMO_EDITOR_UI' : isSearch ? 'ES_EDITOR_QUERY' : undefined,
@@ -105,6 +115,17 @@ export const useTabStore = defineStore('panel', {
       }
     },
 
+    unsavedWorkspace(owner: string): string[] {
+      return this.panels
+        .filter(
+          p => p.workspaceOwner === owner && !p.file && p.content && p.content !== p.restoredText,
+        )
+        .map(p => p.content!);
+    },
+    detachWorkspace(owner: string) {
+      this.panels = this.panels.filter(p => p.workspaceOwner !== owner);
+      if (this.activePanel.workspaceOwner === owner) this.activePanel = this.panels[0] ?? homePanel;
+    },
     async checkFileExists(panel: Panel | undefined): Promise<boolean> {
       let checkPanel = panel ?? this.activePanel;
       if (!checkPanel?.file) return false;
@@ -145,6 +166,7 @@ export const useTabStore = defineStore('panel', {
       if (!checkPanel) return;
       checkPanel.content = content;
 
+      if (checkPanel.workspaceOwner && !checkPanel.file && !validateFilePath) return;
       let targetPath = checkPanel.file ?? checkPanel.name;
       const isExists = await sourceFileApi.exists(targetPath);
 

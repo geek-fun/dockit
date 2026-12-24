@@ -544,7 +544,7 @@ const showMedal = (
     veeResetForm({
       values: { ...cloneDeep(con), selectedIndex, authType: resolvedAuthType },
     });
-    modalTitle.value = lang.t('connection.edit');
+    modalTitle.value = lang.t(con.id == null ? 'connection.new' : 'connection.edit');
   } else {
     const type = initialType ?? DatabaseType.ELASTICSEARCH;
     const typeDefaults =

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { WorkspaceSync, purgeWorkspace } from '@/sync';
 import type { MobileProviders } from './account';
 import type { Merge, Operation, Profile } from './accountSecurity';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -279,7 +280,11 @@ const submit = () =>
     if (!('signOut' in result) || typeof result.signOut !== 'boolean') throw new Error();
     reset();
     if (result.signOut) {
-      await plan.clearSessionState();
+      try {
+        await plan.clearSessionState();
+      } finally {
+        if (operation.kind === 'delete') await purgeWorkspace(userId);
+      }
       if (mounted && !account.isLoggedIn)
         emit('signedOut', label(operation.kind === 'delete' ? 'deleted' : 'changed'));
       return;
@@ -447,6 +452,7 @@ onBeforeUnmount(() => {
           {{ t('plan.section.refresh') }}
         </Button>
       </div>
+      <WorkspaceSync v-if="!devices" />
       <template v-if="profile">
         <template v-if="devices">
           <AccountDevices :profile="profile" :disabled="busy" @select="begin" />

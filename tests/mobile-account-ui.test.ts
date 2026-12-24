@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { purgeWorkspace } from '@/sync';
 import { invoke } from '@tauri-apps/api/core';
 import { createApp, nextTick, reactive, type App } from 'vue';
 import { accountPage, openAccount } from '@/mobile/account';
@@ -9,6 +10,10 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@/store/userStore', () => ({ useUserStore: () => mockUser }));
 vi.mock('@/store/entitlementStore', () => ({ useEntitlementStore: () => mockPlan }));
 vi.mock('@/store/deviceStore', () => ({ useDeviceStore: () => ({ $reset: mockReset }) }));
+vi.mock('@/sync', () => ({
+  purgeWorkspace: vi.fn(async () => undefined),
+  WorkspaceSync: { template: '<section data-sync />' },
+}));
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
     locale: { value: 'enUS' },
@@ -261,7 +266,9 @@ it('uses only the active login method and ignores a late verification after canc
 
 it('loads the correct remote device and revokes only its activation', async () => {
   await manage();
+  expect(document.querySelector('[data-sync]')).not.toBeNull();
   await click('accountSecurity.devices');
+  expect(document.querySelector('[data-sync]')).toBeNull();
   expect(document.body.textContent).toContain('accountSecurity.here');
   expect(document.body.textContent).toContain('iPadOS');
   expect(
@@ -509,6 +516,7 @@ it('requires confirmation for deletion and returns to login after clearing the s
   securityRequest({ kind: 'delete', proof: { method: 'apple' }, confirm: true });
   expect(mockPlan.clearSessionState).toHaveBeenCalledTimes(1);
   expect(accountPage.value).toBe('login');
+  expect(purgeWorkspace).toHaveBeenCalledWith(identity.accountId);
   expect(document.body.textContent).toContain('accountSecurity.deleted');
 });
 

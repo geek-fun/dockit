@@ -1099,3 +1099,37 @@ it('keeps connection panel identities unique after closing a middle tab and reop
   await store.closePanel(store.activePanel, false);
   expect(store.activePanel.id).toBe(retained.id);
 });
+
+it('opens a recovered query in a separate unsaved search tab without touching local files', async () => {
+  const { sourceFileApi } = await import('../src/datasources');
+  const { isSearchConnection } = await import('../src/store/connectionStore');
+  isSearchConnection.mockReturnValue(true);
+  const store = useTabStore();
+  await store.establishPanel(searchConn, 'GET /books/_search');
+  expect(store.activePanel.content).toBe('GET /books/_search');
+  expect(store.activePanel.file).toBeUndefined();
+  expect(sourceFileApi.getPathInfo).not.toHaveBeenCalled();
+  expect(sourceFileApi.readFile).not.toHaveBeenCalled();
+  expect(sourceFileApi.saveFile).not.toHaveBeenCalled();
+});
+
+it('separates edited restored tabs from unrelated local work on account lock', async () => {
+  const { isSearchConnection } = await import('../src/store/connectionStore');
+  isSearchConnection.mockReturnValue(true);
+  const { sourceFileApi } = await import('../src/datasources');
+  const store = useTabStore();
+  await store.establishPanel(searchConn);
+  const personal = store.activePanel.name;
+  await store.establishPanel(searchConn, 'untouched', 'bob');
+  await store.establishPanel(searchConn, 'query', 'alice');
+  expect(store.unsavedWorkspace('alice')).toEqual([]);
+  await store.saveContent(undefined, 'private edits');
+  expect(sourceFileApi.exists).not.toHaveBeenCalled();
+  expect(store.unsavedWorkspace('alice')).toEqual(['private edits']);
+  expect(store.unsavedWorkspace('bob')).toEqual([]);
+  store.detachWorkspace('alice');
+  expect(store.activePanel.workspaceOwner).toBeUndefined();
+  expect(store.panels.map(p => p.name)).toContain(personal);
+  expect(store.panels.some(p => p.workspaceOwner === 'bob')).toBe(true);
+  expect(store.panels.some(p => p.workspaceOwner === 'alice')).toBe(false);
+});

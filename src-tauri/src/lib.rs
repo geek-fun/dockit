@@ -1,5 +1,6 @@
 #[cfg(mobile)]
 mod mobile_account;
+mod workspace;
 use std::sync::OnceLock;
 use tauri::AppHandle;
 
@@ -74,7 +75,9 @@ struct AuthPayload {
 }
 
 fn parse_auth_from_url(url: &str) -> Option<AuthPayload> {
-    if cfg!(mobile) { return None; }
+    if cfg!(mobile) {
+        return None;
+    }
     let url = url::Url::parse(url).ok()?;
     if url.scheme() != "dockit" || url.host_str() != Some("auth") {
         return None;
@@ -247,6 +250,8 @@ pub fn run() {
             crate::entitlement::seed_entitlement,
             crate::entitlement::clear_entitlement,
             crate::session::rotate_session_now,
+            crate::workspace::workspace_sync,
+            crate::workspace::workspace_key,
             crate::session::revoke_session,
             crate::session::refresh_avatar,
             #[cfg(desktop)]
