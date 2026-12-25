@@ -48,8 +48,8 @@ describe('MartLLM provider preset', () => {
     });
     expect(uberllm?.discoveredModels.map(model => model.label)).toEqual([
       'deepseek/deepseek-v4-flash',
-      'openai/gpt-5.4-mini',
-      'anthropic/claude-sonnet-5',
+      'google/gemini-3.7-flash',
+      'deepseek/deepseek-v4-pro',
     ]);
   });
 });
