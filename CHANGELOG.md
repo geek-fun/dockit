@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **TrustedRouter provider preset** — TrustedRouter (OpenAI compatible, base URL `https://api.trustedrouter.com/v1`) is available as an opt-in AI provider in settings
+
 ## [2.1.0] - 2026-12-14
 
 ### Added
