@@ -91,6 +91,17 @@ fn can_finish(response: &Value, account: &str) -> Result<bool, String> {
     }
 }
 
+fn finish_result(reply: Result<Value, String>) -> Result<bool, String> {
+    match reply {
+        Ok(value) if value["status"] == "ok" => Ok(true),
+        // The observer queued a new proof while the previous one was being verified.
+        // Keep checkout pending until reconciliation verifies the replacement.
+        Err(error) if error == "billing_changed" => Ok(false),
+        Err(error) => Err(error),
+        Ok(_) => Err("invalid_response".into()),
+    }
+}
+
 fn receipt(entry: &Value) -> Result<(&str, &str), String> {
     let proof = entry["proof"].as_str().ok_or("billing_unverified")?;
     let reference = entry["reference"].as_str().ok_or("billing_unverified")?;
@@ -110,6 +121,14 @@ mod tests {
     use super::*;
 
     const TOKEN: &str = "12345678-11de-45be-9c16-098765432100";
+
+    #[test]
+    fn superseded_finish_waits_for_the_observer_to_verify_the_new_proof() {
+        assert_eq!(finish_result(Err("billing_changed".into())), Ok(false));
+        assert_eq!(finish_result(Ok(json!({"status":"ok"}))), Ok(true));
+        assert_eq!(finish_result(Err("5102".into())), Err("5102".into()));
+        assert!(finish_result(Ok(json!({"status":"pending"}))).is_err());
+    }
 
     fn prepared() -> Value {
         json!({

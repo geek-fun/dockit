@@ -1,4 +1,4 @@
-use super::{can_finish, eligible, public_offers, purchase, receipt, Operation};
+use super::{can_finish, eligible, finish_result, public_offers, purchase, receipt, Operation};
 use crate::mobile_account::{app, current, expired, post, read, renew, snapshot, LOCK};
 use serde_json::{json, Value};
 use tauri::{ipc::Channel, Emitter};
@@ -94,8 +94,7 @@ async fn submit(handle: &str, account: &str, entry: &Value) -> Result<bool, Stri
     if !can_finish(&response, account)? {
         return Ok(false);
     }
-    invoke(json!({"kind":"finish","reference":reference})).await?;
-    Ok(true)
+    finish_result(invoke(json!({"kind":"finish","reference":reference})).await)
 }
 
 async fn fulfill(handle: &str, account: &str, result: Value) -> Result<Value, String> {
