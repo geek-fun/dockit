@@ -821,6 +821,12 @@ const providerPresets: Record<
     baseUrl: 'https://api.impact-relay.com/v1',
     apiCompatibility: 'openai-compatible',
   },
+  infer: {
+    label: 'Infer',
+    authMode: 'api-key',
+    baseUrl: 'https://infer.flow7.org/v1',
+    apiCompatibility: 'openai-compatible',
+  },
   anthropic: {
     label: 'Anthropic',
     authMode: 'api-key',
@@ -913,6 +919,7 @@ const PROVIDER_ICONS: Record<string, string> = {
   morse: 'i-lucide-box',
   worldrouter: 'i-lucide-box',
   'impact-relay': 'i-lucide-box',
+  infer: 'i-lucide-box',
   anthropic: 'i-simple-icons-anthropic',
   gemini: 'i-simple-icons-googlegemini',
   grok: 'i-simple-icons-x',
