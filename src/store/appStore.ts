@@ -274,8 +274,8 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     enabled: false,
     defaultModels: [
       'deepseek/deepseek-v4-flash',
-      'openai/gpt-5.4-mini',
-      'anthropic/claude-sonnet-5',
+      'google/gemini-3.7-flash',
+      'deepseek/deepseek-v4-pro',
     ],
   },
   {
@@ -456,7 +456,7 @@ const defaultModelsByKind: Record<ProviderKind, string[]> = {
   ],
   cheapaimodel: ['deepseek-v4-1-flash', 'glm-5.3-flash', 'kimi-k3'],
   standardcompute: ['StandardCompute'],
-  uberllm: ['deepseek/deepseek-v4-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'],
+  uberllm: ['deepseek/deepseek-v4-flash', 'google/gemini-3.7-flash', 'deepseek/deepseek-v4-pro'],
   onomeo: ['deepseek-v4.1-flash', 'claude-sonnet-5.5', 'gpt-6.2-sol'],
   llmtr: ['qwen/qwen3.8-flash', 'openai/gpt-5.4-mini', 'anthropic/claude-sonnet-5'],
   morse: ['deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-uncensored', 'qwen/qwen3-coder'],
