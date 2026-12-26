@@ -235,6 +235,31 @@ describe('useChatAgent auto-title and archive guard', () => {
     );
   });
 
+  it.each([
+    ['trustedrouter', { 'X-Title': 'DocKit' }],
+    ['openai', undefined],
+  ])('sends the app title header only to TrustedRouter (%s)', async (kind, customHeaders) => {
+    mockStore.sessions = [
+      {
+        id: 's1',
+        title: 'Example',
+        title_customized: true,
+        pinned_at: null,
+        archived_at: null,
+        sources: [],
+        messages: [],
+      },
+    ];
+    mockGetFeatureModelConfig.mockResolvedValueOnce({
+      provider: { kind, apiCompatibility: 'openai-compatible' },
+      model: { label: 'test-model' },
+    });
+    const { agent } = createAgent();
+    await agent.sendMessage({ content: 'Hello' });
+
+    expect(mockRun.mock.calls[0][2].customHeaders).toEqual(customHeaders);
+  });
+
   it('rolls back the pending message if the native archive guard wins the dispatch race', async () => {
     mockStore.sessions = [
       {
