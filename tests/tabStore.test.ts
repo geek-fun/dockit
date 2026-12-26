@@ -194,6 +194,19 @@ describe('establishPanel - file path', () => {
 });
 
 describe('establishPanel - connection', () => {
+  it('does not reuse an open search file displayed with its parent directory', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    sourceFileApi.getPathInfo.mockResolvedValueOnce({
+      ...mockPathInfo,
+      displayPath: '~/mySearch.search',
+      path: '/home/mySearch.search',
+    });
+    const store = useTabStore();
+    await store.establishPanel(searchConn);
+    await store.establishPanel(searchConn);
+    expect(store.activePanel.name).toBe('mySearch-1.search');
+  });
+
   it('creates DynamoDB panel with editorType and empty content', async () => {
     const { sourceFileApi } = await import('../src/datasources');
     sourceFileApi.getPathInfo.mockResolvedValue(undefined);
@@ -1068,4 +1081,66 @@ describe('getters', () => {
       expect(store.activeSearchIndexOption).toEqual([]);
     });
   });
+});
+
+it('keeps connection panel identities unique after closing a middle tab and reopening it', async () => {
+  const { sourceFileApi } = await import('../src/datasources');
+  sourceFileApi.getPathInfo.mockResolvedValue(undefined);
+  const store = useTabStore();
+  await store.establishPanel(searchConn);
+  await store.establishPanel(searchConn);
+  await store.establishPanel(searchConn);
+  const retained = store.activePanel;
+  await store.closePanel(store.panels[2], false);
+  expect(store.activePanel.id).toBe(retained.id);
+  await store.establishPanel(searchConn);
+  expect(new Set(store.panels.map(p => p.id)).size).toBe(4);
+  expect(new Set(store.panels.map(p => p.name)).size).toBe(4);
+  await store.closePanel(store.activePanel, false);
+  expect(store.activePanel.id).toBe(retained.id);
+});
+
+it('opens a recovered query in a separate unsaved search tab without touching local files', async () => {
+  const { sourceFileApi } = await import('../src/datasources');
+  const { isSearchConnection } = await import('../src/store/connectionStore');
+  isSearchConnection.mockReturnValue(true);
+  const store = useTabStore();
+  await store.establishPanel(searchConn, 'GET /books/_search');
+  expect(store.activePanel.content).toBe('GET /books/_search');
+  expect(store.activePanel.file).toBeUndefined();
+  expect(sourceFileApi.getPathInfo).not.toHaveBeenCalled();
+  expect(sourceFileApi.readFile).not.toHaveBeenCalled();
+  expect(sourceFileApi.saveFile).not.toHaveBeenCalled();
+});
+
+it('separates edited restored tabs from unrelated local work on account lock', async () => {
+  const { isSearchConnection } = await import('../src/store/connectionStore');
+  isSearchConnection.mockReturnValue(true);
+  const { sourceFileApi } = await import('../src/datasources');
+  const store = useTabStore();
+  await store.establishPanel(searchConn);
+  const personal = store.activePanel.name;
+  await store.establishPanel(searchConn, 'untouched', 'bob');
+  await store.establishPanel(searchConn, 'query', 'alice');
+  expect(store.unsavedWorkspace('alice')).toEqual([]);
+  await store.saveContent(undefined, 'private edits');
+  expect(sourceFileApi.exists).not.toHaveBeenCalled();
+  expect(store.unsavedWorkspace('alice')).toEqual(['private edits']);
+  expect(store.unsavedWorkspace('bob')).toEqual([]);
+  store.detachWorkspace('alice');
+  expect(store.activePanel.workspaceOwner).toBeUndefined();
+  expect(store.panels.map(p => p.name)).toContain(personal);
+  expect(store.panels.some(p => p.workspaceOwner === 'bob')).toBe(true);
+  expect(store.panels.some(p => p.workspaceOwner === 'alice')).toBe(false);
+});
+
+it('updates only the active connection at its current revision', () => {
+  const store = useTabStore();
+  const connection = { ...searchConn, id: 15, revision: 'current' };
+  store.activePanel = { ...store.activePanel, connection };
+  store.updateActiveConnection({ ...connection, id: 19, name: 'other' });
+  store.updateActiveConnection({ ...connection, revision: 'old', name: 'stale' });
+  expect(store.activePanel.connection).toEqual(connection);
+  store.updateActiveConnection({ ...connection, name: 'refreshed' });
+  expect(store.activePanel.connection?.name).toBe('refreshed');
 });

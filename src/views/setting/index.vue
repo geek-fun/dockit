@@ -23,6 +23,7 @@
           {{ $t('setting.ai.title') }}
         </TabsTrigger>
         <TabsTrigger
+          v-if="!isMobile"
           value="MCP"
           class="w-full justify-end rounded-md data-[state=active]:bg-accent data-[state=active]:text-accent-foreground data-[state=active]:shadow-sm py-2.5 px-4 text-sm hover:bg-accent/50"
         >
@@ -48,7 +49,7 @@
               <aigc />
             </PaidGate>
           </TabsContent>
-          <TabsContent value="MCP" class="m-0 flex-1 flex flex-col gap-6">
+          <TabsContent v-if="!isMobile" value="MCP" class="m-0 flex-1 flex flex-col gap-6">
             <!-- Bridge status stays outside the gate: users without an active
                  subscription need the "why is it stopped" answer most. -->
             <bridge-status />
@@ -66,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BasicSetting from './components/basic.vue';
@@ -79,6 +81,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 const VALID_TABS = new Set(['Basic', 'Editor', 'AI', 'MCP', 'About']);
 
+if (isMobile) VALID_TABS.delete('MCP');
 const route = useRoute();
 const resolveTab = (raw: unknown): string =>
   typeof raw === 'string' && VALID_TABS.has(raw) ? raw : 'Basic';

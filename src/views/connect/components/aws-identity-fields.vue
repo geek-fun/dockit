@@ -10,8 +10,8 @@
     </FormItem>
     <Alert v-if="paid && !entitlement.isLocalUltimate" variant="info">
       <AlertDescription>
-        <Button variant="link" type="button" @click="open(UPGRADE_URL)">
-          {{ $t('connection.awsUltimateOnly') }}
+        <Button variant="link" type="button" @click="openPlan(() => open(UPGRADE_URL))">
+          {{ $t(isMobile ? 'mobileAccount.manage' : 'connection.awsUltimateOnly') }}
         </Button>
       </AlertDescription>
     </Alert>
@@ -252,6 +252,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { openPlan } from '@/mobile/account';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useNow, useIntervalFn } from '@vueuse/core';
 import { open } from '@tauri-apps/plugin-shell';

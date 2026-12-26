@@ -213,11 +213,8 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SearchInput } from '@/components/ui/search-input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import dynamoDBIcon from '../../assets/svg/dynamoDB.svg';
-import elasticsearchIcon from '../../assets/svg/elasticsearch.svg';
-import opensearchIcon from '../../assets/svg/db-opensearch.svg';
-import easysearchIcon from '../../assets/svg/easysearch.svg';
-import mongodbIcon from '../../assets/svg/mongodb.svg';
+import { getDbIcon } from '@/components/workspace';
+import { matchesHistory } from '@/common/workspace';
 import HistoryEmpty from './components/history-empty.vue';
 
 const lang = useLang();
@@ -235,34 +232,13 @@ const { connections } = storeToRefs(connectionStore);
 const tabStore = useTabStore();
 const { establishPanel, panels, setPendingInsertQuery } = tabStore;
 
-const getDbIcon = (dbType?: string) =>
-  dbType === DatabaseType.DYNAMODB
-    ? dynamoDBIcon
-    : dbType === DatabaseType.OPENSEARCH
-      ? opensearchIcon
-      : dbType === DatabaseType.EASYSEARCH
-        ? easysearchIcon
-        : dbType === DatabaseType.MONGODB
-          ? mongodbIcon
-          : elasticsearchIcon;
-
 const getCommentPrefix = (dbType?: string): string =>
   dbType === DatabaseType.DYNAMODB ? '--' : '//';
 
 const filteredEntries = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (!q) return entries.value;
-  return entries.value.filter(
-    entry =>
-      entry.path.toLowerCase().includes(q) ||
-      (entry.index ?? '').toLowerCase().includes(q) ||
-      entry.method.toLowerCase().includes(q) ||
-      entry.connectionName.toLowerCase().includes(q) ||
-      (entry.qdsl ?? '').toLowerCase().includes(q) ||
-      (entry.mongoOperation ?? '').toLowerCase().includes(q) ||
-      (entry.mongoCollection ?? '').toLowerCase().includes(q) ||
-      (entry.mongoDatabase ?? '').toLowerCase().includes(q),
-  );
+  return entries.value.filter(entry => matchesHistory(entry, q));
 });
 // Note: tabStore.activePanel is used directly (not via storeToRefs) for setting editorType
 

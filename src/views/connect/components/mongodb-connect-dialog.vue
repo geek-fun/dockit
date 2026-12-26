@@ -45,7 +45,7 @@
           <AlertDescription>
             <p>{{ $t('connection.ssh.tunnelSkippedHint') }}</p>
             <Button variant="default" size="sm" class="mt-3" @click="openUpgrade">
-              {{ $t('plan.upgrade.cta') }}
+              {{ $t(isMobile ? 'mobileAccount.manage' : 'plan.upgrade.cta') }}
             </Button>
           </AlertDescription>
         </Alert>
@@ -306,6 +306,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { openPlan } from '@/mobile/account';
 import { SafetyFields } from '@/components/connection-safety';
 import { ConnectionPermissionEditor } from '@/components/ai-permissions';
 
@@ -657,7 +659,7 @@ const showMedal = (con: MongoDBConnection | null) => {
       authMode.value = 'none';
     }
 
-    modalTitle.value = lang.t('connection.edit');
+    modalTitle.value = lang.t(con.id == null ? 'connection.new' : 'connection.edit');
   } else {
     formData.value = cloneDeep(defaultFormData);
     authMode.value = 'none';
@@ -711,7 +713,7 @@ const testConnect = async (event: MouseEvent) => {
 const tunnelSkipped = () => sshConfig.value.enabled && !entitlementStore.isLocalUltimate;
 const showTunnelSkipped = computed(() => (isSuccess.value || isError.value) && tunnelSkipped());
 const openUpgrade = () => {
-  void openExternal(UPGRADE_URL);
+  void openPlan(() => openExternal(UPGRADE_URL));
 };
 
 const testConnectConfirm = async () => {

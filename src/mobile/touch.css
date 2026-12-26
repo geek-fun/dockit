@@ -1,0 +1,278 @@
+.touch-app {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  --tap: 44px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+.touch-app .app-shell {
+  position: fixed;
+  inset-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  width: auto;
+  top: var(--touch-top);
+  height: var(--touch-height);
+  padding-block: var(--safe-top) var(--safe-bottom);
+  box-sizing: border-box;
+}
+.touch-app :is(button, [role='button'], [role='tab'], .ui-pressable) {
+  touch-action: manipulation;
+}
+.touch-app :is(button, .ui-pressable):active:not(:disabled) {
+  opacity: .72;
+}
+.touch-app :is(input, textarea, select):not([type='checkbox'], [type='radio'], .inputarea) {
+  font-size: max(16px, 1em);
+}
+.touch-app :is(.dialog-close-button, .tab-close-btn, .workspace-tab-close) {
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  opacity: 1;
+}
+.touch-app .dialog-close-button {
+  top: 2px;
+  right: 2px;
+}
+.touch-app :is(.dialog-close-button, .tab-close-btn, .workspace-tab-close):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -5px;
+}
+.touch-app :is([role='dialog'], [role='alertdialog']) {
+  top: calc(var(--touch-top) + (var(--touch-height) + var(--safe-top) - var(--safe-bottom)) / 2);
+  max-height: calc(var(--touch-height) - var(--safe-top) - var(--safe-bottom) - 16px);
+  width: min(94vw, calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: minmax(0, 1fr);
+}
+.touch-app .app-utility-pane-header button,
+.touch-app .app-main-bar button {
+  min-width: 36px;
+  min-height: 36px;
+}
+.touch-app .app-rail nav button,
+.touch-app .rail-settings button,
+.touch-app .left-aside .icon-item {
+  width: 40px;
+  height: var(--tap);
+}
+@media (max-width: 850px) {
+  .touch-app .app-main-track {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .touch-app .app-utility-pane {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 420px);
+    z-index: 10;
+    background-color: hsl(var(--background));
+  }
+  .touch-app .app-shell:not(.app-shell--pane-open) .app-utility-pane {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+@media (max-width: 600px) {
+  .touch-app [role='dialog'] .grid-cols-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .touch-app [role='dialog'] .grid-cols-4 > * {
+    grid-column: auto;
+  }
+  .touch-app [role='tablist'] {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .touch-app [role='tab'] {
+    flex-shrink: 0;
+  }
+}
+.touch-app .connection-list-container {
+  position: relative;
+}
+.touch-app .floating-menu-container {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  max-height: calc(100% - 32px);
+  z-index: 3;
+}
+.touch-app .secondary-buttons {
+  overflow-y: auto;
+  flex-shrink: 1;
+  padding: 4px;
+}
+.touch-app .floating-button {
+  flex-shrink: 0;
+}
+.touch-app .tabs-list > .tab-trigger-wrapper.tab-home {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: hsl(var(--muted));
+}
+.touch-app .tabs-list > .tab-home:has([aria-selected='true']) {
+  background: hsl(var(--card));
+}
+.touch-app .tabs-list:has(.tab-home [aria-selected='true']) .tabs-liquid-pill {
+  visibility: hidden;
+}
+.touch-app .tabs-list .tab-trigger {
+  height: var(--tap);
+}
+.touch-app .tab-home .tab-trigger {
+  width: var(--tap);
+  padding: 0;
+}
+.touch-app .tab-trigger-closable {
+  padding-right: var(--tap);
+}
+.touch-app .tab-close-btn {
+  right: 0;
+}
+.touch-app .tab-close-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.touch-app .tool-bar-container {
+  overflow-x: auto;
+}
+.touch-app .tool-bar-container > * {
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .touch-app .setting-container > div {
+    flex-direction: column;
+  }
+  .touch-app .setting-tabs-list {
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    flex-shrink: 0;
+    border-right: 0;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+  .touch-app .setting-tabs-list [role='tab'] {
+    width: auto;
+    padding-inline: 10px;
+  }
+  .touch-app .setting-tabs-list + div > div {
+    padding: 12px;
+  }
+  .touch-app .connection-toolbar {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .touch-app .toolbar-right {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+.touch-app [role='dialog']:focus {
+  outline: none;
+}
+.touch-app [role='dialog'] button.absolute[aria-label='Close'] {
+  display: grid;
+  place-items: center;
+  top: 2px;
+  right: 2px;
+  width: var(--tap);
+  height: var(--tap);
+}
+.touch-app .app-utility-pane .app-utility-pane-surface {
+  max-width: 100%;
+}
+@media (max-height: 490px) {
+  .touch-app :is(.left-aside, .app-rail) {
+    overflow-y: auto;
+  }
+}
+.touch-app .tab-pane-container {
+  position: relative;
+}
+.touch-app .app-main .floating-menu-container {
+  position: absolute;
+  bottom: 20px;
+  right: 20px;
+}
+.touch-app .left-aside .icon-item {
+  width: 100%;
+  margin: 4px 0;
+}
+.touch-app .left-aside .main-nav {
+  overflow-y: auto;
+}
+.touch-app .left-aside .samll-nav {
+  flex-shrink: 0;
+}
+@media (max-width: 767px) {
+  .touch-app .app-shell--leading-collapsed {
+    --app-leading-min-width: 86px;
+  }
+  .touch-app .app-shell .data-studio-body {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .touch-app #data-studio-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(100%, 260px);
+    z-index: 2;
+    background: hsl(var(--chrome, var(--background)));
+    border-right: 1px solid hsl(var(--border));
+  }
+  .touch-app #data-studio-sidebar[aria-hidden='true'] {
+    visibility: hidden;
+  }
+}
+
+/* Keep the WebKit insertion handle away from Monaco's touch targets, except during IME input. */
+@supports (-webkit-touch-callout: none) {
+  .touch-app .monaco-editor textarea.inputarea:not(.ime-input) {
+    max-width: 1px;
+    white-space: pre;
+    left: -105vw !important;
+  }
+}
+.touch-app .monaco-editor.dragging-selection .editor-selection-grip {
+  pointer-events: none;
+}
+.touch-app .monaco-editor .view-lines,
+.touch-app .monaco-editor .view-line,
+.touch-app .monaco-editor .editor-selection-grip {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.touch-app .editor-selection-grip {
+  position: absolute;
+  z-index: 8;
+  width: 32px;
+  height: 28px;
+  margin-left: -16px;
+}
+.touch-app .editor-selection-grip[data-side='start'] {
+  margin-top: -28px;
+}
+.touch-app .editor-selection-grip::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  box-shadow: 0 0 0 1px hsl(var(--background));
+}
+.touch-app .editor-selection-grip[data-side='start']::after {
+  top: 16px;
+}

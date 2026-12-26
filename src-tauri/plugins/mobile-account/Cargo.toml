@@ -1,0 +1,13 @@
+[package]
+name = "tauri-plugin-mobile-account"
+version = "0.1.0"
+edition = "2021"
+links = "tauri-plugin-mobile-account"
+publish = false
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+serde_json = "1"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

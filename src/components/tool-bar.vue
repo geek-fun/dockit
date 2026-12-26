@@ -131,29 +131,11 @@
       </Tooltip>
     </TooltipProvider>
 
-    <div v-if="props.type === 'ES_EDITOR'" class="button-group">
-      <Button
-        :variant="esEditorMode === 'ES_EDITOR_QUERY' ? 'default' : 'ghost'"
-        size="sm"
-        class="button-group-first"
-        :aria-pressed="esEditorMode === 'ES_EDITOR_QUERY'"
-        @click="handleEditorSwitch('ES_EDITOR_QUERY')"
-      >
-        <span class="i-carbon-code mr-1 h-4 w-4" />
-        {{ $t('editor.es.query') }}
-      </Button>
-      <Button
-        :variant="esEditorMode === 'ES_EDITOR_BROWSE' ? 'default' : 'ghost'"
-        size="sm"
-        class="button-group-last"
-        :aria-pressed="esEditorMode === 'ES_EDITOR_BROWSE'"
-        @click="handleEditorSwitch('ES_EDITOR_BROWSE')"
-      >
-        <span class="i-carbon-table mr-1 h-4 w-4" />
-        {{ $t('editor.es.browse') }}
-      </Button>
-    </div>
-
+    <SearchMode
+      v-if="props.type === 'ES_EDITOR'"
+      :es-editor-mode="esEditorMode"
+      @change="handleEditorSwitch"
+    />
     <DropdownMenu v-if="props.type === 'ES_EDITOR' && esEditorMode === 'ES_EDITOR_QUERY'">
       <DropdownMenuTrigger as-child>
         <Button variant="ghost" size="sm" class="sample-btn">
@@ -379,6 +361,7 @@
 </template>
 
 <script setup lang="ts">
+import { SearchMode } from '@/components/workspace';
 import { TargetBadge } from '@/components/connection-safety';
 import { useNow, useIntervalFn } from '@vueuse/core';
 import { platform } from '@tauri-apps/plugin-os';

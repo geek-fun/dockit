@@ -2,7 +2,7 @@
 import type { HTMLAttributes } from 'vue';
 import { computed, ref } from 'vue';
 import { TabsList, type TabsListProps } from 'radix-vue';
-import { useLiquidIndicator } from '@/composables';
+import { useLiquidIndicator } from '@/composables/indicator';
 import { cn } from '@/lib/utils';
 
 const props = defineProps<

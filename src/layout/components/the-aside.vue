@@ -23,7 +23,7 @@
     />
     <div
       class="shrink-0 h-[var(--app-rail-top-inset,0px)]"
-      data-tauri-drag-region
+      :data-tauri-drag-region="isMobile ? undefined : ''"
       aria-hidden="true"
     />
     <TooltipProvider disable-hoverable-content>
@@ -33,19 +33,9 @@
           :key="item.path"
           :popover-content="$t(`aside.${item.name}`)"
         >
-          <button
-            type="button"
-            class="icon-item ui-pressable"
-            :class="{
-              active: isActive(item),
-            }"
-            :aria-label="$t(`aside.${item.name}`)"
-            :aria-current="isActive(item) ? 'page' : undefined"
-            @click="navClick(item)"
-          >
-            <span :class="[item.iconClass, 'h-5 w-5']" aria-hidden="true" />
+          <NavigationButton :item="item" :active="isActive(item)" @click="navClick(item)">
             <ProBadge v-if="showProDot(item)" size="dot" class="icon-pro-dot" />
-          </button>
+          </NavigationButton>
         </the-aside-icon>
       </div>
       <div class="samll-nav">
@@ -55,18 +45,11 @@
           :key="item.path"
           :popover-content="$t(`aside.${item.name}`)"
         >
-          <button
-            type="button"
-            class="icon-item ui-pressable"
-            :class="{
-              active: isActive(item),
-            }"
-            :aria-label="$t(`aside.${item.name}`)"
-            :aria-current="isActive(item) ? 'page' : undefined"
+          <NavigationButton
+            :item="item"
+            :active="isActive(item)"
             @click="navClick(item)"
-          >
-            <span :class="[item.iconClass, 'h-5 w-5']" aria-hidden="true" />
-          </button>
+          ></NavigationButton>
         </the-aside-icon>
       </div>
     </TooltipProvider>
@@ -74,7 +57,10 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { ref } from 'vue';
+import { mainRoutes as mainNavList, utilityRoutes as samllNavList } from '@/common/workspace';
+import { NavigationButton } from '@/components/workspace';
 import { open } from '@tauri-apps/plugin-shell';
 import { useRouter, useRoute } from 'vue-router';
 import { useAppStore, useEntitlementStore } from '../../store';
@@ -93,68 +79,6 @@ const route = useRoute();
 const appStore = useAppStore();
 const entitlementStore = useEntitlementStore();
 const { setConnectPanel } = appStore;
-
-const mainNavList = ref([
-  {
-    id: 'manage',
-    path: '/manage',
-    name: 'manage',
-    iconClass: 'i-carbon-equalizer',
-    isLink: false,
-  },
-  {
-    id: 'connect',
-    path: '/connect',
-    name: 'connect',
-    iconClass: 'i-carbon-data-base',
-    isLink: false,
-  },
-  {
-    id: 'data-studio',
-    path: '/data-studio',
-    name: 'dataStudio',
-    iconClass: 'i-carbon-ibm-watsonx-assistant',
-    isLink: false,
-  },
-  {
-    id: 'file',
-    path: '/file',
-    name: 'file',
-    iconClass: 'i-carbon-folders',
-    isLink: false,
-  },
-  {
-    id: 'history',
-    path: '/history',
-    name: 'history',
-    iconClass: 'i-carbon-expand-all',
-    isLink: false,
-  },
-  {
-    id: 'import-export',
-    path: '/import-export',
-    name: 'importExport',
-    iconClass: 'i-carbon-import-export',
-    isLink: false,
-  },
-  {
-    id: 'github',
-    path: '',
-    name: 'github',
-    iconClass: 'i-carbon-logo-github',
-    isLink: true,
-  },
-]);
-
-const samllNavList = ref([
-  {
-    path: '/setting',
-    id: 'setting',
-    iconClass: 'i-carbon-settings',
-    name: 'setting',
-    isLink: false,
-  },
-]);
 
 interface RouteItem {
   path: string;
@@ -314,7 +238,7 @@ const {
   right: 7px;
 }
 
-.icon-item > span:first-child {
+.icon-item > :deep(span:first-child) {
   opacity: 0.4;
   transition: opacity var(--motion-fast, 150ms) ease-out;
 }
@@ -354,19 +278,19 @@ const {
   opacity: 0;
 }
 
-.icon-item.active > span:first-child {
+.icon-item.active > :deep(span:first-child) {
   opacity: 1;
   color: hsl(var(--primary));
 }
 
-.icon-item:hover > span:first-child {
+.icon-item:hover > :deep(span:first-child) {
   opacity: 0.9;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .left-aside,
   .aside-liquid-wash,
-  .icon-item > span:first-child,
+  .icon-item > :deep(span:first-child),
   .icon-item::before {
     transition: none;
   }

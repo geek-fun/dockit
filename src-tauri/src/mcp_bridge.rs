@@ -690,6 +690,7 @@ async fn send_shutdown<R: Runtime>(handle: &AppHandle<R>) -> Option<tokio::task:
 }
 
 /// The bridge only runs for a session confirmed in this app run.
+#[cfg(desktop)]
 pub fn sync_with_entitlement<R: Runtime + 'static>(handle: &AppHandle<R>) {
     use tauri::Manager;
 
@@ -2227,3 +2228,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(mobile)]
+pub fn sync_with_entitlement<R: Runtime>(_: &AppHandle<R>) {}

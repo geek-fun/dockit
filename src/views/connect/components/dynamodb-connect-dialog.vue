@@ -45,7 +45,7 @@
           <AlertDescription>
             <p>{{ $t('connection.ssh.tunnelSkippedHint') }}</p>
             <Button variant="default" size="sm" class="mt-3" @click="openUpgrade">
-              {{ $t('plan.upgrade.cta') }}
+              {{ $t(isMobile ? 'mobileAccount.manage' : 'plan.upgrade.cta') }}
             </Button>
           </AlertDescription>
         </Alert>
@@ -283,6 +283,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { openPlan } from '@/mobile/account';
 import { SearchableSelect } from '@/components/ui/combobox';
 import { SafetyFields } from '@/components/connection-safety';
 import { ConnectionPermissionEditor } from '@/components/ai-permissions';
@@ -432,7 +434,7 @@ const showMedal = (con: DynamoDBConnection | null) => {
     formData.value = cloneDeep(con);
     sshConfig.value = con.sshTunnel ? { ...con.sshTunnel } : { enabled: false };
     veeResetForm({ values: { ...con } });
-    modalTitle.value = lang.t('connection.edit');
+    modalTitle.value = lang.t(con.id == null ? 'connection.new' : 'connection.edit');
   } else {
     formData.value = cloneDeep(defaultFormData);
     veeResetForm({ values: cloneDeep(defaultFormData) });
@@ -489,7 +491,7 @@ const isFormValid = computed(() => {
 const tunnelSkipped = () => sshConfig.value.enabled && !entitlementStore.isLocalUltimate;
 const showTunnelSkipped = computed(() => (isSuccess.value || isError.value) && tunnelSkipped());
 const openUpgrade = () => {
-  void openExternal(UPGRADE_URL);
+  void openPlan(() => openExternal(UPGRADE_URL));
 };
 
 const testConnect = async () => {

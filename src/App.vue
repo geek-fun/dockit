@@ -1,12 +1,13 @@
 <template>
   <app-provider>
     <router-view />
-    <version-detect />
+    <version-detect v-if="!isMobile" />
     <SafetyDialogs />
   </app-provider>
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { SafetyDialogs } from '@/components/connection-safety';
 import { listen } from '@tauri-apps/api/event';
 import { onMounted, onBeforeUnmount } from 'vue';

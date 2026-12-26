@@ -1,3 +1,4 @@
+import { editorDefaults } from '@/common/workspace';
 import { defineStore } from 'pinia';
 import {
   pureObject,
@@ -779,14 +780,7 @@ export const useAppStore = defineStore('app', {
     uiThemeType: ThemeType.LIGHT,
     llmSettings: defaultLlmSettings(),
     llmSettingsLoaded: false,
-    editorConfig: {
-      fontSize: 14,
-      fontWeight: 'normal',
-      showLineNumbers: true,
-      showMinimap: false,
-      tabSize: 2,
-      insertSpaces: true,
-    },
+    editorConfig: { ...editorDefaults },
     esPanelDirection: 'horizontal',
     historyConfig: {
       historyCap: HISTORY_CAP_DEFAULT,

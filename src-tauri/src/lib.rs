@@ -1,3 +1,10 @@
+#[cfg(mobile)]
+mod mobile_account;
+#[cfg(all(desktop, test))]
+#[allow(dead_code)]
+#[path = "mobile_account/state.rs"]
+mod mobile_account_state;
+mod workspace;
 use std::sync::OnceLock;
 use tauri::AppHandle;
 
@@ -13,6 +20,7 @@ mod aws_login;
 pub mod capabilities;
 pub mod common;
 pub mod db;
+#[cfg(desktop)]
 mod desktop;
 pub mod device_activation;
 pub mod device_identity;
@@ -22,6 +30,7 @@ pub mod entitlement;
 pub mod fetch_client;
 pub mod file_api;
 pub mod mcp_bridge;
+#[cfg(desktop)]
 pub mod menu;
 pub mod mongo_client;
 pub mod session;
@@ -72,6 +81,9 @@ struct AuthPayload {
 }
 
 fn parse_auth_from_url(url: &str) -> Option<AuthPayload> {
+    if cfg!(mobile) {
+        return None;
+    }
     let url = url::Url::parse(url).ok()?;
     if url.scheme() != "dockit" || url.host_str() != Some("auth") {
         return None;
@@ -145,14 +157,19 @@ fn handle_run_event<R: tauri::Runtime>(app: &AppHandle<R>, event: tauri::RunEven
     }
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_store::Builder::new().build());
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_mobile_account::init());
+    #[cfg(desktop)]
+    let builder = builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -160,8 +177,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             desktop::show_main_window(app);
         }))
+        .plugin(tauri_plugin_window_state::Builder::default().build());
+    builder
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             crate::ai_permissions::get_ai_permissions,
             ai_permissions::invocation::get_ai_context,
@@ -239,26 +257,37 @@ pub fn run() {
             crate::ssh::commands::ssh_host_fingerprint,
             crate::ssh::commands::list_ssh_config_hosts,
             crate::common::http_client::detect_system_proxy,
+            #[cfg(mobile)]
+            crate::mobile_account::mobile_account,
             crate::consume_pending_auth,
             crate::entitlement::refresh_entitlement,
             crate::entitlement::get_entitlement,
+            #[cfg(desktop)]
             crate::entitlement::seed_entitlement,
             crate::entitlement::clear_entitlement,
             crate::session::rotate_session_now,
+            crate::workspace::workspace_sync,
+            crate::workspace::workspace_key,
             crate::session::revoke_session,
+            #[cfg(desktop)]
             crate::session::refresh_avatar,
+            #[cfg(desktop)]
             crate::device_activation::activate_device,
             crate::device_activation::set_ui_locale,
+            #[cfg(desktop)]
             crate::mcp_bridge::get_mcp_status,
+            #[cfg(desktop)]
             crate::mcp_bridge::save_mcp_config,
         ])
         .setup(|app| {
+            #[cfg(desktop)]
             menu::create_menu(app)?;
 
             // Tray-visible MCP state must exist before desktop::setup spawns
             // the status refresh loop.
             app.manage(crate::mcp_bridge::McpSessionRegistry::default());
             app.manage(crate::mcp_bridge::BridgeStopStatus::default());
+            #[cfg(desktop)]
             desktop::setup(app);
 
             use tauri::Manager;
@@ -348,12 +377,13 @@ pub fn run() {
 
             // On non-macOS, remove native window decorations BEFORE showing
             // the window so there is no flash of the native title bar
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(all(desktop, not(target_os = "macos")))]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_decorations(false);
             }
 
             // Show the window after full initialization
+            #[cfg(desktop)]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
             }

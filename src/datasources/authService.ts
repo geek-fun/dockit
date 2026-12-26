@@ -1,3 +1,5 @@
+import { isMobile } from '@/mobile/platform';
+import { openAccount } from '@/mobile/account';
 import { open } from '@tauri-apps/plugin-shell';
 
 export type AuthCallbackData = {
@@ -49,14 +51,17 @@ export const resolveAvatarUrl = (raw: string): string =>
   raw.startsWith('/') ? `${GEEKFUN_BASE_URL}${raw}` : raw;
 
 export const openLoginUrl = async (): Promise<void> => {
+  if (isMobile) return openAccount('login');
   await open(`${GEEKFUN_BASE_URL}/login?source=dockit`);
 };
 
 export const openRegisterUrl = async (): Promise<void> => {
+  if (isMobile) return openAccount('register');
   await open(`${GEEKFUN_BASE_URL}/register?source=dockit`);
 };
 
 export const openConsoleUrl = async (): Promise<void> => {
+  if (isMobile) return openAccount('manage');
   await open(`${GEEKFUN_BASE_URL}/home`);
 };
 

@@ -20,7 +20,7 @@
           <AlertDescription>
             <p>{{ errorHint }}</p>
             <Button variant="default" size="sm" class="mt-3" @click="openUpgrade">
-              {{ $t('plan.upgrade.cta') }}
+              {{ $t(isMobile ? 'mobileAccount.manage' : 'plan.upgrade.cta') }}
             </Button>
           </AlertDescription>
         </Alert>
@@ -50,6 +50,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { openPlan } from '@/mobile/account';
 import { ref } from 'vue';
 import { open } from '@tauri-apps/plugin-shell';
 import { useDialogResult } from '@/composables';
@@ -63,7 +65,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 const { isError, isIdle, message, fail, reset: resetResult } = useDialogResult();
 
 const openUpgrade = () => {
-  void open(UPGRADE_URL);
+  void openPlan(() => open(UPGRADE_URL));
 };
 const showModal = ref(false);
 const connectionName = ref('');

@@ -51,7 +51,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Editor, monaco } from '../../../../common/monaco';
+import { bindTouchEditor, Editor, monaco } from '../../../../common/monaco';
 import { useAppStore } from '../../../../store';
 import { useLang } from '../../../../lang';
 
@@ -96,6 +96,7 @@ const initEditor = (retries = 0) => {
     minimap: { enabled: false },
     lineNumbers: 'on',
   });
+  bindTouchEditor(editorInstance);
 };
 
 const disposeEditor = () => {

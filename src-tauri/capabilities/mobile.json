@@ -1,0 +1,31 @@
+{
+  "identifier": "mobile",
+  "platforms": [
+    "iOS",
+    "android"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "os:default",
+    "store:default",
+    "fs:allow-exists",
+    "fs:allow-mkdir",
+    "fs:allow-read-dir",
+    "fs:allow-stat",
+    "fs:allow-read-text-file",
+    "fs:allow-write-text-file",
+    "fs:allow-rename",
+    "fs:allow-remove",
+    {
+      "identifier": "fs:scope",
+      "allow": [{ "path": "$APPDATA/.dockit" }, { "path": "$APPDATA/.dockit/**" }]
+    },
+    "dialog:default",
+    "deep-link:default",
+    "clipboard-manager:allow-write-text",
+    "shell:allow-open"
+  ]
+}

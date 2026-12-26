@@ -87,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { isTauri } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -255,7 +256,7 @@ const toggleUtilityPanel = (panel: UtilityPanel): void => {
 };
 
 const isMac = isTauri() && platform() === 'macos';
-const showWindowControls = isTauri() && platform() !== 'macos';
+const showWindowControls = !isMobile && isTauri() && platform() !== 'macos';
 const reserveTrafficLights = ref(isMac);
 let resizeListener: Promise<UnlistenFn | undefined> | undefined;
 

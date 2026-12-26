@@ -185,6 +185,7 @@ import EditDocument from './components/edit-document.vue';
 import DeleteConfirmModal from './components/delete-confirm-modal.vue';
 import { normalizeMongoResult } from './utils/mongo-result';
 import {
+  bindTouchEditor,
   Editor,
   monaco,
   mongoSampleQueries,
@@ -899,8 +900,14 @@ const setupQueryEditor = () => {
     queryEditor?.trigger('keyboard', 'editor.action.triggerSuggest', {});
   });
 
-  queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+  const runCurrent = () => {
     executeCurrentStatement();
+  };
+  queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, runCurrent);
+  bindTouchEditor(queryEditor, {
+    gutterClass: mongoExecutionGutterClass,
+    runLine: line => executeStatementAtLine(line),
+    runCurrent,
   });
 
   queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {

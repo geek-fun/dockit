@@ -15,6 +15,7 @@
             </CardDescription>
           </div>
           <Button
+            v-if="!isMobile"
             variant="outline"
             size="sm"
             :disabled="isChecking"
@@ -74,6 +75,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { ref, onMounted } from 'vue';
 import { getVersion } from '@tauri-apps/api/app';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';

@@ -7,18 +7,18 @@
         ? 'app-main-bar--split'
         : ['flex items-center', { 'app-main-bar--native-controls': showWindowControls }]
     "
-    data-tauri-drag-region
+    :data-tauri-drag-region="isMobile ? undefined : ''"
   >
     <template v-if="leadingTrack">
       <div
         class="app-main-bar-leading flex h-full min-w-0 items-center"
         :class="{ 'app-main-bar-leading--collapsed': leadingTrack === 'collapsed' }"
-        data-tauri-drag-region
+        :data-tauri-drag-region="isMobile ? undefined : ''"
       >
         <div
           id="app-main-bar-leading"
           class="flex h-full w-full min-w-0 items-center"
-          data-tauri-drag-region
+          :data-tauri-drag-region="isMobile ? undefined : ''"
         />
       </div>
 
@@ -28,15 +28,18 @@
           'app-main-bar-main--open': leadingTrack === 'open',
           'app-main-bar-main--native-controls': showWindowControls,
         }"
-        data-tauri-drag-region
+        :data-tauri-drag-region="isMobile ? undefined : ''"
       >
         <div
           id="app-main-bar-title"
           class="flex gap-1.5 h-full min-w-0 items-center"
-          data-tauri-drag-region
+          :data-tauri-drag-region="isMobile ? undefined : ''"
         />
 
-        <div class="flex-1 shrink-0 h-full min-w-6" data-tauri-drag-region />
+        <div
+          class="flex-1 shrink-0 h-full min-w-6"
+          :data-tauri-drag-region="isMobile ? undefined : ''"
+        />
 
         <div
           id="app-main-bar-actions"
@@ -58,13 +61,16 @@
           :key="pageTitle"
           class="text-body font-semibold min-w-0 select-none truncate"
           :title="pageTitle"
-          data-tauri-drag-region
+          :data-tauri-drag-region="isMobile ? undefined : ''"
         >
           {{ pageTitle }}
         </h1>
       </Transition>
 
-      <div class="flex-1 shrink-0 h-full min-w-6" data-tauri-drag-region />
+      <div
+        class="flex-1 shrink-0 h-full min-w-6"
+        :data-tauri-drag-region="isMobile ? undefined : ''"
+      />
 
       <div
         v-if="$slots.utilities"
@@ -80,6 +86,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import WindowControls from './window-controls.vue';
 
 defineProps<{

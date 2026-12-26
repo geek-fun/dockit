@@ -24,7 +24,7 @@
           <TooltipContent side="bottom">{{ sidebarLabel }}</TooltipContent>
         </Tooltip>
 
-        <div class="flex-1 h-full min-w-1" data-tauri-drag-region />
+        <div class="flex-1 h-full min-w-1" :data-tauri-drag-region="isMobile ? undefined : ''" />
 
         <div class="flex shrink-0 gap-0.5 items-center">
           <Tooltip>
@@ -99,7 +99,7 @@
         <div
           :key="activeSession?.id ?? '__new__'"
           class="top-header-title-wrap"
-          data-tauri-drag-region
+          :data-tauri-drag-region="isMobile ? undefined : ''"
         >
           <Transition name="pin-pop">
             <span
@@ -108,7 +108,11 @@
               class="i-lucide-pin h-3.5 w-3.5 shrink-0 text-muted-foreground"
             />
           </Transition>
-          <h1 class="top-header-title" :title="activeSessionTitle" data-tauri-drag-region>
+          <h1
+            class="top-header-title"
+            :title="activeSessionTitle"
+            :data-tauri-drag-region="isMobile ? undefined : ''"
+          >
             {{ activeSessionTitle }}
           </h1>
         </div>
@@ -471,6 +475,8 @@
 </template>
 
 <script setup lang="ts">
+import { useWindowSize } from '@vueuse/core';
+import { isMobile } from '@/mobile/platform';
 import { isTauri } from '@tauri-apps/api/core';
 import { platform } from '@tauri-apps/plugin-os';
 import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue';
@@ -769,7 +775,16 @@ const reloadIfIdle = (sessionId: string) => {
   }
 };
 
+const { width: studioWidth } = useWindowSize();
+const closeCompactHistory = () => {
+  if (isMobile && studioWidth.value < 768 && sidebarOpen.value) {
+    dataStudioStore.setSidebarOpen(false);
+  }
+};
+watch(() => studioWidth.value < 768, closeCompactHistory, { immediate: true });
+
 const switchSession = (sessionId: string) => {
+  closeCompactHistory();
   dataStudioStore.setActiveSession(sessionId);
   reloadIfIdle(sessionId);
 };
@@ -853,6 +868,7 @@ const unarchiveActive = async () => {
 };
 
 const startNewSession = () => {
+  closeCompactHistory();
   dataStudioStore.setActiveSession('');
 };
 

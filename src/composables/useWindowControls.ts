@@ -1,3 +1,4 @@
+import { isMobile } from '@/mobile/platform';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
@@ -26,6 +27,7 @@ const useWindowControls = () => {
   const close = (): Promise<void> => getCurrentWindow().close();
 
   onMounted(() => {
+    if (isMobile) return;
     void refreshState();
     getCurrentWindow()
       .onResized(() => {

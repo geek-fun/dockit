@@ -1,3 +1,4 @@
+import { nextPanelId, panelAfterClose, panelFileName } from '@/common/workspace';
 import {
   type AwsUpdate,
   updateAwsConnection,
@@ -17,6 +18,8 @@ type Panel = {
   id: number;
   name: string;
   connection?: Connection;
+  workspaceOwner?: string;
+  restoredText?: string;
   activeTable?: string;
   file?: string;
   content?: string;
@@ -66,6 +69,16 @@ export const useTabStore = defineStore('panel', {
     },
   },
   actions: {
+    updateActiveConnection(connection: Connection) {
+      const current = this.activePanel.connection;
+      if (
+        current &&
+        current.id != null &&
+        String(current.id) === String(connection.id) &&
+        current.revision === connection.revision
+      )
+        this.activePanel.connection = connection;
+    },
     updateAwsSession(key: string, update: AwsUpdate) {
       const refresh = (panel: Panel): Panel => {
         if (!panel.connection) return panel;
@@ -76,7 +89,11 @@ export const useTabStore = defineStore('panel', {
       this.panels = this.panels.map(refresh);
       this.activePanel = index < 0 ? refresh(this.activePanel) : this.panels[index];
     },
-    async establishPanel(connectionOrFile: Connection | string): Promise<void> {
+    async establishPanel(
+      connectionOrFile: Connection | string,
+      initialQuery?: string,
+      workspaceOwner?: string,
+    ): Promise<void> {
       const isFile = typeof connectionOrFile === 'string';
       if (isFile) {
         const fileInfo = await sourceFileApi.getPathInfo(connectionOrFile);
@@ -85,41 +102,34 @@ export const useTabStore = defineStore('panel', {
           this.activePanel = activePanel;
         } else {
           const newPanel: Panel = {
-            id: Math.max(this.panels.length, ...this.panels.map(p => p.id)) + 1,
+            content: await sourceFileApi.readFile(fileInfo!.path),
+            id: nextPanelId(this.panels),
             name: fileInfo!.displayPath,
             file: fileInfo!.path,
-            content: await sourceFileApi.readFile(fileInfo!.path),
           };
           this.panels.push(newPanel);
           this.activePanel = newPanel;
         }
       } else {
-        const exists = this.panels.filter(
-          panelItem => panelItem.connection?.id === connectionOrFile.id,
-        );
-
         const isDynamoDB = connectionOrFile.type === DatabaseType.DYNAMODB;
         const isMongoDB = connectionOrFile.type === DatabaseType.MONGODB;
         const isSearch = isSearchConnection(connectionOrFile);
         const fileExt = isDynamoDB ? '.partiql' : isMongoDB ? '.mongo' : '.search';
-        let fileName = !exists.length
-          ? `${connectionOrFile.name}${fileExt}`
-          : `${connectionOrFile.name}-${exists.length}${fileExt}`;
-        let suffix = exists.length;
-        while (this.panels.some(p => p.name === fileName)) {
-          suffix += 1;
-          fileName = connectionOrFile.name + '-' + suffix + fileExt;
-        }
-        let content = isDynamoDB || isMongoDB ? '' : defaultCodeSnippet;
+        const restored = isSearch && initialQuery !== undefined;
+        const fileName = restored
+          ? 'Query-' + crypto.randomUUID() + fileExt
+          : panelFileName(this.panels, connectionOrFile.name, fileExt);
+        let content = restored ? initialQuery : isDynamoDB || isMongoDB ? '' : defaultCodeSnippet;
 
-        const fileInfo = await sourceFileApi.getPathInfo(fileName);
+        const fileInfo = restored ? undefined : await sourceFileApi.getPathInfo(fileName);
         if (fileInfo) {
           content = await sourceFileApi.readFile(fileInfo.path);
         }
         const newPanel: Panel = {
-          id: Math.max(this.panels.length, ...this.panels.map(p => p.id)) + 1,
+          id: nextPanelId(this.panels),
           name: fileInfo?.displayPath ?? fileName,
           connection: connectionOrFile,
+          ...(restored && workspaceOwner ? { workspaceOwner, restoredText: initialQuery } : {}),
           file: fileInfo?.path,
           content,
           editorType: isDynamoDB ? 'DYNAMO_EDITOR_UI' : isSearch ? 'ES_EDITOR_QUERY' : undefined,
@@ -130,6 +140,17 @@ export const useTabStore = defineStore('panel', {
       }
     },
 
+    unsavedWorkspace(owner: string): string[] {
+      return this.panels
+        .filter(
+          p => p.workspaceOwner === owner && !p.file && p.content && p.content !== p.restoredText,
+        )
+        .map(p => p.content!);
+    },
+    detachWorkspace(owner: string) {
+      this.panels = this.panels.filter(p => p.workspaceOwner !== owner);
+      if (this.activePanel.workspaceOwner === owner) this.activePanel = this.panels[0] ?? homePanel;
+    },
     async checkFileExists(panel: Panel | undefined): Promise<boolean> {
       let checkPanel = panel ?? this.activePanel;
       if (!checkPanel?.file) return false;
@@ -144,12 +165,12 @@ export const useTabStore = defineStore('panel', {
         }
         const selectedIndex = this.panels.findIndex(({ id }) => id === panel.id);
 
-        if (selectedIndex < 0) return;
+        if (selectedIndex < 0 || panel.id === homePanel.id) return;
+        this.activePanel =
+          this.panels.length === 1
+            ? homePanel
+            : panelAfterClose(this.panels, this.activePanel, panel.id);
         this.panels.splice(selectedIndex, 1);
-        if (panel.id === this.activePanel?.id) {
-          this.activePanel =
-            this.panels[Math.min(selectedIndex, this.panels.length - 1)] || homePanel;
-        }
       } catch (err) {
         throw err instanceof CustomError ? err : new CustomError(500, (err as Error).message);
       }
@@ -170,6 +191,7 @@ export const useTabStore = defineStore('panel', {
       if (!checkPanel) return;
       checkPanel.content = content;
 
+      if (checkPanel.workspaceOwner && !checkPanel.file && !validateFilePath) return;
       let targetPath = checkPanel.file ?? checkPanel.name;
       const isExists = await sourceFileApi.exists(targetPath);
 

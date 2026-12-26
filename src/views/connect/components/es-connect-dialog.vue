@@ -45,7 +45,7 @@
           <AlertDescription>
             <p>{{ $t('connection.ssh.tunnelSkippedHint') }}</p>
             <Button variant="default" size="sm" class="mt-3" @click="openUpgrade">
-              {{ $t('plan.upgrade.cta') }}
+              {{ $t(isMobile ? 'mobileAccount.manage' : 'plan.upgrade.cta') }}
             </Button>
           </AlertDescription>
         </Alert>
@@ -381,6 +381,8 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { openPlan } from '@/mobile/account';
 import { SafetyFields } from '@/components/connection-safety';
 import AwsIdentityFields from './aws-identity-fields.vue';
 import { SearchableSelect } from '@/components/ui/combobox';
@@ -719,7 +721,7 @@ const showMedal = (
     veeResetForm({
       values: { ...cloneDeep(con), selectedIndex, authType: resolvedAuthType },
     });
-    modalTitle.value = lang.t('connection.edit');
+    modalTitle.value = lang.t(con.id == null ? 'connection.new' : 'connection.edit');
   } else {
     const type = initialType ?? DatabaseType.ELASTICSEARCH;
     const typeDefaults =
@@ -766,7 +768,7 @@ const testConnect = async (event: MouseEvent) => {
 const tunnelSkipped = () => sshConfig.value.enabled && !entitlementStore.isLocalUltimate;
 const showTunnelSkipped = computed(() => (isSuccess.value || isError.value) && tunnelSkipped());
 const openUpgrade = () => {
-  void openExternal(UPGRADE_URL);
+  void openPlan(() => openExternal(UPGRADE_URL));
 };
 
 const testConnectConfirm = async () => {

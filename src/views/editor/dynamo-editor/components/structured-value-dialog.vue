@@ -31,7 +31,7 @@
 
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { monaco, type Editor } from '../../../../common/monaco';
+import { bindTouchEditor, monaco, type Editor } from '../../../../common/monaco';
 import { useAppStore } from '../../../../store';
 import { useLang } from '../../../../lang';
 import {
@@ -91,6 +91,7 @@ const setupEditor = () => {
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
   });
+  bindTouchEditor(editor);
 
   closeAction = editor.addAction({
     id: 'closeStructuredValue',
