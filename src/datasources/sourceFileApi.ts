@@ -55,7 +55,8 @@ export type FileBatchResult = {
 };
 
 const DEFAULT_FOLDER = '.dockit';
-const workspaceRoot = () => (isMobile ? appDataDir() : homeDir());
+const workspaceRoot = async () =>
+  (await (isMobile ? appDataDir() : homeDir())).replace(/[\\/]+$/, '');
 const workspaceBase = () => (isMobile ? BaseDirectory.AppData : BaseDirectory.Home);
 
 const getSysEmoji = async (): Promise<string> => {
@@ -104,10 +105,17 @@ const getRelativePath = async (filePath?: string) => {
       ? defaultPath.replace(homeDirectory, '').replace(`${emoji}/`, '')
       : defaultPath;
 
-  if (!isMobile || relative === DEFAULT_FOLDER || relative.startsWith(`${DEFAULT_FOLDER}/`)) {
-    return relative;
+  if (!isMobile) return relative;
+  if (
+    relative.includes('\\') ||
+    relative.split('/').some(segment => segment === '..' || segment === '.') ||
+    (await isAbsolute(relative))
+  ) {
+    throw new Error('Path outside the workspace');
   }
-  return (await isAbsolute(relative)) ? relative : `${DEFAULT_FOLDER}/${relative}`;
+  return relative === DEFAULT_FOLDER || relative.startsWith(DEFAULT_FOLDER + '/')
+    ? relative
+    : DEFAULT_FOLDER + '/' + relative;
 };
 
 const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
@@ -150,7 +158,7 @@ const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
   return undefined;
 };
 
-const saveFile = async (filePath: string, content: string, append: boolean) => {
+const saveFile = async (filePath: string, content: string, append: boolean, createNew = false) => {
   try {
     const targetPath = isMobile ? await getRelativePath(filePath) : filePath;
     const folderPath = targetPath.substring(0, targetPath.lastIndexOf(separator));
@@ -158,7 +166,11 @@ const saveFile = async (filePath: string, content: string, append: boolean) => {
     if (folderPath && !(await exists(folderPath, { baseDir: workspaceBase() }))) {
       await mkdir(folderPath, { baseDir: workspaceBase(), recursive: true });
     }
-    await writeTextFile(targetPath, content, { baseDir: workspaceBase(), append });
+    await writeTextFile(targetPath, content, {
+      baseDir: workspaceBase(),
+      append,
+      ...(createNew ? { createNew: true } : {}),
+    });
     debug('save file success');
   } catch (err) {
     debug(`saveFile error: ${err}`);
@@ -183,8 +195,7 @@ const createFolder = async (folderPath: string) => {
 const readFromFile = async (filePath: string) => {
   const targetPath = isMobile ? await getRelativePath(filePath) : filePath;
   if (!(await exists(targetPath, { baseDir: workspaceBase() }))) {
-    debug('File does not exist. Creating a new file...');
-    return '';
+    throw new CustomError(404, 'File no longer exists');
   }
 
   try {
@@ -223,7 +234,7 @@ const selectFolder = async (basePath?: string) => {
     await mkdir(targetPath, { baseDir: workspaceBase(), recursive: true });
   }
   if (isMobile) return join(homeDirectory, targetPath);
-  const defaultPath = absolute ? targetPath : await join(homeDirectory, targetPath);
+  const defaultPath = absolute && basePath ? basePath : await join(homeDirectory, targetPath);
 
   return (await open({ recursive: true, directory: true, defaultPath }))?.toString();
 };
@@ -323,8 +334,8 @@ const streamFileLines = async (
 };
 
 const sourceFileApi = {
-  saveFile: (filePath: string, content: string, append = false) =>
-    saveFile(filePath, content, append),
+  saveFile: (filePath: string, content: string, append = false, createNew = false) =>
+    saveFile(filePath, content, append, createNew),
   readFile: (filePath: string) => readFromFile(filePath),
   createFolder,
   deleteFileOrFolder,

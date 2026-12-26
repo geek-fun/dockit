@@ -138,3 +138,15 @@ it('keeps recovery mounted and defers foreground polling until rejoin or lock', 
   session.lock();
   expect(session.needsRejoin).toBe(false);
 });
+
+it('recovers a cleared draft after lock without making other drafts unreadable', async () => {
+  const session = useSyncSession();
+  const code = recoveryCode();
+  await session.unlock(code, true);
+  harness.unsavedWorkspace.mockReturnValueOnce(['', 'other draft']);
+  session.lock();
+  expect(harness.detachWorkspace).toHaveBeenCalledWith('original');
+  await session.unlock(code, false);
+  expect(session.view?.edits.map(edit => edit.text)).toEqual(['', 'other draft']);
+  expect(session.error).toBe('');
+});

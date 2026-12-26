@@ -1,6 +1,6 @@
 <template>
   <Dialog v-if="!embedded" :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="docs-browser-dialog max-h-[90vh] flex flex-col">
+    <DialogContent surface="page" class="docs-browser-dialog max-h-[90vh] flex flex-col">
       <DialogHeader>
         <DialogTitle>
           {{ $t('manage.docs.title') }}

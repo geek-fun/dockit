@@ -1,6 +1,18 @@
 <template>
-  <Dialog v-model:open="showModal">
-    <DialogContent class="sm:max-w-[800px]">
+  <Dialog
+    :open="showModal"
+    @update:open="
+      value => {
+        if (!value && !createLoading) closeModal();
+      }
+    "
+  >
+    <DialogContent
+      surface="page"
+      :guard-changes="!isSuccess"
+      :busy="createLoading"
+      class="sm:max-w-[800px]"
+    >
       <DialogHeader>
         <DialogTitle>{{ $t('manage.index.newTemplateForm.title') }}</DialogTitle>
       </DialogHeader>
@@ -19,7 +31,13 @@
         </AlertDescription>
       </Alert>
 
-      <Form v-if="isIdle" class="mt-4" @submit.prevent="submitCreate">
+      <Form
+        v-if="!isSuccess"
+        :id="formId"
+        :inert="createLoading"
+        class="mt-4"
+        @submit.prevent="submitCreate"
+      >
         <div class="form-grid">
           <!-- Row 1: Template Name -->
           <div class="form-row-full">
@@ -100,22 +118,31 @@
         </div>
 
         <DialogFooter>
-          <Button variant="outline" :disabled="createLoading" @click="closeModal">
+          <Button
+            type="button"
+            data-task-cancel
+            variant="outline"
+            :disabled="createLoading"
+            @click="closeModal"
+          >
             {{ isSuccess ? $t('dialogOps.close') : $t('dialogOps.cancel') }}
           </Button>
-          <Button
-            v-if="isError"
-            variant="destructive"
-            :disabled="createLoading"
-            @click="handleRetry"
-          >
-            <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.retry') }}
-          </Button>
-          <Button v-else-if="isIdle" type="submit" :disabled="createLoading">
-            <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.create') }}
-          </Button>
+          <TaskAction>
+            <Button
+              v-if="isError"
+              type="button"
+              variant="destructive"
+              :disabled="createLoading"
+              @click="handleRetry"
+            >
+              <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.retry') }}
+            </Button>
+            <Button v-else-if="isIdle" type="submit" :form="formId" :disabled="createLoading">
+              <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.create') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </Form>
     </DialogContent>
@@ -123,7 +150,13 @@
 </template>
 
 <script setup lang="ts">
-import { useDialogService, useDialogResult, formatApiError } from '@/composables';
+import { useId } from 'vue';
+import {
+  useDialogService,
+  useDialogResult,
+  useMessageService,
+  formatApiError,
+} from '@/composables';
 import { storeToRefs } from 'pinia';
 import { Loader2, X } from '@lucide/vue';
 import { jsonify, withLoadingDelay } from '../../../common';
@@ -134,6 +167,7 @@ import {
   Dialog,
   DialogContent,
   DialogFooter,
+  TaskAction,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -155,6 +189,8 @@ const clusterManageStore = useClusterManageStore();
 const { createTemplate, refreshStates } = clusterManageStore;
 const { templateApiMode, templates } = storeToRefs(clusterManageStore);
 
+const formId = useId();
+const notice = useMessageService();
 const lang = useLang();
 const dialog = useDialogService();
 
@@ -308,7 +344,10 @@ const toggleModal = () => {
   }
 };
 
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(closeTimer));
 const closeModal = () => {
+  clearTimeout(closeTimer);
   showModal.value = false;
   templateType.value = TemplateType.INDEX_TEMPLATE;
   formData.value = { ...defaultFormData };
@@ -329,8 +368,9 @@ const buildTemplateBody = () => {
   });
 };
 
-const submitCreate = async (event: MouseEvent) => {
+const submitCreate = async (event: Event) => {
   event.preventDefault();
+  if (createLoading.value || isSuccess.value) return;
 
   const currentErrors = validateForm(formData.value);
   errors.value = currentErrors;
@@ -359,10 +399,11 @@ const submitCreate = async (event: MouseEvent) => {
 
 const handleRetry = () => {
   reset();
-  doCreateTemplate();
+  void submitCreate(new MouseEvent('click'));
 };
 
 const doCreateTemplate = async () => {
+  if (!showModal.value || createLoading.value || isSuccess.value) return;
   createLoading.value = true;
   reset();
   try {
@@ -376,8 +417,8 @@ const doCreateTemplate = async () => {
       }),
     );
     succeed();
-    await refreshStates();
-    setTimeout(() => closeModal(), 1500);
+    await refreshStates().catch(error => notice.warning(formatApiError(error)));
+    closeTimer = setTimeout(closeModal, 1500);
   } catch (err) {
     fail(formatApiError(err));
   } finally {
@@ -405,6 +446,9 @@ defineExpose({ toggleModal });
   gap: 16px;
 }
 
+[data-mobile-surface='page'] .form-row-third {
+  grid-template-columns: minmax(0, 1fr);
+}
 .form-col-third {
   min-width: 0;
 }

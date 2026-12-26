@@ -20,6 +20,8 @@
   <Dialog :open="!!pending" @update:open="value => !value && decide(false)">
     <DialogContent
       v-if="pending"
+      surface="page"
+      :busy="submitting"
       class="sm:max-w-2xl max-h-[88vh] overflow-auto"
       :show-close="false"
       @interact-outside.prevent
@@ -62,7 +64,7 @@
     </DialogContent>
   </Dialog>
   <Dialog :open="!pending && !!recovery" @update:open="value => !value && dismiss()">
-    <DialogContent v-if="recovery" class="sm:max-w-lg max-h-[88vh] overflow-auto">
+    <DialogContent v-if="recovery" surface="page" class="sm:max-w-lg max-h-[88vh] overflow-auto">
       <DialogHeader>
         <DialogTitle>{{ $t('connection.safety.reconnect') }}</DialogTitle>
         <DialogDescription>{{ recovery.name }} · {{ recovery.reason }}</DialogDescription>

@@ -2,6 +2,16 @@ import { defineStore } from 'pinia';
 import { PathInfo, PathTypeEnum, sourceFileApi } from '../datasources';
 import { CustomError } from '../common';
 import { get } from 'lodash';
+import { lang } from '../lang';
+import { useTabStore } from './tabStore';
+
+const pendingNavigation = new WeakMap<object, symbol>();
+export const validWorkspaceName = (name: string) =>
+  !!name.trim() && !name.trim().startsWith('.') && !/[\\/]/.test(name);
+const requireAvailablePath = async (path: string) => {
+  if (await sourceFileApi.exists(path))
+    throw new CustomError(409, lang.global.t('workspace.nameTaken'));
+};
 
 export enum ToolBarAction {
   ADD_DOCUMENT = 'ADD_DOCUMENT',
@@ -75,13 +85,7 @@ export const useFileStore = defineStore('fileStore', {
       try {
         const selectedPath = await sourceFileApi.selectFolder(path);
 
-        const pathInfo = await sourceFileApi.getPathInfo(
-          selectedPath ?? this.activePath?.path ?? '',
-        );
-
-        await this.fetchFileList(pathInfo?.path);
-
-        this.activePath = pathInfo;
+        if (selectedPath) await this.changeDirectory(selectedPath);
       } catch (error) {
         throw new CustomError(
           get(error, 'status', 500),
@@ -91,18 +95,27 @@ export const useFileStore = defineStore('fileStore', {
     },
 
     async changeDirectory(path?: string) {
+      const request = Symbol();
+      pendingNavigation.set(this, request);
+      const current = () => pendingNavigation.get(this) === request;
       try {
+        if (!path && !this.activePath) await sourceFileApi.createFolder('.dockit');
         const pathInfo = await sourceFileApi.getPathInfo(
           path ?? this.activePath?.path ?? '.dockit',
         );
+        if (!current()) return;
         if (!pathInfo) {
           throw new CustomError(404, 'Folder not found');
         }
 
-        await this.fetchFileList(pathInfo.path);
-
-        this.activePath = pathInfo;
+        const entries = await sourceFileApi.readDir(pathInfo.path);
+        if (!current()) return;
+        this.$patch(state => {
+          state.fileList = entries;
+          state.activePath = pathInfo;
+        });
       } catch (error) {
+        if (!current()) return;
         throw new CustomError(
           get(error, 'status', 500),
           get(error, 'details', get(error, 'message', '')),
@@ -111,37 +124,43 @@ export const useFileStore = defineStore('fileStore', {
     },
 
     async createFileOrFolder(action: ToolBarAction, name: string) {
-      const activePath = this.activePath?.path ?? '';
-      const isKnownExtension = ['.search', '.partiql', '.mongo'].some(ext =>
-        activePath.endsWith(ext),
-      );
-      const path = isKnownExtension
-        ? activePath.substring(0, activePath.lastIndexOf('/'))
-        : this.activePath?.path;
-
+      if (!validWorkspaceName(name))
+        throw new CustomError(400, lang.global.t('workspace.invalidName'));
+      const path = this.activePath?.path ?? '.dockit';
       const targetPath = `${path}/${name}`;
 
-      if (action === ToolBarAction.ADD_DOCUMENT) {
-        await sourceFileApi.saveFile(targetPath, '');
-      } else {
-        await sourceFileApi.createFolder(targetPath);
-      }
+      await useTabStore().changeWorkspaceFiles({ to: targetPath }, async () => {
+        await requireAvailablePath(targetPath);
+        if (action === ToolBarAction.ADD_DOCUMENT) {
+          await sourceFileApi.saveFile(targetPath, '', false, true);
+        } else {
+          await sourceFileApi.createFolder(targetPath);
+        }
+      });
       await this.fetchFileList(this.activePath?.path);
     },
 
     async deleteFileOrFolder(file: PathInfo) {
-      await sourceFileApi.deleteFileOrFolder(file.path, file.type);
+      await useTabStore().changeWorkspaceFiles({ from: file.path }, () =>
+        sourceFileApi.deleteFileOrFolder(file.path, file.type),
+      );
       this.fileList = this.fileList.filter(({ path }) => path !== file.path);
     },
 
     async renameFileOrFolder(oldPath: string, newPath: string) {
-      await sourceFileApi.renameFileOrFolder(oldPath, newPath);
+      if (newPath === oldPath) return;
+      await useTabStore().changeWorkspaceFiles({ from: oldPath, to: newPath }, async () => {
+        await requireAvailablePath(newPath);
+        await sourceFileApi.renameFileOrFolder(oldPath, newPath);
+      });
       await this.fetchFileList(this.activePath?.path);
     },
 
     async fetchFileList(inputPath?: string) {
       try {
-        this.fileList = await sourceFileApi.readDir(inputPath ?? this.activePath?.path);
+        const active = this.activePath;
+        const entries = await sourceFileApi.readDir(inputPath ?? active?.path);
+        if (this.activePath === active) this.fileList = entries;
       } catch (error) {
         throw new CustomError(
           get(error, 'status', 500),

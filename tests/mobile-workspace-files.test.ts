@@ -103,3 +103,25 @@ describe('mobile workspace scripts', () => {
     expect(stat).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([
+  '../secret.search',
+  '/elsewhere/file.search',
+  '.dockit/../outside.search',
+  '..\\file.search',
+])('rejects a mobile path outside the script root before probing %s', async path => {
+  vi.clearAllMocks();
+  await expect(sourceFileApi.saveFile(path, 'ignored')).rejects.toThrow();
+  expect(exists).not.toHaveBeenCalled();
+  expect(writeTextFile).not.toHaveBeenCalled();
+});
+it('uses exclusive create for a new draft even if a file appears after checking', async () => {
+  vi.clearAllMocks();
+  vi.mocked(exists).mockResolvedValue(true);
+  await sourceFileApi.saveFile('Orders.search', 'draft', false, true);
+  expect(writeTextFile).toHaveBeenCalledWith('.dockit/Orders.search', 'draft', {
+    baseDir: 'AppData',
+    append: false,
+    createNew: true,
+  });
+});

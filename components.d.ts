@@ -152,6 +152,7 @@ declare module 'vue' {
     TabsList: typeof import('./src/components/ui/tabs/TabsList.vue')['default']
     TabsTrigger: typeof import('./src/components/ui/tabs/TabsTrigger.vue')['default']
     TargetBadge: typeof import('./src/components/connection-safety/target-badge.vue')['default']
+    TaskAction: typeof import('./src/components/ui/dialog/TaskAction.vue')['default']
     Toast: typeof import('./src/components/ui/toast/Toast.vue')['default']
     ToolBar: typeof import('./src/components/tool-bar.vue')['default']
     ToolPermissionReview: typeof import('./src/components/ai-permissions/ToolPermissionReview.vue')['default']

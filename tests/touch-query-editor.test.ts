@@ -9,7 +9,9 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => vi.fn()) }))
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: () => 'ios' }));
 vi.mock('@tauri-apps/plugin-shell', () => ({ open: vi.fn() }));
 vi.mock('@/components/ui/split-pane', () => ({
-  SplitPane: { template: '<section><slot name="1"/><slot name="2"/></section>' },
+  SplitPane: {
+    template: '<section><slot name="1"/><slot name="2" :can-change-direction="true"/></section>',
+  },
 }));
 vi.mock('@/views/editor/es-editor/components/result-panel.vue', () => ({
   default: {
@@ -35,11 +37,17 @@ vi.mock('@/store', () => ({
     themeType: ref('light'),
     esPanelDirection: ref('horizontal'),
   }),
+  resolveSearchIndex: (
+    index: string | undefined,
+    path: string,
+    connection: { activeIndex?: { index: string } },
+  ) => index || (path.startsWith('_cluster/') ? undefined : connection.activeIndex?.index),
   useConnectionStore: () => ({ searchQDSL, fetchIndices: vi.fn() }),
   useHistoryStore: () => ({ addEntry }),
   useTabStore: () => ({
     activeConnection,
     activePanel,
+    panels,
     saveQueryResult,
     saveContent: vi.fn(),
     defaultSnippet: ref(''),
@@ -86,6 +94,7 @@ vi.mock('@/common/monaco', async () => {
 const query = 'GET orders/_search\n{"size":1}\n\nGET logs/_search?format=json\n{"size":2}';
 const activePanel = ref({ id: 1, content: query });
 const activeConnection = ref({ id: 'one', name: 'First', type: 'ELASTICSEARCH' });
+const panels: unknown[] = [];
 const searchQDSL = vi.fn();
 const saveQueryResult = vi.fn();
 const addEntry = vi.fn();
@@ -127,6 +136,7 @@ const command = (code: number) =>
 const touch = () => vi.mocked(bindTouchEditor).mock.calls[0][1]!;
 beforeEach(async () => {
   vi.clearAllMocks();
+  panels.length = 0;
   activePanel.value = { id: 1, content: query };
   activeConnection.value = { id: 'one', name: 'First', type: 'ELASTICSEARCH' };
   searchQDSL.mockResolvedValue({ hits: [] });
@@ -272,4 +282,102 @@ it('navigates between requests without executing them or losing the cursor colum
     [{ lineNumber: 4, column: 3 }],
   ]);
   expect(searchQDSL).not.toHaveBeenCalled();
+});
+
+it('returns delayed results only to the still-open panel that issued the query', async () => {
+  const origin = activePanel.value;
+  Object.assign(origin, { connection: activeConnection.value });
+  panels.push(origin);
+  let finish!: (_value: unknown) => void;
+  searchQDSL.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  const pending = touch().runLine(1);
+  activePanel.value = { id: 2, content: '' };
+  finish({ hits: ['original'] });
+  await pending;
+  expect(origin).toMatchObject({ running: false, queryResult: { value: { hits: ['original'] } } });
+  expect(activePanel.value).not.toHaveProperty('queryResult');
+  expect(saveQueryResult).not.toHaveBeenCalled();
+});
+it('drops a late response if the tab was replaced with an instance of the same id', async () => {
+  let finish!: (_value: unknown) => void;
+  searchQDSL.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  const origin = activePanel.value;
+  const pending = touch().runLine(1);
+  activePanel.value = { id: origin.id, content: 'replacement' };
+  panels.push(activePanel.value);
+  finish({ hits: ['detached'] });
+  await pending;
+  expect(activePanel.value).not.toHaveProperty('queryResult');
+  expect(saveQueryResult).not.toHaveBeenCalled();
+});
+
+it('clears errors and pending result context when the active index changes', async () => {
+  Object.assign(activeConnection.value, { activeIndex: { index: 'before' } });
+  Object.assign(activePanel.value, { connection: activeConnection.value });
+  await nextTick();
+  searchQDSL.mockRejectedValueOnce(new Error('before failed'));
+  await touch().runLine(1);
+  await nextTick();
+  expect(document.querySelector('[data-error]')?.getAttribute('data-error')).toBe('before failed');
+  Object.assign(activeConnection.value, { activeIndex: { index: 'after' } });
+  await nextTick();
+  expect(activePanel.value).not.toMatchObject({ queryError: 'before failed' });
+  expect(document.querySelector('[data-error]')).toBeNull();
+});
+
+it('keeps the effective index for history and row actions without applying it to a global path', async () => {
+  Object.assign(activeConnection.value, { activeIndex: { index: 'session' } });
+  Object.assign(activePanel.value, {
+    connection: activeConnection.value,
+    content: 'GET _search\n\nGET _cluster/health',
+  });
+  editor.onDidChangeModelContent.mock.calls[0][0]({ changes: [] });
+  await touch().runLine(1);
+  expect(addEntry).toHaveBeenLastCalledWith(expect.objectContaining({ index: 'session' }));
+  expect(saveQueryResult).toHaveBeenLastCalledWith(expect.objectContaining({ index: 'session' }));
+  await touch().runLine(3);
+  expect(addEntry).toHaveBeenLastCalledWith(expect.objectContaining({ index: undefined }));
+  expect(saveQueryResult).toHaveBeenLastCalledWith(expect.objectContaining({ index: undefined }));
+});
+
+it('lets a replacement target run and ignores an old completion even after switching back', async () => {
+  const connection = activeConnection.value;
+  Object.assign(connection, { activeIndex: { index: 'before' } });
+  Object.assign(activePanel.value, { connection });
+  let finish!: (_value: unknown) => void;
+  let finishNext!: (_value: unknown) => void;
+  searchQDSL
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+    )
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        finishNext = resolve;
+      }),
+    );
+  const pending = touch().runLine(1);
+  Object.assign(connection, { activeIndex: { index: 'after' } });
+  Object.assign(connection, { activeIndex: { index: 'before' } });
+  const next = touch().runLine(1);
+  expect(searchQDSL).toHaveBeenCalledTimes(2);
+  finish({ hits: ['old'] });
+  await pending;
+  expect(saveQueryResult).not.toHaveBeenCalled();
+  expect(activePanel.value).toMatchObject({ running: true });
+  finishNext({ hits: ['new'] });
+  await next;
+  expect(saveQueryResult).toHaveBeenCalledWith(
+    expect.objectContaining({ value: { hits: ['new'] } }),
+  );
+  expect(activePanel.value).toMatchObject({ running: false });
 });

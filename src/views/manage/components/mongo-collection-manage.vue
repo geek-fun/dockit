@@ -214,7 +214,7 @@
         }
       "
     >
-      <DialogContent>
+      <DialogContent surface="page" guard-changes :busy="submittingCreateDatabase">
         <DialogHeader>
           <DialogTitle>{{ $t('manage.mongo.createDatabaseTitle') }}</DialogTitle>
           <DialogDescription>{{ $t('manage.mongo.createDatabaseDesc') }}</DialogDescription>
@@ -251,6 +251,7 @@
         </Form>
         <DialogFooter>
           <Button
+            data-task-cancel
             variant="outline"
             :disabled="submittingCreateDatabase"
             @click="
@@ -260,16 +261,18 @@
           >
             {{ $t('common.cancel') }}
           </Button>
-          <Button
-            :disabled="!canCreateDatabase || submittingCreateDatabase"
-            @click="handleCreateDatabase"
-          >
-            <Loader2
-              v-if="submittingCreateDatabase"
-              class="mr-2 h-4 w-4 animate-spin text-foreground"
-            />
-            {{ $t('common.create') }}
-          </Button>
+          <TaskAction>
+            <Button
+              :disabled="!canCreateDatabase || submittingCreateDatabase"
+              @click="handleCreateDatabase"
+            >
+              <Loader2
+                v-if="submittingCreateDatabase"
+                class="mr-2 h-4 w-4 animate-spin text-foreground"
+              />
+              {{ $t('common.create') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -283,14 +286,14 @@
         }
       "
     >
-      <DialogContent>
+      <DialogContent surface="page" guard-changes :busy="submittingCreateCollection">
         <DialogHeader>
           <DialogTitle>{{ $t('manage.mongo.createCollectionTitle') }}</DialogTitle>
           <DialogDescription>{{ $t('manage.mongo.createCollectionDesc') }}</DialogDescription>
         </DialogHeader>
         <Form class="grid gap-4 py-4">
           <FormItem :label="$t('manage.mongo.targetDatabase')" required>
-            <Select v-model="selectedDatabase" :disabled="databases.length === 0">
+            <Select v-model="createCollectionDatabase" :disabled="databases.length === 0">
               <SelectTrigger>
                 <SelectValue :placeholder="$t('manage.mongo.selectDatabase')" />
               </SelectTrigger>
@@ -322,6 +325,7 @@
         </Form>
         <DialogFooter>
           <Button
+            data-task-cancel
             variant="outline"
             :disabled="submittingCreateCollection"
             @click="
@@ -331,16 +335,18 @@
           >
             {{ $t('common.cancel') }}
           </Button>
-          <Button
-            :disabled="!canCreateCollection || submittingCreateCollection"
-            @click="handleCreateCollection"
-          >
-            <Loader2
-              v-if="submittingCreateCollection"
-              class="mr-2 h-4 w-4 animate-spin text-foreground"
-            />
-            {{ $t('common.create') }}
-          </Button>
+          <TaskAction>
+            <Button
+              :disabled="!canCreateCollection || submittingCreateCollection"
+              @click="handleCreateCollection"
+            >
+              <Loader2
+                v-if="submittingCreateCollection"
+                class="mr-2 h-4 w-4 animate-spin text-foreground"
+              />
+              {{ $t('common.create') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -524,7 +530,12 @@
         }
       "
     >
-      <DialogContent class="max-w-[400px]">
+      <DialogContent
+        surface="page"
+        :guard-changes="renameResult !== 'success'"
+        :busy="renamingCollection"
+        class="max-w-[400px]"
+      >
         <DialogHeader>
           <DialogTitle>{{ $t('manage.mongo.renameCollectionTitle') }}</DialogTitle>
           <DialogDescription>
@@ -562,6 +573,7 @@
         </div>
         <DialogFooter>
           <Button
+            data-task-cancel
             variant="outline"
             :disabled="renamingCollection"
             @click="
@@ -571,22 +583,24 @@
           >
             {{ $t('common.cancel') }}
           </Button>
-          <Button
-            v-if="renameResult === 'error'"
-            :disabled="renamingCollection"
-            @click="handleRenameCollection"
-          >
-            <Loader2 v-if="renamingCollection" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.retry') }}
-          </Button>
-          <Button
-            v-else-if="renameResult !== 'success'"
-            :disabled="renamingCollection || !renameNewName.trim()"
-            @click="handleRenameCollection"
-          >
-            <Loader2 v-if="renamingCollection" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('manage.mongo.renameCollection') }}
-          </Button>
+          <TaskAction>
+            <Button
+              v-if="renameResult === 'error'"
+              :disabled="renamingCollection"
+              @click="handleRenameCollection"
+            >
+              <Loader2 v-if="renamingCollection" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.retry') }}
+            </Button>
+            <Button
+              v-else-if="renameResult !== 'success'"
+              :disabled="renamingCollection || !renameNewName.trim()"
+              @click="handleRenameCollection"
+            >
+              <Loader2 v-if="renamingCollection" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('manage.mongo.renameCollection') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -600,7 +614,12 @@
         }
       "
     >
-      <DialogContent class="max-w-[400px]">
+      <DialogContent
+        surface="page"
+        :guard-changes="cloneResult !== 'success'"
+        :busy="cloningCollection"
+        class="max-w-[400px]"
+      >
         <DialogHeader>
           <DialogTitle>{{ $t('manage.mongo.cloneCollectionTitle') }}</DialogTitle>
           <DialogDescription>
@@ -638,6 +657,7 @@
         </div>
         <DialogFooter>
           <Button
+            data-task-cancel
             variant="outline"
             :disabled="cloningCollection"
             @click="
@@ -647,22 +667,24 @@
           >
             {{ $t('common.cancel') }}
           </Button>
-          <Button
-            v-if="cloneResult === 'error'"
-            :disabled="cloningCollection"
-            @click="handleCloneCollection"
-          >
-            <Loader2 v-if="cloningCollection" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.retry') }}
-          </Button>
-          <Button
-            v-else-if="cloneResult !== 'success'"
-            :disabled="cloningCollection || !cloneTargetName.trim()"
-            @click="handleCloneCollection"
-          >
-            <Loader2 v-if="cloningCollection" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('manage.mongo.cloneCollection') }}
-          </Button>
+          <TaskAction>
+            <Button
+              v-if="cloneResult === 'error'"
+              :disabled="cloningCollection"
+              @click="handleCloneCollection"
+            >
+              <Loader2 v-if="cloningCollection" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.retry') }}
+            </Button>
+            <Button
+              v-else-if="cloneResult !== 'success'"
+              :disabled="cloningCollection || !cloneTargetName.trim()"
+              @click="handleCloneCollection"
+            >
+              <Loader2 v-if="cloningCollection" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('manage.mongo.cloneCollection') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -754,13 +776,12 @@
 
 <script setup lang="ts">
 import { ref, computed, reactive, watch, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { useManageQuery } from './query-navigation';
 import { X, Loader2 } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
 import { useMessageService } from '@/composables';
 import prettyBytes from 'pretty-bytes';
 import { useClusterManageStore, useConnectionStore, MongoDBConnection } from '../../../store';
-import { useTabStore } from '../../../store/tabStore';
 import { useLang } from '../../../lang';
 import { MIN_LOADING_TIME, SUCCESS_MESSAGE_DELAY, withLoadingDelay } from '../../../common';
 import {
@@ -790,6 +811,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  TaskAction,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -816,7 +838,7 @@ const { connection, mongoCollectionFilter: searchFilter } = storeToRefs(clusterM
 
 const connectionStore = useConnectionStore();
 
-const tabStore = useTabStore();
+const openEditor = useManageQuery();
 
 const mongoConnection = computed(() => connection.value as MongoDBConnection | undefined);
 
@@ -834,6 +856,10 @@ const sortOrder = ref<'asc' | 'desc'>('asc');
 
 const showCreateDatabaseDialog = ref(false);
 const showCreateCollectionDialog = ref(false);
+const createCollectionDatabase = ref('');
+watch(showCreateCollectionDialog, open => {
+  if (open) createCollectionDatabase.value = selectedDatabase.value;
+});
 const showDropCollectionDialog = ref(false);
 const showDropDatabaseDialog = ref(false);
 
@@ -934,7 +960,7 @@ const canCreateDatabase = computed(
 );
 
 const canCreateCollection = computed(
-  () => newCollectionNameOnly.value.trim().length > 0 && !!selectedDatabase.value,
+  () => newCollectionNameOnly.value.trim().length > 0 && !!createCollectionDatabase.value,
 );
 
 const resetCreateDatabaseDialog = () => {
@@ -1034,21 +1060,22 @@ const sortBy = (key: string) => {
   }
 };
 
-const router = useRouter();
-
-const openInEditor = async (collectionName: string) => {
-  if (!mongoConnection.value || !selectedDatabase.value) return;
-
-  const con: MongoDBConnection = {
-    ...mongoConnection.value,
-    database: selectedDatabase.value,
-  };
-
-  await tabStore.establishPanel(con);
-  if (!tabStore.activePanel.content) {
-    tabStore.activePanel.content = `db.${collectionName}.find({}).limit(50)`;
-  }
-  router.push('/connect');
+const openInEditor = (collection: string) => {
+  const selected = mongoConnection.value;
+  const database = selectedDatabase.value;
+  if (
+    !selected ||
+    !database ||
+    loading.value ||
+    loadingCollections.value ||
+    !collections.value.some(item => item.name === collection)
+  )
+    return;
+  void openEditor({
+    connection: { ...selected, collections: collections.value },
+    database,
+    collection,
+  });
 };
 
 const copyName = (name: string) => {
@@ -1083,11 +1110,13 @@ const showEmptyDialog = (name: string) => {
 };
 
 const fetchDatabases = async () => {
-  if (!mongoConnection.value) return;
+  const selected = mongoConnection.value;
+  if (!selected) return;
   loadingDatabases.value = true;
 
   try {
-    const result = await mongoApi.listDatabases(mongoConnection.value);
+    const result = await mongoApi.listDatabases(selected);
+    if (selected !== mongoConnection.value) return;
     if (result.databases) {
       databases.value = result.databases.filter(
         db => db.name !== 'admin' && db.name !== 'local' && db.name !== 'config',
@@ -1105,25 +1134,30 @@ const fetchDatabases = async () => {
   }
 };
 
+let listing = 0;
 const fetchCollectionsWithStats = async () => {
-  if (!mongoConnection.value || !selectedDatabase.value) return;
+  const connection = mongoConnection.value;
+  const database = selectedDatabase.value;
+  if (!connection || !database) return;
+  const token = ++listing;
+  const current = () =>
+    token === listing &&
+    connection === mongoConnection.value &&
+    database === selectedDatabase.value;
   loadingCollections.value = true;
 
   try {
-    const listResult = await mongoApi.listCollections(
-      mongoConnection.value,
-      selectedDatabase.value,
-    );
+    const listResult = await mongoApi.listCollections(connection, database);
+    if (!current()) return;
     if (listResult.error || !listResult.collections) {
       message.error(listResult.error ?? lang.t('manage.mongo.failedToListCollections'));
       collections.value = [];
       return;
     }
 
-    const collsWithStats: MongoCollectionInfo[] = [];
     const statsPromises = listResult.collections.map(coll =>
       mongoApi
-        .collectionStats(mongoConnection.value!, selectedDatabase.value, coll.name)
+        .collectionStats(connection, database, coll.name)
         .then(statsResult => {
           if (statsResult.stats) {
             return {
@@ -1139,13 +1173,14 @@ const fetchCollectionsWithStats = async () => {
         })
         .catch(() => coll),
     );
-    collsWithStats.push(...(await Promise.all(statsPromises)));
-    collections.value = collsWithStats;
+    const rows = await Promise.all(statsPromises);
+    if (current()) collections.value = rows;
   } catch (e) {
+    if (!current()) return;
     message.error(e instanceof Error ? e.message : String(e));
     collections.value = [];
   } finally {
-    loadingCollections.value = false;
+    if (token === listing) loadingCollections.value = false;
   }
 };
 
@@ -1176,6 +1211,7 @@ const handleRefresh = async () => {
 };
 
 const handleCreateDatabase = async () => {
+  if (submittingCreateDatabase.value) return;
   validateCreateDatabase();
   if (!canCreateDatabase.value) return;
   if (!mongoConnection.value) return;
@@ -1195,8 +1231,8 @@ const handleCreateDatabase = async () => {
       message.success(lang.t('manage.mongo.databaseCreated'));
       showCreateDatabaseDialog.value = false;
       resetCreateDatabaseDialog();
-      await handleRefresh();
       selectedDatabase.value = dbName;
+      await handleRefresh();
     } else {
       message.error(result.error ?? lang.t('manage.mongo.failedToCreateDatabase'));
     }
@@ -1208,10 +1244,12 @@ const handleCreateDatabase = async () => {
 };
 
 const handleCreateCollection = async () => {
+  if (submittingCreateCollection.value) return;
   validateCreateCollection();
   if (!canCreateCollection.value) return;
   if (!mongoConnection.value) return;
-  if (!selectedDatabase.value) {
+  const database = createCollectionDatabase.value;
+  if (!database) {
     message.error(lang.t('manage.mongo.noDatabaseSelected'));
     return;
   }
@@ -1221,7 +1259,7 @@ const handleCreateCollection = async () => {
     const result = await withLoadingDelay(
       mongoApi.createCollection(
         mongoConnection.value,
-        selectedDatabase.value,
+        database,
         newCollectionNameOnly.value.trim(),
       ),
       MIN_LOADING_TIME,
@@ -1230,7 +1268,7 @@ const handleCreateCollection = async () => {
       message.success(lang.t('manage.mongo.collectionCreated'));
       showCreateCollectionDialog.value = false;
       resetCreateCollectionDialog();
-      await fetchCollectionsWithStats();
+      if (selectedDatabase.value === database) await fetchCollectionsWithStats();
     } else {
       message.error(result.error ?? lang.t('manage.mongo.failedToCreateCollection'));
     }
@@ -1305,6 +1343,7 @@ const handleDropDatabase = async () => {
 };
 
 const handleRenameCollection = async () => {
+  if (renamingCollection.value) return;
   if (!mongoConnection.value || !selectedDatabase.value || !collectionToRename.value) return;
   if (!renameNewName.value.trim()) return;
 
@@ -1340,6 +1379,7 @@ const handleRenameCollection = async () => {
 };
 
 const handleCloneCollection = async () => {
+  if (cloningCollection.value) return;
   if (!mongoConnection.value || !selectedDatabase.value || !collectionToClone.value) return;
   if (!cloneTargetName.value.trim()) return;
 
@@ -1409,10 +1449,12 @@ const handleEmptyCollection = async () => {
   }
 };
 
-watch(mongoConnection, async () => {
-  if (mongoConnection.value) {
-    await handleRefresh();
-  }
+watch(mongoConnection, async selected => {
+  collections.value = [];
+  databases.value = [];
+  dbStats.value = null;
+  selectedDatabase.value = selected?.activeDatabase ?? selected?.database ?? '';
+  if (selected) await handleRefresh();
 });
 
 watch(
@@ -1428,9 +1470,8 @@ watch(
 
 onMounted(async () => {
   if (mongoConnection.value) {
-    if (mongoConnection.value.activeDatabase) {
-      selectedDatabase.value = mongoConnection.value.activeDatabase;
-    }
+    selectedDatabase.value =
+      mongoConnection.value.activeDatabase ?? mongoConnection.value.database ?? '';
     await handleRefresh();
   }
 });

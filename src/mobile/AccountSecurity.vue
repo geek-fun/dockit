@@ -239,6 +239,12 @@ const back = () =>
     if (devices.value) await load();
     focusTitle();
   });
+const backFromChild = () => {
+  if (!op.value && !devices.value) return false;
+  void back();
+  return true;
+};
+defineExpose({ backFromChild });
 const submit = () =>
   run(async () => {
     const operation = op.value;

@@ -73,3 +73,31 @@ it('keeps the current page when a cursor request fails', async () => {
   expect(fetchBatch).toHaveBeenCalledWith('second-batch');
   expect(pager.pagination.value).toMatchObject({ page: 2, rowOffset: 25, hasNext: true });
 });
+
+it('remembers the visible page per result after a tab switch without running SQL again', async () => {
+  const first = ref({ data: makeRows(60), nextToken: null });
+  const second = ref({ data: makeRows(9), nextToken: null });
+  const fetchBatch = vi.fn();
+  const mount = (result: typeof first) =>
+    scope.run(() => usePartiqlPagination(result, ref(false), fetchBatch))!;
+  const initial = mount(first);
+  await initial.setPageSize(50);
+  await initial.nextPage();
+  expect(mount(second).pagination.value).toMatchObject({ page: 1, pageSize: 25 });
+  expect(mount(first).pagination.value).toMatchObject({ page: 2, pageSize: 50, rowOffset: 50 });
+  expect(fetchBatch).not.toHaveBeenCalled();
+});
+
+it('clamps a retained page if a delete removed its final row while the SQL editor was unmounted', async () => {
+  const result = ref({ data: makeRows(26), nextToken: null });
+  const fetchBatch = vi.fn();
+  const sql = effectScope();
+  const first = sql.run(() => usePartiqlPagination(result, ref(false), fetchBatch))!;
+  await first.nextPage();
+  expect(first.pagination.value).toMatchObject({ page: 2, rowOffset: 25 });
+  sql.stop();
+  result.value.data = makeRows(25);
+  const restored = scope.run(() => usePartiqlPagination(result, ref(false), fetchBatch))!;
+  expect(restored.pagination.value).toMatchObject({ page: 1, rowOffset: 0 });
+  expect(fetchBatch).not.toHaveBeenCalled();
+});

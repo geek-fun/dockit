@@ -1,6 +1,7 @@
 <template>
   <Dialog :open="showModal" @update:open="handleClose">
     <DialogContent
+      surface="page"
       class="upgrade-dialog w-[580px] max-w-[calc(100vw-64px)] p-0 gap-0 overflow-hidden"
     >
       <div class="upgrade-layout">

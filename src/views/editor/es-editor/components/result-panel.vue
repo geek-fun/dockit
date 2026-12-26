@@ -51,7 +51,7 @@
           </Tooltip>
         </TooltipProvider>
       </template>
-      <template #header-actions>
+      <template v-if="canChangeDirection" #header-actions>
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger as-child>
@@ -203,8 +203,8 @@
             <TooltipContent>{{ lang.t('dialogOps.refresh') }}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
-        <div class="header-divider" />
-        <TooltipProvider>
+        <div v-if="canChangeDirection" class="header-divider" />
+        <TooltipProvider v-if="canChangeDirection">
           <Tooltip>
             <TooltipTrigger as-child>
               <Button
@@ -304,6 +304,7 @@ const props = withDefaults(
     index?: string;
     loading?: boolean;
     error?: string;
+    canChangeDirection?: boolean;
     panelDirection?: 'horizontal' | 'vertical';
   }>(),
   {
@@ -311,6 +312,7 @@ const props = withDefaults(
     index: undefined,
     loading: false,
     error: undefined,
+    canChangeDirection: true,
     panelDirection: 'horizontal',
   },
 );

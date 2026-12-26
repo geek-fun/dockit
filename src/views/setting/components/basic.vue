@@ -44,7 +44,7 @@
       </div>
       <RadioGroup
         :model-value="languageType"
-        class="flex flex-row gap-3"
+        class="flex flex-row flex-wrap gap-3"
         @update:model-value="langTypeChange"
       >
         <div

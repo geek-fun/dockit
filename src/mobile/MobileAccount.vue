@@ -79,6 +79,17 @@ const navigate = (next: AccountPage | null) => {
   page.value = next;
 };
 
+const security = ref<InstanceType<typeof AccountSecurity>>();
+const returnFromAccount = () => {
+  if (busy.value || security.value?.backFromChild()) return;
+  if (verifying.value) {
+    verifying.value = false;
+    return;
+  }
+  navigate(
+    page.value === 'reset' || page.value === 'consent' || page.value === 'replace' ? 'login' : null,
+  );
+};
 const showError = (e: unknown) => {
   const reason = String(e);
   if (reason.includes('SESSION_REJECTED')) return label('expired');
@@ -216,9 +227,11 @@ onBeforeUnmount(() => window.clearInterval(interval));
 </script>
 
 <template>
-  <Dialog :open="Boolean(page)" @update:open="value => !value && navigate(null)">
+  <Dialog :open="Boolean(page)" @update:open="value => !value && returnFromAccount()">
     <DialogContent
       v-if="page"
+      surface="page"
+      :busy="busy"
       class="account-sheet gap-3 rounded-xl p-5"
       :class="page === 'manage' ? 'max-w-[440px]' : 'max-w-[400px]'"
       :show-close="!busy"
@@ -228,6 +241,7 @@ onBeforeUnmount(() => window.clearInterval(interval));
       </DialogTitle>
       <AccountSecurity
         v-if="page === 'manage'"
+        ref="security"
         v-model:busy="busy"
         :providers="providers"
         @dismiss="page = null"

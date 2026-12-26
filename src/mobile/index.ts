@@ -1,3 +1,4 @@
+import { measureTouchLayout } from './viewport';
 import './touch.css';
 
 export const prepareTouch = (): void => {
@@ -12,6 +13,7 @@ export const prepareTouch = (): void => {
   const viewport = window.visualViewport;
   const resize = () => {
     if (viewport && viewport.scale !== 1) return;
+    measureTouchLayout();
     root.style.setProperty('--touch-height', (viewport?.height ?? window.innerHeight) + 'px');
     root.style.setProperty('--touch-top', (viewport?.offsetTop ?? 0) + 'px');
   };

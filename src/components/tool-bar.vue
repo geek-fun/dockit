@@ -1,372 +1,498 @@
 <template>
-  <div class="tool-bar-container">
-    <SearchableSelect
-      :model-value="connectionSelectValue || ''"
-      :options="connectionOptions"
-      :loading="loadingRef.connection"
-      :placeholder="$t('connection.selectConnection')"
-      variant="ghost"
-      :search-threshold="0"
-      class="connection-select"
-      @update:model-value="value => handleUpdate(value, 'CONNECTION')"
-      @open="isOpen => handleOpen(isOpen, 'CONNECTION')"
-    >
-      <template #selected-prepend>
-        <span
-          v-if="credsExpiryIcon"
-          class="inline-block h-3.5 w-3.5 mr-1 shrink-0 align-text-bottom"
-          :class="credsExpiryIcon"
-          role="img"
-          :title="expiryDescription"
-          :aria-label="expiryDescription"
-        />
-      </template>
-    </SearchableSelect>
-    <TargetBadge
-      :connection="props.type === 'MANAGE' ? connection : activePanel.connection"
-      :target="
-        props.type === 'DYNAMO_EDITOR'
-          ? tableSelectValue
-          : props.type === 'ES_EDITOR'
-            ? indexSelectValue
-            : undefined
-      "
-    />
-
-    <SearchableSelect
-      v-if="
-        props.type === 'DYNAMO_EDITOR' ||
-        (props.type === 'MANAGE' &&
-          !isSearchConnectionComputed &&
-          connection?.type !== DatabaseType.MONGODB)
-      "
-      :model-value="tableSelectValue || ''"
-      :options="tableOptions"
-      :loading="loadingRef.table"
-      :placeholder="$t('connection.selectTable')"
-      variant="ghost"
-      :search-threshold="0"
-      class="index-select"
-      @update:model-value="value => handleUpdate(value, 'TABLE')"
-      @open="isOpen => handleOpen(isOpen, 'TABLE')"
-    >
-      <template #option="{ option }">
-        <span class="flex items-center gap-1 w-full">
-          <span
-            class="h-3.5 w-3.5 shrink-0 cursor-pointer focus:ring-2 focus:ring-primary focus:outline-none"
-            :class="
-              option.favorite ? 'i-carbon-star-filled text-yellow-400' : 'i-carbon-star opacity-40'
-            "
-            role="button"
-            tabindex="0"
-            :aria-label="
-              option.favorite ? $t('toolBar.unfavoriteTable') : $t('toolBar.favoriteTable')
-            "
-            @click.stop="toggleFavoriteTable(option.value)"
-            @keydown.enter.stop="toggleFavoriteTable(option.value)"
-            @keydown.space.prevent.stop="toggleFavoriteTable(option.value)"
-          />
-          {{ option.label }}
-        </span>
-      </template>
-    </SearchableSelect>
-
-    <SearchableSelect
-      v-if="props.type === 'ES_EDITOR'"
-      :model-value="indexSelectValue || ''"
-      :options="indexOptions"
-      :loading="loadingRef.index"
-      :placeholder="$t('connection.selectIndex')"
-      variant="ghost"
-      :search-threshold="0"
-      clearable
-      class="index-select"
-      @update:model-value="value => handleUpdate(value, 'INDEX')"
-      @open="isOpen => handleOpen(isOpen, 'INDEX')"
-    />
-
-    <SearchableSelect
-      v-if="props.type === 'MONGO_EDITOR'"
-      :model-value="databaseSelectValue || ''"
-      :options="databaseOptions"
-      :loading="loadingRef.database"
-      :placeholder="$t('editor.mongo.selectDatabase')"
-      variant="ghost"
-      :search-threshold="0"
-      class="index-select"
-      @update:model-value="value => handleUpdate(value, 'DATABASE')"
-      @open="isOpen => handleOpen(isOpen, 'DATABASE')"
-    />
-
-    <SearchableSelect
-      v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.MONGODB"
-      :model-value="databaseSelectValue || ''"
-      :options="databaseOptions"
-      :loading="loadingRef.database"
-      :placeholder="$t('editor.mongo.selectDatabase')"
-      variant="ghost"
-      :search-threshold="0"
-      class="index-select"
-      @update:model-value="value => handleUpdate(value, 'DATABASE')"
-      @open="isOpen => handleOpen(isOpen, 'DATABASE')"
-    />
-
-    <TooltipProvider
-      v-if="props.type === 'ES_EDITOR' || (props.type === 'MANAGE' && isSearchConnectionComputed)"
-    >
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <div class="switch-container">
-            <Switch
-              :checked="includeSystemIndicesRef"
-              class="action-index-switch"
-              @update:checked="handleIncludeChange"
-            />
-            <Label class="switch-label">
-              {{ $t('toolBar.systemIndices') }}
-            </Label>
-          </div>
-        </TooltipTrigger>
-        <TooltipContent>{{ $t('toolBar.includeSystemIndices') }}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-
-    <SearchMode
-      v-if="props.type === 'ES_EDITOR'"
-      :es-editor-mode="esEditorMode"
-      @change="handleEditorSwitch"
-    />
-    <DropdownMenu v-if="props.type === 'ES_EDITOR' && esEditorMode === 'ES_EDITOR_QUERY'">
-      <DropdownMenuTrigger as-child>
-        <Button variant="ghost" size="sm" class="sample-btn">
-          <span class="i-carbon-code mr-1 h-4 w-4" />
-          {{ $t('editor.sampleQueries') }}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <template v-for="option in esSampleQueryOptions" :key="option.key">
-          <DropdownMenuSeparator v-if="option.type === 'divider'" />
-          <DropdownMenuItem v-else @click="handleEsSampleSelect(option.key)">
-            {{ option.label }}
-          </DropdownMenuItem>
-        </template>
-      </DropdownMenuContent>
-    </DropdownMenu>
-
-    <div v-if="props.type === 'DYNAMO_EDITOR'" class="button-group">
+  <div
+    ref="toolbar"
+    class="tool-bar-container"
+    :class="{ 'toolbar-compact': narrow, 'toolbar-touch': isMobile }"
+  >
+    <template v-if="narrow">
       <Button
-        :variant="activePanel.editorType === 'DYNAMO_EDITOR_UI' ? 'default' : 'ghost'"
+        class="target-summary"
+        variant="ghost"
         size="sm"
-        class="button-group-first"
-        @click="handleEditorSwitch('DYNAMO_EDITOR_UI')"
+        :title="summary"
+        :aria-label="summary"
+        aria-haspopup="dialog"
+        @click="showOptions = true"
       >
-        <span class="i-carbon-template mr-1 h-4 w-4" />
-        {{ $t('editor.dynamo.uiQuery') }}
+        <ShieldAlert v-if="protectedTarget" class="size-4 text-warning-text shrink-0" />
+        <Database v-else class="size-4 text-muted-foreground shrink-0" />
+        <span ref="summaryLabel" class="truncate">{{ summary }}</span>
+        <ChevronDown class="size-3.5 shrink-0" />
       </Button>
       <Button
-        :variant="activePanel.editorType === 'DYNAMO_EDITOR_SQL' ? 'default' : 'ghost'"
+        v-if="mode"
+        variant="secondary"
+        class="compact-mode"
         size="sm"
-        class="button-group-middle"
-        @click="handleEditorSwitch('DYNAMO_EDITOR_SQL')"
+        @click="showOptions = true"
       >
-        <span class="i-carbon-code mr-1 h-4 w-4" />
-        {{ $t('editor.dynamo.sqlEditor') }}
+        {{ mode }}
       </Button>
       <Button
-        :variant="activePanel.editorType === 'DYNAMO_EDITOR_CREATE_ITEM' ? 'default' : 'ghost'"
-        size="sm"
-        class="button-group-last"
-        @click="handleEditorSwitch('DYNAMO_EDITOR_CREATE_ITEM')"
+        v-if="canRun"
+        variant="ghost"
+        size="icon-sm"
+        class="shrink-0 text-primary"
+        :aria-label="$t('dialogOps.execute')"
+        :title="$t('dialogOps.execute')"
+        :disabled="cannotRun"
+        @click="requestRun"
       >
-        <span class="i-carbon-add mr-1 h-4 w-4" />
-        {{ $t('editor.dynamo.createItem') }}
+        <Play class="size-4" />
       </Button>
-    </div>
-
-    <DropdownMenu
-      v-if="props.type === 'DYNAMO_EDITOR' && activePanel.editorType === 'DYNAMO_EDITOR_SQL'"
-    >
-      <DropdownMenuTrigger as-child>
-        <Button variant="ghost" size="sm" class="sample-btn">
-          <span class="i-carbon-code mr-1 h-4 w-4" />
-          {{ $t('editor.dynamo.partiql.samples') }}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <DropdownMenuItem
-          v-for="option in partiqlSampleQueryOptions"
-          :key="option.key"
-          @click="handlePartiqlSampleSelect(option.key)"
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="shrink-0"
+        :aria-label="$t('dialogOps.moreActions')"
+        :title="$t('dialogOps.moreActions')"
+        @click="showOptions = true"
+      >
+        <Ellipsis class="size-4" />
+      </Button>
+    </template>
+    <Dialog v-model:open="reviewTarget">
+      <DialogContent surface="sheet" class="sm:max-w-[440px]">
+        <DialogHeader>
+          <DialogTitle>{{ $t('workspace.checkTarget') }}</DialogTitle>
+        </DialogHeader>
+        <p class="break-all text-sm font-medium max-h-[35vh] overflow-auto">{{ summary }}</p>
+        <TargetBadge v-if="protectedTarget" :connection="activePanel.connection" />
+        <DialogFooter>
+          <Button variant="outline" @click="reviewTarget = false">
+            {{ $t('dialogOps.cancel') }}
+          </Button>
+          <Button data-confirm-run :disabled="cannotRun" @click="run">
+            <Play class="size-4 mr-1" />
+            {{ $t('dialogOps.execute') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog v-model:open="showOptions">
+      <DialogContent surface="sheet" class="sm:max-w-[440px] max-h-[85vh] overflow-auto">
+        <DialogHeader>
+          <DialogTitle class="break-all pr-5 leading-snug">{{ summary }}</DialogTitle>
+        </DialogHeader>
+        <div ref="destination" class="toolbar-destination" />
+      </DialogContent>
+    </Dialog>
+    <Teleport :disabled="!destination" :to="destination || 'body'">
+      <div class="toolbar-options" :class="{ 'options-hidden': narrow && !destination }">
+        <SearchableSelect
+          :model-value="connectionSelectValue || ''"
+          :options="connectionOptions"
+          :loading="loadingRef.connection"
+          :placeholder="$t('connection.selectConnection')"
+          variant="ghost"
+          :search-threshold="0"
+          class="connection-select"
+          @update:model-value="value => handleUpdate(value, 'CONNECTION')"
+          @open="isOpen => handleOpen(isOpen, 'CONNECTION')"
         >
-          {{ option.label }}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <template #selected-prepend>
+            <span
+              v-if="credsExpiryIcon"
+              class="inline-block h-3.5 w-3.5 mr-1 shrink-0 align-text-bottom"
+              :class="credsExpiryIcon"
+              role="img"
+              :title="expiryDescription"
+              :aria-label="expiryDescription"
+            />
+          </template>
+        </SearchableSelect>
+        <TargetBadge
+          :connection="props.type === 'MANAGE' ? connection : activePanel.connection"
+          :target="
+            props.type === 'DYNAMO_EDITOR'
+              ? tableSelectValue
+              : props.type === 'ES_EDITOR'
+                ? indexSelectValue
+                : undefined
+          "
+        />
 
-    <div
-      v-if="props.type === 'DYNAMO_EDITOR' && activePanel.editorType === 'DYNAMO_EDITOR_SQL'"
-      class="run-button-container"
-    >
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              :disabled="!activePanel.connection || isExecuting"
-              @click="handleExecuteQuery"
-            >
-              <span class="i-carbon-play-filled-alt h-4 w-4" />
+        <SearchableSelect
+          v-if="
+            props.type === 'DYNAMO_EDITOR' ||
+            (props.type === 'MANAGE' &&
+              !isSearchConnectionComputed &&
+              connection?.type !== DatabaseType.MONGODB)
+          "
+          :model-value="tableSelectValue || ''"
+          :options="tableOptions"
+          :loading="loadingRef.table"
+          :placeholder="$t('connection.selectTable')"
+          variant="ghost"
+          :search-threshold="0"
+          class="index-select"
+          @update:model-value="value => handleUpdate(value, 'TABLE')"
+          @open="isOpen => handleOpen(isOpen, 'TABLE')"
+        >
+          <template #option="{ option }">
+            <span class="flex items-center gap-1 w-full">
+              <span
+                class="h-3.5 w-3.5 shrink-0 cursor-pointer focus:ring-2 focus:ring-primary focus:outline-none"
+                :class="
+                  option.favorite
+                    ? 'i-carbon-star-filled text-yellow-400'
+                    : 'i-carbon-star opacity-40'
+                "
+                role="button"
+                tabindex="0"
+                :aria-label="
+                  option.favorite ? $t('toolBar.unfavoriteTable') : $t('toolBar.favoriteTable')
+                "
+                @click.stop="toggleFavoriteTable(option.value)"
+                @keydown.enter.stop="toggleFavoriteTable(option.value)"
+                @keydown.space.prevent.stop="toggleFavoriteTable(option.value)"
+              />
+              {{ option.label }}
+            </span>
+          </template>
+        </SearchableSelect>
+
+        <SearchableSelect
+          v-if="props.type === 'ES_EDITOR'"
+          :model-value="indexSelectValue || ''"
+          :options="indexOptions"
+          :loading="loadingRef.index"
+          :placeholder="$t('connection.selectIndex')"
+          variant="ghost"
+          :search-threshold="0"
+          clearable
+          class="index-select"
+          @update:model-value="value => handleUpdate(value, 'INDEX')"
+          @open="isOpen => handleOpen(isOpen, 'INDEX')"
+        />
+
+        <SearchableSelect
+          v-if="props.type === 'MONGO_EDITOR'"
+          :model-value="databaseSelectValue || ''"
+          :options="databaseOptions"
+          :loading="loadingRef.database"
+          :placeholder="$t('editor.mongo.selectDatabase')"
+          variant="ghost"
+          :search-threshold="0"
+          class="index-select"
+          @update:model-value="value => handleUpdate(value, 'DATABASE')"
+          @open="isOpen => handleOpen(isOpen, 'DATABASE')"
+        />
+
+        <SearchableSelect
+          v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.MONGODB"
+          :model-value="databaseSelectValue || ''"
+          :options="databaseOptions"
+          :loading="loadingRef.database"
+          :placeholder="$t('editor.mongo.selectDatabase')"
+          variant="ghost"
+          :search-threshold="0"
+          class="index-select"
+          @update:model-value="value => handleUpdate(value, 'DATABASE')"
+          @open="isOpen => handleOpen(isOpen, 'DATABASE')"
+        />
+
+        <SearchableSelect
+          v-if="props.type === 'MONGO_EDITOR'"
+          :model-value="tableSelectValue || ''"
+          :options="collectionOptions"
+          :disabled="needsDatabase"
+          :loading="loadingRef.collection"
+          :placeholder="$t('manage.mongo.collections')"
+          variant="ghost"
+          clearable
+          class="index-select"
+          @update:model-value="value => handleUpdate(value, 'COLLECTION')"
+          @open="isOpen => handleOpen(isOpen, 'COLLECTION')"
+        />
+        <TooltipProvider
+          v-if="
+            props.type === 'ES_EDITOR' || (props.type === 'MANAGE' && isSearchConnectionComputed)
+          "
+        >
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <div class="switch-container">
+                <Switch
+                  :checked="includeSystemIndicesRef"
+                  class="action-index-switch"
+                  @update:checked="handleIncludeChange"
+                />
+                <Label class="switch-label">
+                  {{ $t('toolBar.systemIndices') }}
+                </Label>
+              </div>
+            </TooltipTrigger>
+            <TooltipContent>{{ $t('toolBar.includeSystemIndices') }}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+
+        <SearchMode
+          v-if="props.type === 'ES_EDITOR'"
+          :es-editor-mode="esEditorMode"
+          @change="handleEditorSwitch"
+        />
+        <DropdownMenu v-if="props.type === 'ES_EDITOR' && esEditorMode === 'ES_EDITOR_QUERY'">
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" size="sm" class="sample-btn">
+              <span class="i-carbon-code mr-1 h-4 w-4" />
+              {{ $t('editor.sampleQueries') }}
             </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {{ isExecuting ? $t('dialogOps.executing') : $t('dialogOps.execute') }}
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <template v-for="option in esSampleQueryOptions" :key="option.key">
+              <DropdownMenuSeparator v-if="option.type === 'divider'" />
+              <DropdownMenuItem v-else @click="handleEsSampleSelect(option.key)">
+                {{ option.label }}
+              </DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
-    <DropdownMenu v-if="props.type === 'MONGO_EDITOR'">
-      <DropdownMenuTrigger as-child>
-        <Button variant="ghost" size="sm" class="sample-btn">
-          <span class="i-carbon-code mr-1 h-4 w-4" />
-          {{ $t('editor.mongo.samples') }}
+        <div v-if="props.type === 'DYNAMO_EDITOR'" class="button-group">
+          <Button
+            :variant="activePanel.editorType === 'DYNAMO_EDITOR_UI' ? 'default' : 'ghost'"
+            size="sm"
+            class="button-group-first"
+            @click="handleEditorSwitch('DYNAMO_EDITOR_UI')"
+          >
+            <span class="i-carbon-template mr-1 h-4 w-4" />
+            {{ $t('editor.dynamo.uiQuery') }}
+          </Button>
+          <Button
+            :variant="activePanel.editorType === 'DYNAMO_EDITOR_SQL' ? 'default' : 'ghost'"
+            size="sm"
+            class="button-group-middle"
+            @click="handleEditorSwitch('DYNAMO_EDITOR_SQL')"
+          >
+            <span class="i-carbon-code mr-1 h-4 w-4" />
+            {{ $t('editor.dynamo.sqlEditor') }}
+          </Button>
+          <Button
+            :variant="activePanel.editorType === 'DYNAMO_EDITOR_CREATE_ITEM' ? 'default' : 'ghost'"
+            size="sm"
+            class="button-group-last"
+            :disabled="narrow && !tableSelectValue"
+            @click="handleEditorSwitch('DYNAMO_EDITOR_CREATE_ITEM')"
+          >
+            <span class="i-carbon-add mr-1 h-4 w-4" />
+            {{ $t('editor.dynamo.createItem') }}
+          </Button>
+        </div>
+        <p
+          v-if="narrow && props.type === 'DYNAMO_EDITOR' && !tableSelectValue"
+          class="text-xs text-muted-foreground"
+        >
+          {{ $t('editor.dynamo.selectTableFirst') }}
+        </p>
+
+        <DropdownMenu
+          v-if="props.type === 'DYNAMO_EDITOR' && activePanel.editorType === 'DYNAMO_EDITOR_SQL'"
+        >
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" size="sm" class="sample-btn">
+              <span class="i-carbon-code mr-1 h-4 w-4" />
+              {{ $t('editor.dynamo.partiql.samples') }}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem
+              v-for="option in partiqlSampleQueryOptions"
+              :key="option.key"
+              @click="handlePartiqlSampleSelect(option.key)"
+            >
+              {{ option.label }}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <div
+          v-if="props.type === 'DYNAMO_EDITOR' && activePanel.editorType === 'DYNAMO_EDITOR_SQL'"
+          class="run-button-container"
+        >
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  :disabled="!activePanel.connection || isExecuting || needsDatabase"
+                  @click="handleExecuteQuery"
+                >
+                  <span class="i-carbon-play-filled-alt h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {{ isExecuting ? $t('dialogOps.executing') : $t('dialogOps.execute') }}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
+
+        <DropdownMenu v-if="props.type === 'MONGO_EDITOR'">
+          <DropdownMenuTrigger as-child>
+            <Button variant="ghost" size="sm" class="sample-btn">
+              <span class="i-carbon-code mr-1 h-4 w-4" />
+              {{ $t('editor.mongo.samples') }}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <template v-for="option in mongoSampleQueryOptions" :key="option.key">
+              <DropdownMenuSeparator v-if="option.type === 'divider'" />
+              <DropdownMenuItem v-else @click="handleMongoSampleSelect(option.key)">
+                {{ option.label }}
+              </DropdownMenuItem>
+            </template>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <div v-if="props.type === 'MONGO_EDITOR'" class="run-button-container">
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  :disabled="!activePanel.connection"
+                  @click="handleExecuteMongoQuery"
+                >
+                  <span class="i-carbon-play-filled-alt h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{{ $t('dialogOps.execute') }}</TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
+
+        <Button
+          v-if="props.type === 'MANAGE' && isSearchConnection(connection)"
+          variant="ghost"
+          size="sm"
+          :disabled="refreshLoading"
+          @click="
+            async () => {
+              try {
+                await refreshStates();
+              } catch (err) {
+                const e = err as CustomError;
+                message.error(e.details || e.message || 'Refresh failed', {
+                  closable: true,
+                  keepAliveOnHover: true,
+                  duration: 3000,
+                });
+              }
+            }
+          "
+        >
+          <Loader2 v-if="refreshLoading" class="mr-1 h-4 w-4 animate-spin" />
+          <span v-else class="i-carbon-renew mr-1 h-4 w-4" />
+          {{ $t('manage.actions.refresh') }}
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <template v-for="option in mongoSampleQueryOptions" :key="option.key">
-          <DropdownMenuSeparator v-if="option.type === 'divider'" />
-          <DropdownMenuItem v-else @click="handleMongoSampleSelect(option.key)">
-            {{ option.label }}
-          </DropdownMenuItem>
-        </template>
-      </DropdownMenuContent>
-    </DropdownMenu>
 
-    <div v-if="props.type === 'MONGO_EDITOR'" class="run-button-container">
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              :disabled="!activePanel.connection"
-              @click="handleExecuteMongoQuery"
-            >
-              <span class="i-carbon-play-filled-alt h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{{ $t('dialogOps.execute') }}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-    </div>
+        <Button
+          v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.DYNAMODB"
+          variant="ghost"
+          size="sm"
+          @click="
+            showOptions = false;
+            emits('create-dynamo-table');
+          "
+        >
+          <span class="i-carbon-add-alt h-4 w-4" />
+          {{ $t('manage.dynamo.createTableTitle') }}
+        </Button>
 
-    <Button
-      v-if="props.type === 'MANAGE' && isSearchConnection(connection)"
-      variant="ghost"
-      size="sm"
-      :disabled="refreshLoading"
-      @click="
-        async () => {
-          try {
-            await refreshStates();
-          } catch (err) {
-            const e = err as CustomError;
-            message.error(e.details || e.message || 'Refresh failed', {
-              closable: true,
-              keepAliveOnHover: true,
-              duration: 3000,
-            });
-          }
-        }
-      "
-    >
-      <Loader2 v-if="refreshLoading" class="mr-1 h-4 w-4 animate-spin" />
-      <span v-else class="i-carbon-renew mr-1 h-4 w-4" />
-      {{ $t('manage.actions.refresh') }}
-    </Button>
+        <Button
+          v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.DYNAMODB"
+          variant="ghost"
+          size="sm"
+          @click="handleDynamoRefresh"
+        >
+          <span class="i-carbon-renew h-4 w-4" />
+          {{ $t('manage.dynamo.refresh') }}
+        </Button>
 
-    <Button
-      v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.DYNAMODB"
-      variant="ghost"
-      size="sm"
-      @click="emits('create-dynamo-table')"
-    >
-      <span class="i-carbon-add-alt h-4 w-4" />
-      {{ $t('manage.dynamo.createTableTitle') }}
-    </Button>
+        <Button
+          v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.MONGODB"
+          variant="ghost"
+          size="sm"
+          @click="
+            showOptions = false;
+            emits('create-mongo-database');
+          "
+        >
+          <span class="i-carbon-add-alt h-4 w-4" />
+          {{ $t('manage.mongo.createDatabase') }}
+        </Button>
 
-    <Button
-      v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.DYNAMODB"
-      variant="ghost"
-      size="sm"
-      @click="handleDynamoRefresh"
-    >
-      <span class="i-carbon-renew h-4 w-4" />
-      {{ $t('manage.dynamo.refresh') }}
-    </Button>
+        <Button
+          v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.MONGODB"
+          variant="ghost"
+          size="sm"
+          @click="handleMongoRefresh"
+        >
+          <span class="i-carbon-renew h-4 w-4" />
+          {{ $t('manage.mongo.refresh') }}
+        </Button>
 
-    <Button
-      v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.MONGODB"
-      variant="ghost"
-      size="sm"
-      @click="emits('create-mongo-database')"
-    >
-      <span class="i-carbon-add-alt h-4 w-4" />
-      {{ $t('manage.mongo.createDatabase') }}
-    </Button>
-
-    <Button
-      v-if="props.type === 'MANAGE' && connection?.type === DatabaseType.MONGODB"
-      variant="ghost"
-      size="sm"
-      @click="handleMongoRefresh"
-    >
-      <span class="i-carbon-renew h-4 w-4" />
-      {{ $t('manage.mongo.refresh') }}
-    </Button>
-
-    <!-- Shortcuts Help Button for Editor contexts -->
-    <div
-      v-if="
-        props.type === 'ES_EDITOR' ||
-        props.type === 'DYNAMO_EDITOR' ||
-        props.type === 'MONGO_EDITOR'
-      "
-      class="help-button-container"
-      :class="{ 'push-right': !showRunButton }"
-    >
-      <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="$t('shortcuts.title')"
-              @click="showShortcutsDialog = !showShortcutsDialog"
-            >
-              <span class="i-carbon-keyboard h-4 w-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {{ $t('shortcuts.title') }}
-            <span class="shortcut-hint">({{ cmdKey }}+Shift+/)</span>
-          </TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-
-      <ShortcutsHelpDialog v-model:open="showShortcutsDialog" :editor-type="props.type" />
-    </div>
+        <!-- Shortcuts Help Button for Editor contexts -->
+        <div
+          v-if="
+            props.type === 'ES_EDITOR' ||
+            props.type === 'DYNAMO_EDITOR' ||
+            props.type === 'MONGO_EDITOR'
+          "
+          class="help-button-container"
+          :class="{ 'push-right': !showRunButton }"
+        >
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  :aria-label="$t('shortcuts.title')"
+                  @click="
+                    showOptions = false;
+                    showShortcutsDialog = !showShortcutsDialog;
+                  "
+                >
+                  <span class="i-carbon-keyboard h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                {{ $t('shortcuts.title') }}
+                <span class="shortcut-hint">({{ cmdKey }}+Shift+/)</span>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        </div>
+      </div>
+    </Teleport>
+    <ShortcutsHelpDialog
+      v-if="props.type !== 'MANAGE'"
+      v-model:open="showShortcutsDialog"
+      :editor-type="props.type"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
+import { connectionLabel } from '@/common/workspace';
 import { SearchMode } from '@/components/workspace';
 import { TargetBadge } from '@/components/connection-safety';
-import { useNow, useIntervalFn } from '@vueuse/core';
+import { useElementSize, useNow, useIntervalFn } from '@vueuse/core';
 import { platform } from '@tauri-apps/plugin-os';
 import { storeToRefs } from 'pinia';
-import { Loader2 } from '@lucide/vue';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { isMobile } from '@/mobile/platform';
+import { Database, ShieldAlert, ChevronDown, Play, Ellipsis, Loader2 } from '@lucide/vue';
 import {
   connectionAuth,
   useClusterManageStore,
@@ -380,7 +506,7 @@ import {
 } from '../store';
 import { useDynamoManageStore } from '../store/dynamoManageStore';
 import { useLang } from '../lang';
-import { CustomError, buildConnectRouteQuery, resolveEsEditorMode } from '../common';
+import { CustomError, resolveEsEditorMode } from '../common';
 import { esSampleQueries, configureDynamicOptions } from '../common/monaco';
 import { mongoSampleQueries } from '../common/monaco/mongodb';
 import { useMessageService } from '@/composables';
@@ -389,7 +515,7 @@ import { SearchableSelect } from '@/components/ui/combobox';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 const props = defineProps({ type: { type: String, default: undefined } });
-const router = useRouter();
+
 const emits = defineEmits([
   'insert-sample-query',
   'insert-partiql-sample',
@@ -399,6 +525,7 @@ const emits = defineEmits([
   'refresh-mongo-manage',
   'create-mongo-database',
   'execute-mongo-query',
+  'execute-search-query',
 ]);
 
 const message = useMessageService();
@@ -442,17 +569,6 @@ const showRunButton = computed(() => {
 
 const esEditorMode = computed(() => resolveEsEditorMode(activePanel.value.editorType));
 
-const syncEsConnectUrl = () => {
-  if (props.type !== 'ES_EDITOR') return;
-  router.replace({
-    path: '/connect',
-    query: buildConnectRouteQuery({
-      index: indexSelectValue.value,
-      editorType: esEditorMode.value,
-    }),
-  });
-};
-
 const loadingRef = ref({
   connection: false,
   index: false,
@@ -462,7 +578,7 @@ const loadingRef = ref({
 });
 
 const includeSystemIndicesRef = ref(false);
-const isExecuting = ref(false);
+const isExecuting = computed(() => !!activePanel.value.running);
 const showShortcutsDialog = ref(false);
 
 // Called by parent when editor emits toggle-shortcuts-dialog
@@ -524,19 +640,7 @@ const tableSelectValue = computed(() => {
 
 const connectionOptions = computed(() =>
   connections.value
-    .map(c => {
-      const suffix = connections.value.some(other => other.id !== c.id && other.name === c.name)
-        ? [
-            'region' in c && c.region,
-            c.environmentLabel,
-            'auth' in c && c.auth && 'accountId' in c.auth && c.auth.accountId,
-            c.id,
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        : '';
-      return { label: suffix ? c.name + ' · ' + suffix : c.name, value: String(c.id) };
-    })
+    .map(c => ({ label: connectionLabel(c, connections.value), value: String(c.id) }))
     .sort((a, b) => a.label.localeCompare(b.label)),
 );
 
@@ -588,7 +692,11 @@ const tableOptions = computed(() => {
   }));
 });
 
+const needsDatabase = computed(
+  () => props.type === 'MONGO_EDITOR' && activePanel.value.needsDatabaseSelection,
+);
 const databaseSelectValue = computed(() => {
+  if (needsDatabase.value) return '';
   const conn = props.type === 'MANAGE' ? connection.value : activePanel?.value?.connection;
   if (!conn || conn.type !== DatabaseType.MONGODB) return '';
   const mongoConn = conn as MongoDBConnection;
@@ -604,6 +712,96 @@ const databaseOptions = computed(() => {
     value: d.name,
   }));
 });
+
+const toolbar = ref<HTMLElement>();
+const destination = ref<HTMLElement>();
+const { width: toolbarWidth } = useElementSize(toolbar, {
+  width: isMobile ? window.innerWidth : 0,
+  height: 0,
+});
+const narrow = computed(
+  () => toolbarWidth.value > 0 && toolbarWidth.value < (props.type === 'DYNAMO_EDITOR' ? 940 : 790),
+);
+const showOptions = ref(false);
+watch(narrow, value => {
+  if (!value) showOptions.value = false;
+});
+const targetConnection = computed(() =>
+  props.type === 'MANAGE' ? connection.value : activePanel.value.connection,
+);
+const protectedTarget = computed(
+  () =>
+    targetConnection.value?.environment === 'production' ||
+    targetConnection.value?.readOnly ||
+    targetConnection.value?.protectedMode,
+);
+const collectionOptions = computed(() => {
+  const c = targetConnection.value;
+  return c?.type === DatabaseType.MONGODB
+    ? (c.collections ?? []).map(({ name }) => ({ label: name, value: name }))
+    : [];
+});
+const summary = computed(() => {
+  const c = targetConnection.value;
+  const name = connectionOptions.value.find(o => o.value === String(c?.id))?.label ?? c?.name;
+  if (!c) return lang.t('connection.selectConnection');
+  const selection =
+    c.type === DatabaseType.MONGODB
+      ? [
+          needsDatabase.value ? lang.t('editor.mongo.selectDatabase') : databaseSelectValue.value,
+          tableSelectValue.value,
+        ]
+      : c.type === DatabaseType.DYNAMODB
+        ? [tableSelectValue.value]
+        : [props.type === 'ES_EDITOR' ? indexSelectValue.value : undefined];
+  return [name, ...selection].filter(Boolean).join(' / ');
+});
+const mode = computed(() => {
+  if (props.type === 'ES_EDITOR')
+    return lang.t(
+      esEditorMode.value === 'ES_EDITOR_QUERY' ? 'editor.es.query' : 'editor.es.browse',
+    );
+  if (props.type !== 'DYNAMO_EDITOR') return '';
+  return activePanel.value.editorType === 'DYNAMO_EDITOR_SQL'
+    ? 'PartiQL'
+    : lang.t(
+        activePanel.value.editorType === 'DYNAMO_EDITOR_CREATE_ITEM'
+          ? 'editor.dynamo.createItem'
+          : 'editor.dynamo.uiQuery',
+      );
+});
+const canRun = computed(
+  () =>
+    showRunButton.value || (props.type === 'ES_EDITOR' && esEditorMode.value === 'ES_EDITOR_QUERY'),
+);
+const summaryLabel = ref<HTMLElement>();
+const reviewTarget = ref(false);
+const cannotRun = computed(
+  () =>
+    !canRun.value ||
+    !activePanel.value.connection ||
+    isExecuting.value ||
+    needsDatabase.value ||
+    Object.values(loadingRef.value).some(Boolean),
+);
+watch(
+  [activePanel, () => activePanel.value.connection?.revision, summary, narrow, cannotRun],
+  () => {
+    reviewTarget.value = false;
+  },
+);
+const requestRun = () => {
+  const label = summaryLabel.value;
+  if (!label || label.scrollWidth > label.clientWidth) reviewTarget.value = true;
+  else run();
+};
+const run = () => {
+  if (cannotRun.value) return;
+  reviewTarget.value = false;
+  if (props.type === 'ES_EDITOR') emits('execute-search-query');
+  else if (props.type === 'DYNAMO_EDITOR') handleExecuteQuery();
+  else handleExecuteMongoQuery();
+};
 
 const esSampleQueryOptions = computed(() => {
   const selected = activePanel.value?.connection;
@@ -736,17 +934,20 @@ const mongoSampleQueryOptions = computed(() => [
 const handleEsSampleSelect = (key: string) => {
   const query = esSampleQueries[key as keyof typeof esSampleQueries];
   if (query) {
+    showOptions.value = false;
     emits('insert-sample-query', query);
   }
 };
 
 const handlePartiqlSampleSelect = (key: string) => {
+  showOptions.value = false;
   emits('insert-partiql-sample', key);
 };
 
 const handleMongoSampleSelect = (key: string) => {
   const query = mongoSampleQueries[key as keyof typeof mongoSampleQueries];
   if (query) {
+    showOptions.value = false;
     emits('insert-sample-query', query);
   }
 };
@@ -919,6 +1120,16 @@ const handleUpdate = async (
       ...(selectedConnection as MongoDBConnection),
       activeDatabase: value,
     };
+    if (props.type !== 'MANAGE') {
+      const target = activePanel.value;
+      if (!value) return;
+      target.needsDatabaseSelection = false;
+      target.connection = { ...mongoConn, collections: [] };
+      target.activeTable = undefined;
+      target.queryResult = undefined;
+      target.queryError = undefined;
+      return;
+    }
     const saved = await connectionStore.saveConnection(mongoConn);
     if (!saved.success) {
       message.error(saved.message, { closable: true, keepAliveOnHover: true, duration: 3000 });
@@ -926,11 +1137,7 @@ const handleUpdate = async (
     }
     const savedConn =
       connections.value.find(c => String(c.id) === String(mongoConn.id)) ?? mongoConn;
-    if (props.type === 'MANAGE') {
-      setConnection(savedConn);
-    } else if (String(tabStore.activePanel?.connection?.id) === String(savedConn.id)) {
-      tabStore.activePanel.connection = savedConn;
-    }
+    setConnection(savedConn);
   } else {
     const selectedConnection = ['ES_EDITOR', 'DYNAMO_EDITOR'].includes(props.type ?? '')
       ? activePanel.value.connection
@@ -943,16 +1150,13 @@ const handleUpdate = async (
       });
       return;
     }
-    // Deselect when the clear button emits '' or the selected index is re-clicked
-    if (
-      isSearchConnection(selectedConnection) &&
-      (value === '' || value === indexSelectValue.value)
-    ) {
-      await clearActiveIndex(selectedConnection);
-    } else {
-      await selectIndex(selectedConnection, value);
+    try {
+      if (isSearchConnection(selectedConnection) && (!value || value === indexSelectValue.value))
+        await clearActiveIndex(selectedConnection);
+      else await selectIndex(selectedConnection, value);
+    } catch (error) {
+      message.error((error as CustomError).details || String(error));
     }
-    syncEsConnectUrl();
   }
 };
 
@@ -999,8 +1203,9 @@ const handleEditorSwitch = async (
     | 'ES_EDITOR_QUERY'
     | 'ES_EDITOR_BROWSE',
 ) => {
+  showOptions.value = false;
   activePanel.value.editorType = value;
-  syncEsConnectUrl();
+
   if (value === 'ES_EDITOR_BROWSE' && !indexSelectValue.value) {
     message.warning(lang.t('editor.es.selectIndexFirst'), {
       closable: true,
@@ -1011,6 +1216,83 @@ const handleEditorSwitch = async (
 </script>
 
 <style scoped>
+.toolbar-options {
+  display: contents;
+}
+.toolbar-options.options-hidden,
+.toolbar-destination .run-button-container {
+  display: none;
+}
+.tool-bar-container.toolbar-compact {
+  padding-inline: 4px;
+  gap: 4px;
+  overflow: visible;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.tool-bar-container.toolbar-touch {
+  height: 52px;
+}
+.tool-bar-container.toolbar-touch button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.tool-bar-container.toolbar-compact .target-summary {
+  display: flex;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  justify-content: start;
+  padding-inline: 8px;
+}
+.compact-mode {
+  min-width: 0;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.toolbar-destination .toolbar-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+  font-size: var(--font-size-body);
+}
+.toolbar-destination .toolbar-options :is(.index-select, .connection-select) {
+  width: 100%;
+  max-width: none;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  padding-inline: 10px;
+}
+.toolbar-destination
+  .toolbar-options
+  :is(.sample-btn, .switch-container, .button-group, .help-button-container, .search-mode) {
+  margin: 0;
+}
+.toolbar-destination .toolbar-options :is(.button-group, .search-mode) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.toolbar-destination .toolbar-options :is(.button-group, .search-mode) :deep(button) {
+  flex: 1;
+  border-radius: var(--radius);
+  white-space: normal;
+  height: auto;
+}
+.toolbar-destination .toolbar-options button {
+  white-space: normal;
+  min-height: 32px;
+  max-width: 100%;
+}
+.toolbar-destination .toolbar-options .switch-container {
+  min-height: 36px;
+}
+.toolbar-destination .toolbar-options .help-button-container {
+  justify-content: flex-end;
+}
+
 .tool-bar-container {
   width: 100%;
   height: 36px;

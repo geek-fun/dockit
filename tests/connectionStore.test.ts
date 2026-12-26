@@ -2368,3 +2368,83 @@ describe('connection list view state', () => {
     expect(store.listFilter).toBe('prod');
   });
 });
+
+describe('workspace search target isolation', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+  const setup = async () => {
+    const { useTabStore } = await import('../src/store/tabStore');
+    const { loadHttpClient } = await import('../src/datasources');
+    const profile = {
+      id: 3,
+      name: 'Catalog',
+      type: DatabaseType.ELASTICSEARCH,
+      revision: 'first',
+      host: 'https://example.invalid',
+      port: 443,
+      activeIndex: { index: 'default' },
+    } as ElasticsearchConnection;
+    const store = useConnectionStore();
+    store.connections = [profile];
+    const panel = {
+      connection: {
+        ...profile,
+        clusterUuid: 'detected',
+        activeIndex: { index: 'orders' },
+      } as ElasticsearchConnection,
+    };
+    const tabs = {
+      activePanel: panel,
+      updateActiveConnection: (c: ElasticsearchConnection) => {
+        tabs.activePanel.connection = c;
+      },
+    };
+    vi.mocked(useTabStore).mockImplementation(
+      () => tabs as unknown as ReturnType<typeof useTabStore>,
+    );
+    const get = vi.fn();
+    vi.mocked(loadHttpClient).mockReturnValue({ get } as unknown as ReturnType<
+      typeof loadHttpClient
+    >);
+    return { store, profile, panel, tabs, get };
+  };
+  afterEach(async () => {
+    const { useTabStore } = await import('../src/store/tabStore');
+    vi.mocked(useTabStore).mockImplementation(
+      () => ({ activePanel: null }) as unknown as ReturnType<typeof useTabStore>,
+    );
+  });
+  it('keeps a fresh tab on its own index when the saved profile has no cluster metadata', async () => {
+    const { store, panel, get } = await setup();
+    get.mockResolvedValue([{ index: 'orders' }]);
+    await store.fetchIndices(panel.connection);
+    expect(panel.connection.clusterUuid).toBe('detected');
+    expect(panel.connection.activeIndex?.index).toBe('orders');
+  });
+  it('ignores background index discovery after switching to a sibling on the same connection', async () => {
+    const { store, panel, tabs, get } = await setup();
+    get.mockResolvedValue([{ index: 'orders' }]);
+    const pending = store.fetchIndices(panel.connection);
+    const other = { ...panel.connection, activeIndex: undefined };
+    tabs.activePanel = { connection: other };
+    await pending;
+    expect(tabs.activePanel.connection).toBe(other);
+    expect(tabs.activePanel.connection.activeIndex).toBeUndefined();
+  });
+  it('can select an index before discovery and does not change the saved default', async () => {
+    const { store, panel, get, profile } = await setup();
+    get.mockResolvedValue({});
+    await store.selectIndex(panel.connection, 'inventory');
+    expect(panel.connection.activeIndex?.index).toBe('inventory');
+    expect(panel.connection.clusterUuid).toBe('detected');
+    expect(profile.activeIndex?.index).toBe('default');
+    await store.clearActiveIndex(panel.connection);
+    expect(panel.connection.activeIndex).toBeUndefined();
+    expect(profile.activeIndex?.index).toBe('default');
+  });
+  it('rejects a clear from a stale tab without changing a revised connection', async () => {
+    const { store, panel, profile } = await setup();
+    profile.revision = 'changed';
+    await expect(store.clearActiveIndex(panel.connection)).rejects.toMatchObject({ status: 409 });
+    expect(profile.activeIndex?.index).toBe('default');
+  });
+});

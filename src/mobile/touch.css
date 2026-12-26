@@ -2,6 +2,8 @@
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   --tap: 44px;
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -18,7 +20,7 @@
   touch-action: manipulation;
 }
 .touch-app :is(button, .ui-pressable):active:not(:disabled) {
-  opacity: .72;
+  opacity: 0.72;
 }
 .touch-app :is(input, textarea, select):not([type='checkbox'], [type='radio'], .inputarea) {
   font-size: max(16px, 1em);
@@ -61,24 +63,6 @@
   width: 40px;
   height: var(--tap);
 }
-@media (max-width: 850px) {
-  .touch-app .app-main-track {
-    position: relative;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-  .touch-app .app-utility-pane {
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: min(100%, 420px);
-    z-index: 10;
-    background-color: hsl(var(--background));
-  }
-  .touch-app .app-shell:not(.app-shell--pane-open) .app-utility-pane {
-    visibility: hidden;
-    pointer-events: none;
-  }
-}
 @media (max-width: 600px) {
   .touch-app [role='dialog'] .grid-cols-4 {
     grid-template-columns: minmax(0, 1fr);
@@ -97,83 +81,19 @@
 .touch-app .connection-list-container {
   position: relative;
 }
-.touch-app .floating-menu-container {
-  position: absolute;
-  right: 24px;
-  bottom: 24px;
-  max-height: calc(100% - 32px);
-  z-index: 3;
-}
-.touch-app .secondary-buttons {
-  overflow-y: auto;
-  flex-shrink: 1;
-  padding: 4px;
-}
-.touch-app .floating-button {
-  flex-shrink: 0;
-}
-.touch-app .tabs-list > .tab-trigger-wrapper.tab-home {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  background: hsl(var(--muted));
-}
-.touch-app .tabs-list > .tab-home:has([aria-selected='true']) {
-  background: hsl(var(--card));
-}
-.touch-app .tabs-list:has(.tab-home [aria-selected='true']) .tabs-liquid-pill {
-  visibility: hidden;
-}
-.touch-app .tabs-list .tab-trigger {
-  height: var(--tap);
-}
-.touch-app .tab-home .tab-trigger {
-  width: var(--tap);
-  padding: 0;
-}
-.touch-app .tab-trigger-closable {
-  padding-right: var(--tap);
-}
-.touch-app .tab-close-btn {
-  right: 0;
-}
-.touch-app .tab-close-btn svg {
-  width: 14px;
-  height: 14px;
-}
 .touch-app .tool-bar-container {
   overflow-x: auto;
 }
 .touch-app .tool-bar-container > * {
   flex-shrink: 0;
 }
-@media (max-width: 760px) {
-  .touch-app .setting-container > div {
-    flex-direction: column;
-  }
-  .touch-app .setting-tabs-list {
-    width: 100%;
-    height: auto;
-    flex-direction: row;
-    flex-shrink: 0;
-    border-right: 0;
-    border-bottom: 1px solid hsl(var(--border));
-  }
-  .touch-app .setting-tabs-list [role='tab'] {
-    width: auto;
-    padding-inline: 10px;
-  }
-  .touch-app .setting-tabs-list + div > div {
-    padding: 12px;
-  }
-  .touch-app .connection-toolbar {
-    flex-wrap: wrap;
-    height: auto;
-  }
-  .touch-app .toolbar-right {
-    min-width: 0;
-    max-width: 100%;
-  }
+.touch-compact .connection-toolbar {
+  flex-wrap: wrap;
+  height: auto;
+}
+.touch-compact .connection-toolbar .toolbar-right {
+  min-width: 0;
+  max-width: 100%;
 }
 .touch-app [role='dialog']:focus {
   outline: none;
@@ -197,11 +117,6 @@
 .touch-app .tab-pane-container {
   position: relative;
 }
-.touch-app .app-main .floating-menu-container {
-  position: absolute;
-  bottom: 20px;
-  right: 20px;
-}
 .touch-app .left-aside .icon-item {
   width: 100%;
   margin: 4px 0;
@@ -212,27 +127,48 @@
 .touch-app .left-aside .samll-nav {
   flex-shrink: 0;
 }
-@media (max-width: 767px) {
-  .touch-app .app-shell--leading-collapsed {
-    --app-leading-min-width: 86px;
-  }
-  .touch-app .app-shell .data-studio-body {
-    position: relative;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .touch-app #data-studio-sidebar {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: min(100%, 260px);
-    z-index: 2;
-    background: hsl(var(--chrome, var(--background)));
-    border-right: 1px solid hsl(var(--border));
-  }
-  .touch-app #data-studio-sidebar[aria-hidden='true'] {
-    visibility: hidden;
-  }
+.touch-compact .app-shell .data-studio-body {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+.touch-compact #data-studio-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(100%, 260px);
+  z-index: 2;
+  background: hsl(var(--chrome, var(--background)));
+  border-right: 1px solid hsl(var(--border));
+}
+.touch-compact #data-studio-sidebar[aria-hidden='true'] {
+  visibility: hidden;
 }
 
+.touch-app .app-shell.app-shell--leading-split {
+  --app-leading-min-width: calc(4 * var(--tap) + 24px);
+}
+.touch-app #app-pane-header-actions {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.touch-app #app-pane-header-actions .clear-btn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: var(--tap);
+}
+.touch-compact .app-shell .app-main-bar--split {
+  grid-template-columns: 104px minmax(0, 1fr);
+  padding-inline: 0;
+}
+.touch-compact .app-main-bar--split :is(.app-main-bar-main, .app-main-bar-leading) {
+  padding-inline: 4px;
+}
+.touch-compact .app-main-bar--split .app-main-bar-main {
+  border-top-left-radius: 0;
+}
+.touch-compact #app-main-bar-title {
+  flex: 1;
+}
 /* Keep the WebKit insertion handle away from Monaco's touch targets, except during IME input. */
 @supports (-webkit-touch-callout: none) {
   .touch-app .monaco-editor textarea.inputarea:not(.ime-input) {
@@ -275,4 +211,367 @@
 }
 .touch-app .editor-selection-grip[data-side='start']::after {
   top: 16px;
+}
+
+.touch-app .app-main-bar,
+.touch-app .app-utility-pane-header {
+  height: 52px;
+  padding-inline: 6px;
+}
+.touch-app :is(.app-main-bar, .app-utility-pane-header) button:not([hidden]),
+.touch-app
+  [role='dialog']
+  :is(button, input:not([type='checkbox'], [type='radio'], .inputarea), select, [role='tab']):not(
+    [hidden],
+    [role='switch'],
+    [role='checkbox'],
+    [role='radio']
+  ),
+.touch-app [role='alertdialog'] button {
+  min-height: var(--tap);
+}
+.touch-app :is(.app-main-bar, .app-utility-pane-header) button:not([hidden]) {
+  min-width: var(--tap);
+}
+.touch-app .app-main-bar [role='tablist'] {
+  overflow: visible;
+}
+.touch-app .app-main-bar .current[role='tab'] {
+  flex-shrink: 1;
+}
+.touch-app .app-main-bar .strip-close {
+  margin-right: 0;
+}
+.touch-app .app-main-bar .tab-wrap {
+  max-width: min(260px, 100%);
+}
+.touch-app .app-main-bar .tab-trigger {
+  flex-shrink: 1;
+}
+.touch-compact .app-main-bar #workspace-menu {
+  margin-left: 4px;
+}
+.touch-compact .app-shell .app-main-track .app-utility-pane {
+  width: 100%;
+  z-index: 12;
+}
+.touch-compact .app-shell .utility-resize-handle {
+  display: none;
+}
+.touch-compact .app-shell .app-main,
+.touch-compact .app-shell .app-utility-pane-surface {
+  border-radius: 0;
+}
+.touch-app .app-shell .connection-toolbar {
+  padding: 8px 12px;
+}
+.touch-app .app-shell .connection-toolbar :is(button, input) {
+  min-height: var(--tap);
+}
+.touch-compact .app-shell .connection-toolbar .toolbar-right {
+  order: 3;
+  width: 100%;
+  margin-left: 0;
+}
+.touch-compact .app-shell .connection-toolbar .filter-input-wrapper {
+  max-width: none;
+  min-width: 0;
+}
+.touch-compact .app-shell .connection-toolbar .toolbar-left {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+}
+.touch-compact .app-shell .connection-toolbar .connections-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.touch-app [data-mobile-overlay='page'] {
+  background: hsl(var(--background));
+  animation: none;
+}
+.touch-app [role='dialog'][data-mobile-surface] {
+  --edge-left: env(safe-area-inset-left, 0px);
+  --edge-right: env(safe-area-inset-right, 0px);
+  transform: none;
+  translate: none;
+  transition: none;
+  inset-inline: var(--edge-left) var(--edge-right);
+  width: auto;
+  max-width: none;
+  max-height: calc(var(--touch-height) - var(--safe-top) - var(--safe-bottom));
+  overscroll-behavior: contain;
+  overflow: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  animation: none;
+}
+.touch-app [role='dialog'][data-mobile-surface='sheet'] {
+  top: auto;
+  bottom: calc(100% - var(--touch-height) - var(--touch-top));
+  padding: 16px 16px calc(16px + var(--safe-bottom));
+  border-radius: 16px 16px 0 0;
+  max-height: calc(var(--touch-height) - var(--safe-top) - 12px);
+  gap: 8px;
+}
+.touch-app [role='dialog'][data-mobile-surface='sheet'] [data-dialog-header] {
+  padding-block: 3px 10px;
+}
+.touch-app [role='dialog'][data-mobile-surface='page'] {
+  top: calc(var(--touch-top) + var(--safe-top));
+  height: calc(var(--touch-height) - var(--safe-top) - var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 0 16px 20px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  scroll-padding-block: 68px 28px;
+  isolation: isolate;
+}
+.touch-app [data-mobile-surface='page'] > :not(.sr-only, .task-header) {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.touch-app [data-mobile-surface='page'] .task-header {
+  position: sticky;
+  flex: none;
+  width: calc(100% + 32px);
+  top: 0;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 52px;
+  margin-inline: -16px;
+  max-width: none;
+  padding: 4px 8px;
+  background: hsl(var(--background));
+  border-bottom: 1px solid hsl(var(--border));
+}
+.task-back {
+  display: grid;
+  place-items: center;
+  min-width: var(--tap);
+  background: none;
+  color: hsl(var(--foreground));
+  border: 0;
+  border-radius: var(--radius);
+}
+.task-title {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 4px;
+}
+.task-title :is(h1, h2, h3) {
+  margin: 0;
+  padding: 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.task-action:empty {
+  display: none;
+}
+.task-action button {
+  background: transparent;
+  color: hsl(var(--primary-action));
+  box-shadow: none;
+  font-weight: 600;
+  padding-inline: 8px;
+  white-space: normal;
+}
+.touch-app [data-mobile-surface='page'] [data-dialog-header] > button.absolute,
+.touch-app [data-mobile-surface='page'] [data-task-cancel],
+.touch-app [data-mobile-surface='page'] [data-dialog-header]:not(:has(> :not(button.absolute))) {
+  display: none;
+}
+.touch-app [data-mobile-surface='page'] [data-dialog-footer] {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 0;
+}
+.touch-app
+  [data-mobile-surface='page']
+  [data-dialog-footer]:not(:has(button:not([data-task-cancel]))) {
+  display: none;
+}
+.touch-app
+  [data-mobile-surface='page']
+  :is(input, select, textarea, .grid > *, .flex > div):not(.task-header) {
+  min-width: 0;
+  max-width: 100%;
+}
+.touch-app [data-mobile-surface='page'] :is(.grid-cols-2, .grid-cols-3, .grid-cols-4) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.touch-app [data-mobile-surface='page'] [class*='col-span-'] {
+  grid-column: auto;
+}
+.touch-app [data-mobile-surface='page'] .modal-content {
+  max-height: none;
+  overflow: visible;
+}
+.touch-app [data-mobile-surface='page'] .modal-content form {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.touch-app [data-mobile-surface='page'] :is(.modal-content, .space-y-4) label {
+  font-size: var(--font-size-form);
+}
+.touch-app [data-mobile-surface='page'] button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -3px;
+}
+
+.touch-compact .connection-list-body .connection-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 6px;
+  min-height: 0;
+  padding: 12px 8px 12px 12px;
+}
+.touch-compact .connection-card .card-top {
+  margin: 0;
+  align-self: start;
+}
+.touch-compact .connection-card .card-info {
+  margin: 0;
+  min-width: 0;
+}
+.touch-compact .connection-card .card-badges {
+  grid-column: 2/-1;
+  grid-row: 2;
+}
+.touch-compact .connection-card .card-actions {
+  grid-column: 3;
+  grid-row: 1;
+  gap: 0;
+}
+.touch-app .connection-card .card-actions button {
+  width: var(--tap);
+  height: var(--tap);
+}
+.touch-app .connection-card .type-badge {
+  color: hsl(var(--primary-action));
+}
+.touch-app [data-mobile-surface='page'] [data-dialog-footer] {
+  position: sticky;
+  bottom: -20px;
+  z-index: 4;
+  background: hsl(var(--background));
+  padding-block: 8px;
+  border-top: 1px solid hsl(var(--border));
+}
+.touch-app [data-mobile-surface='page'] .task-header {
+  max-width: calc(100% + 32px);
+}
+.touch-app [data-mobile-surface='page'] .task-title [class*='pr-'] {
+  padding-right: 0;
+}
+.touch-app [data-mobile-surface='page'] [data-dialog-footer] button:not([data-task-cancel]) {
+  height: auto;
+  white-space: normal;
+}
+.touch-app [data-mobile-surface='page'] [data-dialog-footer] button:only-child {
+  flex: 1;
+}
+.touch-app [data-mobile-surface='page'] .modal-content hr {
+  border-color: hsl(var(--border));
+}
+.touch-app [data-mobile-surface='page'] .modal-content,
+.touch-app [data-mobile-surface='page'] .modal-content form {
+  width: 100%;
+}
+.touch-app [data-mobile-surface='page'] [data-dialog-footer]:empty {
+  display: none;
+}
+.touch-app [data-mobile-surface='page'] [role='tablist'] {
+  height: auto;
+  min-height: 44px;
+}
+.touch-app [data-mobile-surface='page'] [role='tab'] {
+  flex-shrink: 1;
+}
+.touch-app [data-mobile-surface='page'] .task-header .task-action {
+  max-width: 45%;
+}
+
+@media (max-width: 359px) {
+  .touch-app
+    [data-mobile-surface='page']
+    .modal-content
+    form
+    [style*='grid-template-columns']
+    > [style*='grid-column'] {
+    grid-column: 1 / -1 !important;
+  }
+}
+.touch-app [data-mobile-surface='page'] .document-editor {
+  height: auto;
+  min-height: 160px;
+  flex: 1 0 160px;
+}
+.touch-app [data-mobile-surface='page'] .modal-content .border-t {
+  border-color: hsl(var(--border));
+}
+.touch-app .app-shell .connection-list-body {
+  gap: 12px;
+}
+.touch-compact .app-shell .connection-list-body {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  padding: 12px;
+  gap: 8px;
+}
+.touch-app
+  :is(.result-panel .result-header, .result-pagination, .result-error-header, .es-result-actions)
+  button {
+  min-height: var(--tap);
+  min-width: var(--tap);
+}
+.touch-compact .result-panel .result-header,
+.touch-compact .result-panel .result-header-left,
+.touch-compact .result-panel .result-header-right {
+  gap: 0;
+}
+.touch-compact .result-panel .result-header {
+  padding: 0 4px;
+  border-bottom: 1px solid var(--workspace-divider);
+}
+.touch-compact .result-panel .header-divider,
+.touch-compact .result-panel .pagination-divider {
+  display: none;
+}
+.touch-compact .result-panel .result-pagination {
+  gap: 0 8px;
+  padding: 4px 8px;
+}
+.touch-compact .result-pagination .meta-summary {
+  flex: 1;
+  padding: 0;
+}
+.touch-compact .result-panel .pagination-right {
+  display: contents;
+}
+.touch-compact .result-panel .pagination-controls {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  overflow-x: auto;
+}
+.touch-compact .result-pagination .result-count {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

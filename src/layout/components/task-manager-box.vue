@@ -4,6 +4,7 @@
     <Teleport to="#app-pane-header-actions" defer>
       <button
         class="clear-btn ui-pressable"
+        :title="$t('taskManager.clearCompleted')"
         :disabled="!hasDismissable"
         @click="importExportStore.clearCompletedTasks()"
       >

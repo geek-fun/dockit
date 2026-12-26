@@ -51,8 +51,12 @@ export const useDynamoItemForm = (
   };
 
   watch(
-    [() => connection()?.id, tableName, revision],
-    async ([id, name], [previousId, previousName], onCleanup) => {
+    [() => connection()?.id, tableName, revision, () => connection()?.revision],
+    async (
+      [id, name, , connectionRevision],
+      [previousId, previousName, , previousRevision],
+      onCleanup,
+    ) => {
       let current = true;
       let skeletonTimer: ReturnType<typeof setTimeout> | undefined;
       onCleanup(() => {
@@ -60,7 +64,7 @@ export const useDynamoItemForm = (
         clearTimeout(skeletonTimer);
       });
       if (table.value && previousId !== undefined && previousName) {
-        drafts.set(JSON.stringify([previousId, previousName]), {
+        drafts.set(JSON.stringify([previousId, previousName, previousRevision]), {
           table: table.value,
           form: form.value,
         });
@@ -82,7 +86,10 @@ export const useDynamoItemForm = (
         if (!hasTableKeyMetadata(loaded))
           throw new Error(`Table ${name} has no primary key metadata`);
         table.value = loaded;
-        form.value = restoreDraft(loaded!, drafts.get(JSON.stringify([id, name])));
+        form.value = restoreDraft(
+          loaded!,
+          drafts.get(JSON.stringify([id, name, connectionRevision])),
+        );
       } catch (error) {
         if (current) schemaError.value = error;
       } finally {

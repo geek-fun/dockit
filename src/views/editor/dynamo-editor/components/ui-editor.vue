@@ -1,11 +1,17 @@
 <template>
-  <SplitPane v-model:size="editorSize" direction="vertical" class="ui-editor">
+  <SplitPane
+    v-model:size="editorSize"
+    editor
+    :running="busy"
+    direction="vertical"
+    class="ui-editor"
+  >
     <template #1>
       <Card class="query-container">
-        <CardContent class="p-4 h-full overflow-hidden">
+        <CardContent class="query-fields p-4 h-full overflow-hidden">
           <Form class="query-form">
             <!-- First row with partition and sort key -->
-            <Grid :cols="24" :x-gap="12">
+            <Grid class="query-row" :cols="24" :x-gap="12">
               <GridItem :span="8">
                 <FormItem :label="$t('editor.dynamo.selectIndex')">
                   <TooltipProvider v-if="indexSelectDisabled">
@@ -118,6 +124,7 @@
                     <Grid
                       v-for="(item, index) in dynamoQueryForm.formFilterItems"
                       :key="index"
+                      class="query-row filter-row"
                       :cols="24"
                       :x-gap="12"
                     >
@@ -233,11 +240,11 @@
               </template>
             </span>
           </div>
-          <Button variant="outline" @click="handleReset">
+          <Button variant="outline" :disabled="busy" @click="handleReset">
             {{ $t('dialogOps.reset') }}
           </Button>
-          <Button :disabled="!validationPassed || loadingRef.queryResult" @click="queryToDynamo">
-            <Loader2 v-if="loadingRef.queryResult" class="mr-2 h-4 w-4 animate-spin" />
+          <Button :disabled="!validationPassed || busy" @click="queryToDynamo">
+            <Loader2 v-if="busy" class="mr-2 h-4 w-4 animate-spin" />
             {{ $t('dialogOps.execute') }}
           </Button>
         </CardFooter>
@@ -247,8 +254,9 @@
       <ResultPanel
         v-if="dynamoData.queryData.showResultPanel"
         :columns="displayColumns"
+        :error="dynamoData.queryData.errorMessage"
         :data="dynamoData.queryData.data ?? []"
-        :loading="loadingRef.queryResult"
+        :loading="busy"
         :pagination="{
           mode: 'cursor',
           page: queryPagination.page,
@@ -266,7 +274,7 @@
             size="sm"
             variant="outline"
             class="h-7"
-            :disabled="!!activeConnection?.readOnly || loadingRef.queryResult"
+            :disabled="!!activeConnection?.readOnly || busy"
             @click="bulkOpen = true"
           >
             {{ $t('connection.safety.review') }} · {{ selectedRows.length }}
@@ -353,7 +361,7 @@
     v-model:show="showEditModal"
     :item="editingItem"
     :target="[activeConnection?.name, activePanel?.activeTable].filter(Boolean).join(' · ')"
-    :busy="loadingRef.queryResult"
+    :busy="busy"
     :attribute-types="editingAttributeTypes"
     :partition-key-name="partitionKeyName"
     :partition-key-type="partitionKeyType"
@@ -437,7 +445,7 @@ const {
   getDynamoData,
   changePage,
   changePageSize,
-  resetDynamoData,
+  resetUiResults,
   resetUiQueryForm,
   refreshDynamoData,
 } = dbDataStore;
@@ -476,6 +484,7 @@ const filterConditions = computed(() => [
 ]);
 
 const loadingRef = ref({ index: false, queryResult: false });
+const busy = computed(() => loadingRef.value.queryResult || !!dynamoData.value.queryData.running);
 const editorSize = ref(dynamoData.value.queryData.showResultPanel ? 0.5 : 1);
 
 const message = useMessageService();
@@ -622,7 +631,9 @@ const queryToDynamo = async (event?: MouseEvent) => {
   if (event?.preventDefault) {
     event.preventDefault();
   }
-  if (loadingRef.value.queryResult) return;
+  if (busy.value) return;
+  const target = dynamoData.value;
+  const panel = activePanel.value;
 
   if (!activeConnection.value || !selectedIndexOrTable.value) {
     message.error(`status: 500, ${lang.t('connection.selectIndex')}`);
@@ -656,6 +667,10 @@ const queryToDynamo = async (event?: MouseEvent) => {
       index: index ?? undefined,
     });
 
+    if (target !== dynamoData.value || activePanel.value !== panel) {
+      loadingBar.finish();
+      return;
+    }
     const queryDesc = [
       partitionKey ? `PK=${partitionKey}` : null,
       sortKey
@@ -693,6 +708,7 @@ const queryToDynamo = async (event?: MouseEvent) => {
     loadingBar.finish();
   } catch (error) {
     loadingBar.error();
+    if (target !== dynamoData.value || activePanel.value !== panel) return;
     const { status, details } = error as CustomError;
     message.error(`status: ${status}, details: ${details}`, {
       closable: true,
@@ -705,11 +721,14 @@ const queryToDynamo = async (event?: MouseEvent) => {
 };
 
 const loadQueryPage = async (request: () => Promise<void>) => {
-  if (loadingRef.value.queryResult) return;
+  if (busy.value) return;
+  const target = dynamoData.value;
+  const panel = activePanel.value;
   loadingRef.value.queryResult = true;
   try {
     await request();
   } catch (error) {
+    if (target !== dynamoData.value || activePanel.value !== panel) return;
     message.error(
       lang.t('editor.result.loadPageFailed', {
         reason: describeSchemaError(error),
@@ -723,12 +742,12 @@ const loadQueryPage = async (request: () => Promise<void>) => {
 const handleReset = () => {
   resetUiQueryForm();
   editorSize.value = 1;
-  resetDynamoData();
+  resetUiResults();
 };
 
 const handleCloseResultPanel = () => {
   editorSize.value = 1;
-  resetDynamoData();
+  resetUiResults();
 };
 
 const activeTableSummary = computed(() => {
@@ -940,5 +959,50 @@ const handleEditSubmit = async (
   display: flex;
   justify-content: flex-end;
   gap: 12px;
+}
+
+.ui-editor .query-container {
+  container-type: inline-size;
+}
+@container (max-width: 680px) {
+  .query-fields {
+    min-height: 0;
+    overflow: auto;
+    padding: 12px;
+  }
+  .ui-editor .query-form,
+  .ui-editor .additional-filter-container,
+  .ui-editor .filter-card-content,
+  .ui-editor .filter-scroll-area {
+    height: auto;
+    max-height: none;
+    flex: none;
+    overflow: visible;
+  }
+  .query-row {
+    grid-template-columns: minmax(0, 1fr) !important;
+    row-gap: 8px !important;
+  }
+  .query-row > :deep(*) {
+    grid-column: auto !important;
+    min-width: 0;
+  }
+  .filter-row {
+    padding-block: 8px;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+  .card-footer {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .card-footer > div {
+    width: 100%;
+    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+  }
+  .query-container :deep(button:not([role='switch'], [role='checkbox'])),
+  .query-container :deep(input) {
+    min-height: 44px;
+  }
 }
 </style>

@@ -23,10 +23,10 @@
         <template v-else-if="connection?.type === DatabaseType.DYNAMODB">
           <dynamo-table-manage ref="dynamoTableManageRef" class="state-container" />
         </template>
-        <template v-else-if="connection?.type === DatabaseType.MONGODB">
+        <div v-else-if="connection?.type === DatabaseType.MONGODB" class="mongo-overview">
           <mongo-cluster-state ref="mongoClusterStateRef" class="cluster-container" />
           <mongo-collection-manage ref="mongoCollectionManageRef" class="state-container" />
-        </template>
+        </div>
         <div v-else class="empty-state">
           <Empty :description="$t('manage.emptyNoConnection')" />
         </div>
@@ -150,6 +150,7 @@ const handleCreateMongoDatabase = () => {
 
 <style scoped>
 .manage-container {
+  container-type: inline-size;
   width: 100%;
   height: 100%;
   display: flex;
@@ -167,5 +168,70 @@ const handleCreateMongoDatabase = () => {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.mongo-overview {
+  display: contents;
+}
+@container (max-width:744px) {
+  .mongo-overview {
+    display: block;
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+  }
+  .mongo-overview .state-container {
+    height: auto;
+    overflow: visible;
+  }
+  .state-container {
+    min-width: 0;
+  }
+  .state-container :deep(.section-header),
+  .state-container :deep(.toolbar-actions),
+  .state-container :deep(.section-actions),
+  .state-container :deep(.chart-header) {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .state-container :deep(.section-header :is(button, input)) {
+    min-height: 36px;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .state-container :deep(.section-title) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .state-container :deep(.metric-card) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .state-container :deep(.performance-content) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cluster-manage-container {
+    padding: 12px;
+  }
+  .cluster-manage-container :deep(.metrics-grid),
+  .cluster-manage-container :deep(.nodes-grid) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  }
+  .cluster-manage-container :deep(.filter-input),
+  .mongo-overview :deep(.search-input-inline) {
+    max-width: 100%;
+    width: 100%;
+  }
+  .mongo-overview :deep(.metrics-grid) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+    gap: 8px;
+  }
+  .state-container :deep(.performance-content > *) {
+    min-width: 0;
+  }
+}
+:global(.touch-app .manage-container .section-header :is(button, input)) {
+  min-height: 44px;
 }
 </style>

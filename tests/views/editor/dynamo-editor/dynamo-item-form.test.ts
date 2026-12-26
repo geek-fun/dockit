@@ -94,6 +94,24 @@ describe('Create Item table selection', () => {
     scope.stop();
   });
 
+  it('never transfers a draft to a different revision of the same connection', async () => {
+    const connection = ref({ id: 1, revision: 'original' } as DynamoDBConnection);
+    const scope = effectScope();
+    const state = scope.run(() =>
+      useDynamoItemForm(
+        () => connection.value,
+        () => 'qa',
+        async () => table('qa'),
+      ),
+    )!;
+    await flush();
+    state.form.value.partitionKey = '42';
+    connection.value.revision = 'updated';
+    await flush();
+    expect(state.form.value.partitionKey).toBe('');
+    scope.stop();
+  });
+
   it('restores drafts only for the original connection and table', async () => {
     const connection = ref({ id: 1 } as DynamoDBConnection);
     const name = ref('a');

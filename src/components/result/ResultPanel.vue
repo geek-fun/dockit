@@ -27,75 +27,46 @@
     <template v-else>
       <div class="result-header">
         <div class="result-header-left">
-          <TooltipProvider>
-            <Tooltip>
+          <DropdownMenu v-if="compactTouch">
+            <DropdownMenuTrigger as-child>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="export-menu"
+                :disabled="loading"
+                :aria-label="$t('workspace.resultActions')"
+              >
+                <span class="i-carbon-share size-4" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem
+                v-for="item in exportsList"
+                :key="item.label"
+                class="min-h-11 gap-2"
+                @select="item.run"
+              >
+                <span :class="item.icon" class="size-4" aria-hidden="true" />
+                {{ $t(item.label) }}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <TooltipProvider v-else>
+            <Tooltip v-for="item in exportsList" :key="item.label">
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="h-7 w-7 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 dark:hover:bg-amber-500/20"
+                  class="h-7 w-7"
+                  :class="item.style"
                   :disabled="loading"
-                  :aria-label="$t('editor.copyJson')"
-                  @click="handleCopy('json')"
+                  :aria-label="$t(item.label)"
+                  @click="item.run"
                 >
-                  <span class="i-carbon-copy h-3.5 w-3.5" />
+                  <span :class="item.icon" class="size-3.5" aria-hidden="true" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{{ $t('editor.copyJson') }}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="h-7 w-7 text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 dark:hover:bg-sky-500/20"
-                  :disabled="loading"
-                  :aria-label="$t('editor.copyCsv')"
-                  @click="handleCopy('csv')"
-                >
-                  <span class="i-carbon-csv h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t('editor.copyCsv') }}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="h-7 w-7 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 dark:hover:bg-emerald-500/20"
-                  :disabled="loading"
-                  :aria-label="$t('editor.exportJson')"
-                  @click="handleExport('json')"
-                >
-                  <span class="i-carbon-download h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t('editor.exportJson') }}</TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="h-7 w-7 text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 dark:hover:bg-violet-500/20"
-                  :disabled="loading"
-                  :aria-label="$t('editor.exportCsv')"
-                  @click="handleExport('csv')"
-                >
-                  <span class="i-carbon-document-download h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{{ $t('editor.exportCsv') }}</TooltipContent>
+              <TooltipContent>{{ $t(item.label) }}</TooltipContent>
             </Tooltip>
           </TooltipProvider>
 
@@ -322,85 +293,98 @@
           {{ metaSummary }}
         </span>
         <div class="pagination-right">
-          <span class="text-xs text-muted-foreground whitespace-nowrap">
-            <template v-if="props.fetchedCount !== undefined && total !== props.fetchedCount">
-              {{ props.fetchedCount }} of {{ total }} documents
+          <span class="result-count text-xs text-muted-foreground whitespace-nowrap">
+            <template
+              v-if="
+                props.fetchedCount !== undefined &&
+                total !== undefined &&
+                total !== props.fetchedCount
+              "
+            >
+              {{ $t('workspace.fetched', { count: props.fetchedCount, total }) }}
             </template>
-            <template v-else>{{ total ?? displayData.length }} documents</template>
+            <template v-else>
+              {{ $t('workspace.resultCount', { count: total ?? displayData.length }) }}
+            </template>
           </span>
 
-          <div class="pagination-divider" />
+          <div class="pagination-controls">
+            <div class="pagination-divider" />
 
-          <Select
-            :model-value="String(pageSize)"
-            :disabled="paginationDisabled"
-            @update:model-value="handlePageSizeChange"
-          >
-            <SelectTrigger class="h-7 w-[70px] text-xs" :aria-label="$t('editor.result.pageSize')">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="size in pageSizeOptions" :key="size" :value="String(size)">
-                {{ size }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-
-          <div class="flex items-center gap-1">
-            <Button
-              v-if="isCursor"
-              variant="ghost"
-              size="icon"
-              class="h-7 w-7"
-              :disabled="paginationDisabled || !canGoPrev"
-              :aria-label="$t('editor.result.firstPage')"
-              @click="handleFirstPage"
+            <Select
+              :model-value="String(pageSize)"
+              :disabled="paginationDisabled"
+              @update:model-value="handlePageSizeChange"
             >
-              <span class="i-carbon-skip-back h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="h-7 w-7"
-              :disabled="paginationDisabled || !canGoPrev"
-              :aria-label="$t('editor.result.previousPage')"
-              @click="handlePrevPage"
-            >
-              <span class="i-carbon-chevron-left h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-
-          <span class="text-xs text-muted-foreground whitespace-nowrap">
-            Page {{ page }}
-            <template v-if="hasPages">/{{ totalPages }}</template>
-          </span>
-
-          <div class="flex items-center gap-1">
-            <template v-if="hasPages">
-              <Button
-                v-for="n in visiblePages"
-                :key="n"
-                :variant="n === page ? 'outline' : 'ghost'"
-                size="sm"
-                class="h-7 min-w-[28px] text-xs px-1"
-                :class="{ 'border-primary text-primary': n === page }"
-                :disabled="paginationDisabled"
-                :aria-current="n === page ? 'page' : undefined"
-                @click="handleGoToPage(n)"
+              <SelectTrigger
+                class="h-7 w-[70px] text-xs"
+                :aria-label="$t('editor.result.pageSize')"
               >
-                {{ n }}
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="size in pageSizeOptions" :key="size" :value="String(size)">
+                  {{ size }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+
+            <div class="flex items-center gap-1">
+              <Button
+                v-if="isCursor"
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7"
+                :disabled="paginationDisabled || !canGoPrev"
+                :aria-label="$t('editor.result.firstPage')"
+                @click="handleFirstPage"
+              >
+                <span class="i-carbon-skip-back h-3.5 w-3.5" aria-hidden="true" />
               </Button>
-            </template>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="h-7 w-7"
-              :disabled="paginationDisabled || !canGoNext"
-              :aria-label="$t('editor.result.nextPage')"
-              @click="handleNextPage"
-            >
-              <span class="i-carbon-chevron-right h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7"
+                :disabled="paginationDisabled || !canGoPrev"
+                :aria-label="$t('editor.result.previousPage')"
+                @click="handlePrevPage"
+              >
+                <span class="i-carbon-chevron-left h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+
+            <span class="text-xs text-muted-foreground whitespace-nowrap">
+              {{ compactTouch && hasPages ? page : $t('workspace.pageNumber', { page }) }}
+              <template v-if="hasPages">/{{ totalPages }}</template>
+            </span>
+
+            <div class="flex items-center gap-1">
+              <template v-if="hasPages && !compactTouch">
+                <Button
+                  v-for="n in visiblePages"
+                  :key="n"
+                  :variant="n === page ? 'outline' : 'ghost'"
+                  size="sm"
+                  class="h-7 min-w-[28px] text-xs px-1"
+                  :class="{ 'border-primary text-primary': n === page }"
+                  :disabled="paginationDisabled"
+                  :aria-current="n === page ? 'page' : undefined"
+                  @click="handleGoToPage(n)"
+                >
+                  {{ n }}
+                </Button>
+              </template>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7"
+                :disabled="paginationDisabled || !canGoNext"
+                :aria-label="$t('editor.result.nextPage')"
+                @click="handleNextPage"
+              >
+                <span class="i-carbon-chevron-right h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </div>
           </div>
         </div>
       </div>
@@ -409,6 +393,13 @@
 </template>
 
 <script setup lang="ts">
+import { compactTouch } from '@/mobile/viewport';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { jsonify } from '@/common';
 import { computed, ref, watch } from 'vue';
 import {
@@ -434,7 +425,7 @@ import JsonView from './JsonView.vue';
 import TreeNode from './TreeNode.vue';
 import { usePagination } from './composables/usePagination';
 import { dataTypeClass } from './columnTypes';
-import { useResultExport, type ResultExportFormat } from './composables/useResultExport';
+import { useResultExport } from './composables/useResultExport';
 import { PAGE_SIZE_OPTIONS, type ColumnDef, type ViewMode, type PaginationConfig } from './types';
 
 const props = withDefaults(
@@ -534,8 +525,34 @@ const keepResultsWhileLoading = computed(() => props.loadingOverlay || showPagin
 const pageSizeOptions = computed(() => props.pagination?.pageSizeOptions ?? [...PAGE_SIZE_OPTIONS]);
 
 const { copyResult, exportResult } = useResultExport();
-const handleCopy = (format: ResultExportFormat) => copyResult(props.data, format);
-const handleExport = (format: ResultExportFormat) => exportResult(props.data, format);
+const exportsList = [
+  {
+    label: 'editor.copyJson',
+    icon: 'i-carbon-copy',
+    style: 'text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 dark:hover:bg-amber-500/20',
+    run: () => copyResult(props.data, 'json'),
+  },
+  {
+    label: 'editor.copyCsv',
+    icon: 'i-carbon-csv',
+    style: 'text-sky-600 dark:text-sky-400 hover:bg-sky-500/10 dark:hover:bg-sky-500/20',
+    run: () => copyResult(props.data, 'csv'),
+  },
+  {
+    label: 'editor.exportJson',
+    icon: 'i-carbon-download',
+    style:
+      'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 dark:hover:bg-emerald-500/20',
+    run: () => exportResult(props.data, 'json'),
+  },
+  {
+    label: 'editor.exportCsv',
+    icon: 'i-carbon-document-download',
+    style:
+      'text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 dark:hover:bg-violet-500/20',
+    run: () => exportResult(props.data, 'csv'),
+  },
+];
 
 const derivedColumns = computed<ColumnDef[]>(() => {
   if (props.columns && props.columns.length > 0) return props.columns;
@@ -908,6 +925,9 @@ watch(
   justify-content: flex-end;
   max-width: 100%;
   gap: 0.5rem;
+}
+.pagination-controls {
+  display: contents;
 }
 .pagination-divider {
   width: 1px;

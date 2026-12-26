@@ -18,14 +18,20 @@
       '--utility-track': activePanel ? `${utilityWidth}px` : '0px',
     }"
   >
-    <the-aside :hide-divider="leadingTrack === 'open'" />
+    <the-aside v-if="!compactTouch" :hide-divider="leadingTrack === 'open'" />
     <div
       ref="mainTrack"
       class="app-main-track flex-1 min-h-0 min-w-0"
-      :class="{ 'app-main-track--resizing': isResizingUtilityPane }"
+      :class="{
+        'overlay-pane': overlayPane,
+        'overlay-pane--partial':
+          overlayPane && !compactTouch && !!activePanel && usableWidth >= 720,
+        'app-main-track--resizing': isResizingUtilityPane,
+      }"
       @transitionend="handleTrackTransitionEnd"
     >
       <main
+        :inert="compactTouch && !!activePanel"
         class="app-main flex flex-col min-h-0 min-w-0 relative overflow-hidden"
         :class="[
           leadingTrack === 'open' ? 'bg-chrome app-main--leading-open' : 'bg-background',
@@ -34,10 +40,15 @@
       >
         <app-main-bar
           :page-title="workspaceTitle"
+          :connect="route.name === 'Connect'"
           :show-window-controls="showWindowControls"
           :leading-track="leadingTrack"
+          :overlay-open="isMobile && overlayPane && !!activePanel"
         >
-          <template v-if="!activePanel" #utilities>
+          <template v-if="compactTouch" #utilities>
+            <MobileMenu :disable-assistant="disableAiButton" @toggle="toggleUtilityPanel" />
+          </template>
+          <template v-else-if="!activePanel" #utilities>
             <app-utility-buttons
               ref="mainUtilityButtons"
               :active-panel="activePanel"
@@ -82,17 +93,22 @@
         </Transition>
       </app-utility-pane>
     </div>
+    <SaveQueryDialog v-if="isMobile" />
     <linux-resize-handles />
   </div>
 </template>
 
 <script setup lang="ts">
 import { isMobile } from '@/mobile/platform';
+import { useTouchBack } from '@/mobile/navigation';
+import { compactTouch } from '@/mobile/viewport';
+import SaveQueryDialog from '@/views/file/components/save-query-dialog.vue';
+import MobileMenu from './components/mobile-menu.vue';
 import { isTauri } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { platform } from '@tauri-apps/plugin-os';
-import { usePreferredReducedMotion, useWindowSize } from '@vueuse/core';
+import { usePreferredReducedMotion, useWindowSize, useElementSize } from '@vueuse/core';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
@@ -108,7 +124,7 @@ import TaskManagerBox from './components/task-manager-box.vue';
 import TheAside from './components/the-aside.vue';
 
 const NAV_RAIL_WIDTH = 52;
-const TITLE_BAR_HEIGHT = 40;
+const TITLE_BAR_HEIGHT = isMobile ? 52 : 40;
 const MAC_TRAFFIC_LIGHT_CLEARANCE = 36;
 const UTILITY_PANE_GAP = 4;
 const MIN_UTILITY_WIDTH = 320;
@@ -147,10 +163,16 @@ const mainUtilityButtons = ref<InstanceType<typeof AppUtilityButtons> | null>(nu
 const paneUtilityButtons = ref<InstanceType<typeof AppUtilityButtons> | null>(null);
 
 const { width: windowWidth } = useWindowSize();
+const { width: trackWidth } = useElementSize(mainTrack);
+const usableWidth = computed(() => trackWidth.value || windowWidth.value - NAV_RAIL_WIDTH);
+const overlayPane = computed(
+  () =>
+    compactTouch.value ||
+    usableWidth.value < COMPACT_WORKSPACE_WIDTH + UTILITY_PANE_GAP + MIN_UTILITY_WIDTH,
+);
 const requestedUtilityWidth = ref(DEFAULT_UTILITY_WIDTH);
 const maxUtilityWidth = computed(() => {
-  const availableWidth =
-    windowWidth.value - NAV_RAIL_WIDTH - UTILITY_PANE_GAP - COMPACT_WORKSPACE_WIDTH;
+  const availableWidth = usableWidth.value - UTILITY_PANE_GAP - COMPACT_WORKSPACE_WIDTH;
   return Math.min(MAX_UTILITY_WIDTH, Math.max(MIN_UTILITY_WIDTH, availableWidth));
 });
 const utilityWidth = computed(() => Math.min(requestedUtilityWidth.value, maxUtilityWidth.value));
@@ -237,8 +259,15 @@ const handleTrackTransitionEnd = (event: TransitionEvent): void => {
 const closeUtilityPanel = (): void => {
   const panel = activePanel.value;
   selectedPanel.value = null;
-  if (panel) void nextTick(() => mainUtilityButtons.value?.focus(panel));
+  if (panel)
+    void nextTick(() =>
+      compactTouch.value
+        ? document.getElementById('workspace-menu')?.focus()
+        : mainUtilityButtons.value?.focus(panel),
+    );
 };
+
+useTouchBack(() => !!activePanel.value, closeUtilityPanel);
 
 const toggleUtilityPanel = (panel: UtilityPanel): void => {
   if (panel === 'chat-bot' && disableAiButton.value) return;
@@ -246,6 +275,7 @@ const toggleUtilityPanel = (panel: UtilityPanel): void => {
     closeUtilityPanel();
     return;
   }
+  if (compactTouch.value && route.name === 'DataStudio') dataStudioStore.setSidebarOpen(false);
   const keyboardTrigger =
     typeof document !== 'undefined' && Boolean(document.activeElement?.matches?.(':focus-visible'));
   const openingFromClosed = activePanel.value === null;
@@ -375,5 +405,33 @@ onBeforeUnmount(() => {
   .pane-swap-leave-active {
     transition: none;
   }
+}
+
+.app-main-track.overlay-pane {
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  transition: none;
+}
+.overlay-pane :deep(.app-utility-pane) {
+  grid-column: auto;
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(100%, 420px);
+  z-index: 10;
+  background: hsl(var(--background));
+}
+.overlay-pane :deep(.app-utility-pane-surface) {
+  width: 100%;
+}
+.overlay-pane :deep(.utility-resize-handle) {
+  display: none;
+}
+.overlay-pane :deep(.app-utility-pane:not(.app-utility-pane--open)) {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.overlay-pane--partial :deep(.app-main-bar[data-connect]) {
+  margin-inline-end: 420px;
 }
 </style>

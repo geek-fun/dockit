@@ -183,7 +183,6 @@ const profileListRef = ref<HTMLElement>();
 let sortableInstance: Sortable | null = null;
 
 onMounted(async () => {
-  knownProfileCount = sshStore.profiles.length;
   sshStore.fetchProfiles();
   try {
     const detected = await invoke<string | null>('detect_system_proxy');
@@ -229,7 +228,6 @@ function initSortable() {
 const profileIds = ref<string[]>([]);
 
 // Track known profile count for auto-select on create
-let knownProfileCount = 0;
 
 // Sync from props on mount / external change
 watch(
@@ -299,23 +297,8 @@ function removeProfile(idx: number) {
 }
 
 function handleCreateProfile() {
-  knownProfileCount = sshStore.profiles.length;
   emit('createProfile');
 }
-
-// Auto-select newly created profile
-watch(
-  () => sshStore.profiles.length,
-  (count, prev) => {
-    if (count > prev && count > knownProfileCount) {
-      knownProfileCount = count;
-      const latest = sshStore.profiles[sshStore.profiles.length - 1];
-      if (!profileIds.value.includes(latest.id)) {
-        onAddProfile(latest.id);
-      }
-    }
-  },
-);
 
 async function onTestConnection() {
   testing.value = true;

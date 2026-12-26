@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 
+const mobile = vi.hoisted(() => ({ isMobile: false }));
+vi.mock('@/mobile/platform', () => mobile);
+vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: vi.fn() }));
+
 vi.mock('../src/store/connectionStore', () => ({
   DatabaseType: {
     DYNAMODB: 'DYNAMODB',
@@ -582,10 +586,12 @@ describe('saveContent', () => {
 
     expect(sourceFileApi.selectFolder).toHaveBeenCalled();
     expect(sourceFileApi.saveFile).toHaveBeenCalledWith(
-      '/selected/folder//path/nonexistent',
+      '/selected/folder/nonexistent',
       'new content',
+      false,
+      true,
     );
-    expect(panel.file).toBe('/selected/folder//path/nonexistent');
+    expect(panel.file).toBe('/selected/folder/nonexistent');
   });
 
   it('uses panel.name when panel.file is undefined', async () => {
@@ -599,7 +605,7 @@ describe('saveContent', () => {
 
     await store.saveContent(panel as any, 'content', true);
 
-    expect(sourceFileApi.saveFile).toHaveBeenCalledWith('/folder/myName', 'content');
+    expect(sourceFileApi.saveFile).toHaveBeenCalledWith('/folder/myName', 'content', false, true);
   });
 
   it('throws CustomError(404) when folder selection is cancelled', async () => {
@@ -1143,4 +1149,301 @@ it('updates only the active connection at its current revision', () => {
   expect(store.activePanel.connection).toEqual(connection);
   store.updateActiveConnection({ ...connection, name: 'refreshed' });
   expect(store.activePanel.connection?.name).toBe('refreshed');
+});
+
+describe('workspace title bar', () => {
+  it('inherits a validated target by value without probing a same-named file', async () => {
+    const { isSearchConnection } = await import('../src/store/connectionStore');
+    isSearchConnection.mockReturnValue(true);
+    const { sourceFileApi } = await import('../src/datasources');
+    const store = useTabStore();
+    const current = { ...searchConn, activeIndex: searchConn.indices[0] };
+    store.addPanel({ name: 'A', content: 'original', connection: current, queryResult: 'old' });
+    const source = store.activePanel;
+    expect(store.newQuery(current, source)).toBe(false);
+    expect(store.activePanel).toMatchObject({
+      content: '',
+      editorType: 'ES_EDITOR_QUERY',
+      connection: { activeIndex: { index: 'index-1' } },
+    });
+    expect(store.activePanel.connection).not.toBe(source.connection);
+    expect(store.activePanel.queryResult).toBeUndefined();
+    expect(store.activePanel.file).toBeUndefined();
+    await store.saveContent(undefined, 'draft');
+    expect(sourceFileApi.getPathInfo).not.toHaveBeenCalled();
+    expect(sourceFileApi.exists).not.toHaveBeenCalled();
+    expect(sourceFileApi.saveFile).not.toHaveBeenCalled();
+    expect(store.newQuery({ ...current, indices: [] }, source)).toBe(true);
+    expect(store.activePanel.connection?.activeIndex).toBeUndefined();
+    expect(source.connection?.activeIndex?.index).toBe('index-1');
+  });
+
+  it('keeps the selected Mongo collection and Dynamo table only while available', () => {
+    const store = useTabStore();
+    const mongo = { ...mongoConn, activeDatabase: 'app', collections: [{ name: 'people' }] };
+    store.addPanel({ name: 'Mongo', connection: mongo, activeTable: 'people' });
+    store.newQuery(mongo, store.activePanel);
+    expect(store.activePanel).toMatchObject({
+      activeTable: 'people',
+      content: '',
+      editorType: 'MONGO_EDITOR',
+    });
+    const dynamo = { ...dynamoConn, tables: [{ name: 'table' }] };
+    store.addPanel({ name: 'Dynamo', connection: dynamo, activeTable: 'table' });
+    store.newQuery(dynamo, store.activePanel);
+    expect(store.activePanel).toMatchObject({
+      activeTable: 'table',
+      content: '',
+      editorType: 'DYNAMO_EDITOR_SQL',
+    });
+    expect(store.newQuery({ ...dynamo, tables: [] }, store.activePanel)).toBe(true);
+    expect(store.activePanel.activeTable).toBeUndefined();
+  });
+
+  it('requires an explicit database after a selected database disappears', () => {
+    const store = useTabStore();
+    const original = {
+      ...mongoConn,
+      database: 'default',
+      activeDatabase: 'old',
+      collections: [{ name: 'orders' }],
+    };
+    store.addPanel({ name: 'Mongo', connection: original, activeTable: 'orders' });
+    expect(store.newQuery({ ...original, databases: [] }, store.activePanel)).toBe(true);
+    expect(store.activePanel).toMatchObject({
+      needsDatabaseSelection: true,
+      connection: { database: 'default', collections: [] },
+    });
+    expect(store.activePanel.activeTable).toBeUndefined();
+    expect(store.newQuery(original, store.activePanel)).toBe(true);
+    expect(store.activePanel.needsDatabaseSelection).toBe(true);
+  });
+
+  it('pins Home, reorders without changing the selection and closes a frozen set', async () => {
+    const store = useTabStore();
+    ['A', 'B', 'C'].forEach(name => store.addPanel({ name }));
+    const [home, a, b, c] = store.panels;
+    store.movePanel(home.id, 2);
+    store.movePanel(c.id, 0);
+    expect(store.panels).toEqual([home, a, b, c]);
+    store.movePanel(c.id, 2);
+    expect(store.activePanel).toBe(c);
+    expect(store.closeTargets(c.id, 'right')).toEqual([b]);
+    const targets = store.closeTargets(c.id, 'others');
+    expect(targets).toEqual([a, b]);
+    store.addPanel({ name: 'D' });
+    store.setActivePanel(a.id);
+    await store.closeGroup(targets, c, []);
+    expect(store.activePanel).toBe(c);
+    expect(store.panels.map(p => p.name)).toEqual(['home', 'C', 'D']);
+    await store.closePanel(c, false);
+    const replacement = store.activePanel;
+    await store.closePanel(c, true);
+    expect(store.activePanel).toBe(replacement);
+  });
+
+  it('keeps all tabs on partial save failure including those marked for discard', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    const { isPanelDirty } = await import('../src/store/tabStore');
+    sourceFileApi.exists.mockResolvedValue(false);
+    sourceFileApi.selectFolder.mockResolvedValue('/work');
+    sourceFileApi.saveFile
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Full'));
+    const store = useTabStore();
+    ['A', 'B', 'C', 'D'].forEach(name => store.addPanel({ name, content: '' }));
+    const [, a, b, c, d] = store.panels;
+    [b, c, d].forEach(p => (p.content = 'edit'));
+    const targets = store.closeTargets(a.id, 'right');
+    await expect(store.closeGroup(targets, a, [b.id, d.id])).rejects.toThrow('Full');
+    expect(store.panels).toHaveLength(5);
+    expect(isPanelDirty(b)).toBe(false);
+    expect(isPanelDirty(c)).toBe(true);
+    expect(isPanelDirty(d)).toBe(true);
+    expect(d.saveError).toBe('Full');
+    sourceFileApi.exists.mockImplementation(
+      async (path: string) => path === b.file || path === d.file,
+    );
+    await store.closeGroup(targets, a, [d.id]);
+    expect(store.panels.map(p => p.name)).toEqual(['home', 'A']);
+    expect(sourceFileApi.saveFile).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not close a changed file or save to a detached panel', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    const store = useTabStore();
+    store.addPanel({ name: 'A', file: '/A', content: 'draft' });
+    const a = store.activePanel;
+    sourceFileApi.exists.mockResolvedValue(true);
+    sourceFileApi.saveFile.mockImplementationOnce(async () => {
+      a.content = 'edited again';
+    });
+    await expect(store.closePanel(a, true)).rejects.toThrow();
+    expect(store.activePanel).toBe(a);
+    expect(a.baseline).toBe('draft');
+    expect(a.content).toBe('edited again');
+    await store.closePanel(a, false);
+    await expect(store.saveContent(a, 'detached', true)).rejects.toThrow();
+    expect(sourceFileApi.saveFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('workspace save location and ownership', () => {
+  const openDraft = () => {
+    const store = useTabStore();
+    store.addPanel({ name: 'Orders.search', content: '', workspaceOwner: 'alice' });
+    const panel = store.activePanel;
+    return { store, panel };
+  };
+
+  it('allows explicit selection inside a nested mobile directory and cancel leaves a draft', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    mobile.isMobile = true;
+    try {
+      const { store, panel } = openDraft();
+      sourceFileApi.selectFolder.mockResolvedValue('/sandbox/.dockit');
+      sourceFileApi.exists.mockResolvedValue(false);
+      const saving = store.saveContent(panel, 'query', true);
+      await vi.waitFor(() => expect(store.saveLocation?.filename).toBe('Orders.search'));
+      expect(sourceFileApi.saveFile).not.toHaveBeenCalled();
+      store.saveLocation?.resolve();
+      await expect(saving).rejects.toMatchObject({ status: 404 });
+      expect(panel.file).toBeUndefined();
+      expect(panel.content).toBe('query');
+      expect(panel.saving).toBe(false);
+      const retry = store.saveContent(panel, 'query', true);
+      await vi.waitFor(() => expect(store.saveLocation?.panelId).toBe(panel.id));
+      const path = '/sandbox/.dockit/Archive/Report.search';
+      store.saveLocation?.resolve(path);
+      await retry;
+      expect(sourceFileApi.saveFile).toHaveBeenCalledExactlyOnceWith(path, 'query', false, true);
+      expect(panel).toMatchObject({ file: path, name: 'Report.search', baseline: 'query' });
+    } finally {
+      mobile.isMobile = false;
+    }
+  });
+  it('prevents a late confirmation from overwriting a file opened by another tab', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    const { ask } = await import('@tauri-apps/plugin-dialog');
+    const { store, panel } = openDraft();
+    sourceFileApi.selectFolder.mockResolvedValue('C:\\work');
+    sourceFileApi.exists.mockResolvedValue(true);
+    vi.mocked(ask).mockImplementationOnce(async () => {
+      store.addPanel({ name: 'Orders', file: 'c:/work/Orders.search', content: 'keep' });
+      return true;
+    });
+    await expect(store.saveContent(panel, 'new', true)).rejects.toMatchObject({ status: 409 });
+    expect(sourceFileApi.saveFile).not.toHaveBeenCalled();
+    expect(panel.file).toBeUndefined();
+    expect(store.activePanel.content).toBe('keep');
+  });
+  it('keeps the latest version across reorder and serializes autosave writes', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    const { store, panel } = openDraft();
+    panel.file = '/work/Orders.search';
+    sourceFileApi.exists.mockResolvedValue(true);
+    let finish!: () => void;
+    sourceFileApi.saveFile.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        }),
+    );
+    const first = store.saveContent(panel, 'first');
+    await vi.waitFor(() => expect(sourceFileApi.saveFile).toHaveBeenCalledTimes(1));
+    const second = store.saveContent(panel, 'second');
+    store.addPanel({ name: 'B', content: 'remain' });
+    store.movePanel(panel.id, 2);
+    expect(panel.saving).toBe(true);
+    await expect(store.closePanel(panel, false)).rejects.toMatchObject({ status: 409 });
+    finish();
+    await Promise.all([first, second]);
+    expect(sourceFileApi.saveFile).toHaveBeenLastCalledWith(panel.file, 'second');
+    expect(panel).toMatchObject({ saving: false, baseline: 'second', content: 'second' });
+    expect(store.activePanel.content).toBe('remain');
+  });
+  it('cancels pending selection after the draft owner is detached', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    const { store, panel } = openDraft();
+    sourceFileApi.selectFolder.mockImplementationOnce(async () => {
+      store.detachWorkspace('alice');
+      return '/work';
+    });
+    await expect(store.saveContent(panel, 'private', true)).rejects.toMatchObject({ status: 409 });
+    expect(sourceFileApi.saveFile).not.toHaveBeenCalled();
+  });
+});
+
+it('does not activate late reads once the route or connection action has changed', async () => {
+  const store = useTabStore();
+  const { sourceFileApi } = await import('../src/datasources');
+  let current = true;
+  sourceFileApi.getPathInfo.mockResolvedValue(mockPathInfo);
+  sourceFileApi.readFile.mockImplementation(async () => {
+    current = false;
+    return 'late';
+  });
+  await store.establishPanel('/script.search', undefined, undefined, () => current);
+  expect(store.panels).toHaveLength(1);
+  current = true;
+  await store.establishPanel(searchConn, undefined, undefined, () => current);
+  expect(store.panels).toHaveLength(1);
+  expect(store.activePanel.id).toBe(0);
+});
+
+describe('draft recovery when detaching a workspace', () => {
+  it('recovers failed file-backed changes and excludes successful saves', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    sourceFileApi.exists.mockResolvedValue(false);
+    sourceFileApi.selectFolder.mockResolvedValue('/work');
+    const store = useTabStore();
+    store.addPanel({
+      name: 'Draft.search',
+      workspaceOwner: 'alice',
+      content: 'initial',
+      restoredText: 'initial',
+    });
+    const panel = store.activePanel;
+    await store.saveContent(panel, 'saved', true);
+    expect(store.unsavedWorkspace('alice')).toEqual([]);
+    sourceFileApi.exists.mockResolvedValue(true);
+    sourceFileApi.saveFile.mockRejectedValueOnce(new Error('disk full'));
+    await expect(store.saveContent(panel, 'initial')).rejects.toThrow('disk full');
+    expect(store.unsavedWorkspace('alice')).toEqual(['initial']);
+    expect(store.unsavedWorkspace('bob')).toEqual([]);
+    await store.saveContent(panel, 'initial', true);
+    expect(store.unsavedWorkspace('alice')).toEqual([]);
+    sourceFileApi.saveFile.mockRejectedValueOnce(new Error('disk full'));
+    await expect(store.saveContent(panel, '')).rejects.toThrow('disk full');
+    expect(store.unsavedWorkspace('alice')).toEqual(['']);
+  });
+  it('protects an undo queued behind an older write when the account is locked', async () => {
+    const { sourceFileApi } = await import('../src/datasources');
+    sourceFileApi.exists.mockResolvedValue(true);
+    let finish!: () => void;
+    sourceFileApi.saveFile.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        }),
+    );
+    const store = useTabStore();
+    store.addPanel({
+      name: 'Draft.search',
+      workspaceOwner: 'alice',
+      file: '/work/Draft.search',
+      content: 'original',
+    });
+    const panel = store.activePanel;
+    const first = store.saveContent(panel, 'pending');
+    await vi.waitFor(() => expect(sourceFileApi.saveFile).toHaveBeenCalledOnce());
+    expect(store.unsavedWorkspace('alice')).toEqual(['pending']);
+    const undo = store.saveContent(panel, 'original');
+    expect(store.unsavedWorkspace('alice')).toEqual(['original']);
+    store.detachWorkspace('alice');
+    finish();
+    await Promise.all([expect(first).rejects.toThrow(), expect(undo).rejects.toThrow()]);
+    expect(sourceFileApi.saveFile).toHaveBeenCalledTimes(1);
+    expect(store.unsavedWorkspace('alice')).toEqual([]);
+  });
 });

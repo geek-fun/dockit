@@ -1,6 +1,12 @@
 <template>
   <Dialog :open="show" @update:open="handleOpenChange">
-    <DialogContent class="sm:max-w-[700px]" :show-close="false">
+    <DialogContent
+      surface="page"
+      :dirty="dirty"
+      :busy="loading"
+      class="sm:max-w-[700px]"
+      :show-close="false"
+    >
       <DialogHeader>
         <DialogTitle>{{ title }}</DialogTitle>
         <button
@@ -21,19 +27,22 @@
       <div ref="editorRef" class="document-editor" />
 
       <DialogFooter>
-        <Button variant="outline" :disabled="loading" @click="handleClose">
+        <Button data-task-cancel variant="outline" :disabled="loading" @click="handleClose">
           {{ $t('dialogOps.cancel') }}
         </Button>
-        <Button :disabled="loading" @click="handleSubmit">
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-          {{ confirmText || $t('dialogOps.confirm') }}
-        </Button>
+        <TaskAction>
+          <Button :disabled="loading" @click="handleSubmit">
+            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+            {{ confirmText || $t('dialogOps.confirm') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
 </template>
 
 <script setup lang="ts">
+import { TaskAction } from '@/components/ui/dialog';
 import { ref, watch, onUnmounted } from 'vue';
 import { X, Loader2 } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
@@ -80,6 +89,7 @@ const lang = useLang();
 const editorRef = ref<HTMLElement>();
 const loading = ref(false);
 const errorMessage = ref('');
+const dirty = ref(false);
 let editorInstance: Editor | null = null;
 
 const initEditor = (retries = 0) => {
@@ -100,6 +110,10 @@ const initEditor = (retries = 0) => {
     ...options,
     minimap: { enabled: false },
     lineNumbers: 'on',
+  });
+  dirty.value = false;
+  editorInstance.onDidChangeModelContent(() => {
+    dirty.value = editorInstance?.getValue() !== (props.initialValue ?? '{\n  \n}');
   });
   bindTouchEditor(editorInstance);
 };

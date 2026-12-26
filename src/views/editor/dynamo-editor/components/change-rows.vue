@@ -1,6 +1,9 @@
 <template>
   <Dialog :open="true" @update:open="open => !open && close()">
     <DialogContent
+      surface="page"
+      :busy="busy"
+      :dirty="isMobile && !finished && !!(field || value || removing || kind !== 'S')"
       class="sm:max-w-2xl max-h-[90vh] overflow-y-auto"
       :show-close="false"
       @interact-outside.prevent
@@ -70,7 +73,12 @@
         </div>
       </div>
       <DialogFooter>
-        <Button variant="outline" :disabled="busy" @click="close">
+        <Button
+          :data-task-cancel="!finished ? '' : undefined"
+          variant="outline"
+          :disabled="busy"
+          @click="close"
+        >
           {{ $t('dialogOps.close') }}
         </Button>
         <Button
@@ -87,6 +95,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { isMobile } from '@/mobile/platform';
 import { Loader2 } from '@lucide/vue';
 import {
   Dialog,
