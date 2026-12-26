@@ -1,6 +1,9 @@
 <template>
   <Dialog :open="open" @update:open="handleOpenChange">
     <DialogContent
+      ref="dialog"
+      surface="page"
+      :dirty="isMobile && dirty"
       class="w-[calc(100%-2rem)] max-h-[calc(100vh-2rem)] overflow-auto sm:max-w-[800px] motion-reduce:animate-none"
       @open-auto-focus="focusEditor"
       @close-auto-focus="restoreFocus"
@@ -18,18 +21,21 @@
       </p>
 
       <DialogFooter>
-        <Button variant="outline" @click="handleOpenChange(false)">
+        <Button data-task-cancel variant="outline" @click="handleOpenChange(false)">
           {{ $t('dialogOps.cancel') }}
         </Button>
-        <Button variant="action" :disabled="!!validationError" @click="handleApply">
-          {{ $t('dialogOps.confirm') }}
-        </Button>
+        <TaskAction>
+          <Button variant="action" :disabled="!!validationError" @click="handleApply">
+            {{ $t('dialogOps.confirm') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { bindTouchEditor, monaco, type Editor } from '../../../../common/monaco';
 import { useAppStore } from '../../../../store';
@@ -37,6 +43,7 @@ import { useLang } from '../../../../lang';
 import {
   Dialog,
   DialogContent,
+  TaskAction,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -64,6 +71,8 @@ let editor: Editor | null = null;
 let closeAction: { dispose: () => void } | undefined;
 const editorRef = ref<HTMLElement>();
 const validationError = ref('');
+const dialog = ref<InstanceType<typeof DialogContent>>();
+const dirty = ref(false);
 
 const validationMessage = (issue: StructuredValueIssue | null): string => {
   if (!issue) return '';
@@ -99,11 +108,14 @@ const setupEditor = () => {
     keybindings: [monaco.KeyCode.Escape],
     keybindingContext:
       'editorTextFocus && !suggestWidgetVisible && !findWidgetVisible && !parameterHintsVisible && !inSnippetMode && !editorHasSelection && !accessibleViewIsShown',
-    run: () => handleOpenChange(false),
+    run: () => (isMobile ? dialog.value?.leave() : handleOpenChange(false)),
   });
-  validationError.value = validate(editor.getValue());
+  const baseline = editor.getValue();
+  validationError.value = validate(baseline);
   editor.onDidChangeModelContent(() => {
-    validationError.value = validate(editor?.getValue() ?? '');
+    const text = editor?.getValue() ?? '';
+    dirty.value = text !== baseline;
+    validationError.value = validate(text);
   });
 };
 
@@ -112,6 +124,7 @@ const disposeEditor = () => {
   closeAction = undefined;
   editor?.dispose();
   editor = null;
+  dirty.value = false;
   validationError.value = '';
 };
 
@@ -161,5 +174,11 @@ onBeforeUnmount(disposeEditor);
   border: 1px solid hsl(var(--border));
   border-radius: 0.375rem;
   overflow: hidden;
+}
+
+:global(.touch-app [data-mobile-surface='page'] .structured-editor-container) {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 144px;
 }
 </style>

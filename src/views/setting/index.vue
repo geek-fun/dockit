@@ -1,7 +1,21 @@
 <template>
-  <div class="setting-container">
+  <div ref="container" class="setting-container" :class="{ single }">
     <Tabs v-model="activeTab" orientation="vertical" class="h-full flex">
+      <div v-if="single" class="border-b border-border px-3 py-2">
+        <select
+          v-model="activeTab"
+          class="w-full text-sm rounded-md border border-input bg-background px-3 min-h-11"
+          :aria-label="$t('aside.setting')"
+        >
+          <option value="Basic">{{ $t('setting.basic') }}</option>
+          <option value="Editor">{{ $t('setting.editor.title') }}</option>
+          <option value="AI">{{ $t('setting.ai.title') }}</option>
+          <option v-if="!isMobile" value="MCP">{{ $t('setting.mcp.title') }}</option>
+          <option value="About">{{ $t('setting.about') }}</option>
+        </select>
+      </div>
       <TabsList
+        v-else
         class="setting-tabs-list flex flex-col h-full w-[200px] justify-start rounded-none border-r border-border bg-background p-2 gap-1"
       >
         <TabsTrigger
@@ -67,8 +81,14 @@
 </template>
 
 <script setup lang="ts">
+import { useElementSize } from '@vueuse/core';
+import { compactTouch } from '@/mobile/viewport';
+const container = ref<HTMLElement>();
+const { width } = useElementSize(container);
+const single = computed(() => compactTouch.value || (width.value > 0 && width.value < 740));
+
 import { isMobile } from '@/mobile/platform';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import BasicSetting from './components/basic.vue';
 import EditorSetting from './components/editor.vue';
@@ -129,5 +149,11 @@ watch(
   .setting-container :deep([role='tabpanel'][data-state='active']) {
     animation-duration: 0.01ms !important;
   }
+}
+.single > div {
+  flex-direction: column;
+}
+.single .px-8 {
+  padding: 16px;
 }
 </style>

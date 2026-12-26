@@ -1,5 +1,11 @@
 <template>
-  <SplitPane v-model:size="queryEditorSize" direction="vertical" class="editor">
+  <SplitPane
+    v-model:size="queryEditorSize"
+    editor
+    :running="resultLoading"
+    direction="vertical"
+    class="editor"
+  >
     <template #1>
       <div class="query-editor-container">
         <div id="mongo-query-editor" ref="queryEditorRef" />
@@ -200,7 +206,7 @@ import {
   mongoExecutionGutterClass,
 } from '../../../common/monaco';
 import type { MongoStatement, MongoDecoration } from '../../../common/monaco/mongodb/parser';
-import { mongoApi } from '../../../datasources';
+import { mongoApi, type MongoWriteResult } from '../../../datasources';
 
 const appStore = useAppStore();
 const message = useMessageService();
@@ -212,7 +218,7 @@ const { themeType, editorConfig } = storeToRefs(appStore);
 
 const tabStore = useTabStore();
 const { activePanel } = storeToRefs(tabStore);
-const { saveContent, saveQueryResult } = tabStore;
+const { saveContent } = tabStore;
 
 const connectionStore = useConnectionStore();
 const { fetchCollections, fetchDatabases } = connectionStore;
@@ -225,8 +231,10 @@ const activeConnection = computed(
 
 const queryEditorRef = ref();
 let queryEditor: Editor | null = null;
+let disposed = false;
 let cleanupFileListener: (() => void) | null = null;
 
+const editorPanel = activePanel.value;
 useEditorInsertCode(() => queryEditor);
 
 // Gutter decorations state
@@ -367,16 +375,6 @@ watch(
   { deep: true },
 );
 
-watch(
-  () => activePanel.value.id,
-  () => {
-    const saved = activePanel.value.queryResult;
-    if (saved !== undefined) {
-      showResultPanel(saved as unknown);
-    }
-  },
-);
-
 const showResultPanel = (
   content: unknown,
   error?: string,
@@ -440,55 +438,7 @@ const executeStatementAtLine = async (lineNumber: number) => {
     return;
   }
 
-  try {
-    resultLoading.value = true;
-    resultPanelVisible.value = true;
-    queryEditorSize.value = queryEditorSize.value === 1 ? 0.5 : queryEditorSize.value;
-    loadingBar.start();
-
-    const startTime = Date.now();
-    const result = await mongoApi.executeQuery(activeConnection.value, stmt.statement);
-    const queryTime = Date.now() - startTime;
-
-    if (result.error) {
-      throw new Error(result.error || 'Query execution failed');
-    }
-
-    const collectionFromQuery = [...stmt.statement.matchAll(/^db\.([^.\s(]+)\./gm)].pop()?.[1];
-    const collection = collectionFromQuery ?? activePanel.value.activeTable ?? undefined;
-    const operationFromQuery = stmt.statement.match(/db\.\w+\.\s*(\w+)\s*\(/)?.[1];
-    const databaseFromConnection =
-      activeConnection.value.activeDatabase || activeConnection.value.database;
-    const resultCount = Array.isArray(result.data) ? result.data.length : undefined;
-
-    historyStore.addEntry({
-      databaseType: DatabaseType.MONGODB,
-      method: 'MONGO',
-      path: '',
-      qdsl: stmt.statement,
-      connectionName: activeConnection.value.name,
-      connectionId: activeConnection.value.id!,
-      mongoOperation: operationFromQuery,
-      mongoCollection: collectionFromQuery,
-      mongoDatabase: databaseFromConnection,
-      mongoDuration: queryTime,
-      mongoResultCount: resultCount,
-    });
-
-    showResultPanel(result.data, undefined, queryTime, collection);
-    saveQueryResult(result.data);
-    loadingBar.finish();
-  } catch (_err) {
-    loadingBar.error();
-    const errorMessage = _err instanceof Error ? _err.message : String(_err);
-    showResultPanel(null, errorMessage);
-    message.error(`${lang.t('editor.mongo.error')}: ${errorMessage}`, {
-      closable: true,
-      keepAliveOnHover: true,
-    });
-  } finally {
-    resultLoading.value = false;
-  }
+  await executeMongo(stmt.statement);
 };
 
 /**
@@ -612,62 +562,83 @@ const handleDeleteClick = (row: Record<string, unknown>) => {
   showDeleteModal.value = true;
 };
 
-const handleInsertSubmit = async (document: string) => {
-  if (!activeConnection.value || !resultCollection.value) return;
-  insertDocumentRef.value?.setLoading(true);
-  const result = await mongoApi.insertDocument(
-    activeConnection.value,
-    resultCollection.value,
-    document,
-  );
-  insertDocumentRef.value?.setLoading(false);
-  if (!result.error) {
-    showInsertModal.value = false;
-    message.success(lang.t('editor.mongo.insertSuccess'));
-    void executeCurrentStatement();
-  } else {
-    insertDocumentRef.value?.setError(result.error ?? lang.t('editor.mongo.insertError'));
+const targetKey = computed(() => {
+  const c = editorPanel.connection;
+  if (c?.type !== DatabaseType.MONGODB || editorPanel.needsDatabaseSelection) return '';
+  return JSON.stringify([
+    c.id,
+    c.revision,
+    c.activeDatabase || c.database,
+    editorPanel.activeTable,
+  ]);
+});
+const resetResults = () => {
+  editorPanel.queryResult = undefined;
+  editorPanel.mongoResult = undefined;
+  editorPanel.queryError = undefined;
+  resultCollection.value = undefined;
+  resultDocuments.value = [];
+  selectedRowIndex.value = null;
+  showInsertModal.value = false;
+  showEditModal.value = false;
+  showDeleteModal.value = false;
+  handleResultClose();
+};
+watch(targetKey, resetResults, { flush: 'sync' });
+
+const mutateDocument = async (
+  kind: 'insert' | 'edit' | 'delete',
+  write: (connection: MongoDBConnection, collection: string) => Promise<MongoWriteResult>,
+) => {
+  const connection = activeConnection.value;
+  const result = editorPanel.mongoResult;
+  const current = () =>
+    editorPanel === activePanel.value &&
+    tabStore.panels.includes(editorPanel) &&
+    result === editorPanel.mongoResult &&
+    result?.target === targetKey.value &&
+    result.collection === resultCollection.value;
+  if (!connection || !result?.collection || !current() || editorPanel.running) return;
+  const dialog =
+    kind === 'insert'
+      ? insertDocumentRef.value
+      : kind === 'edit'
+        ? editDocumentRef.value
+        : deleteConfirmRef.value;
+  dialog?.setLoading(true);
+  try {
+    const response = await write(connection, result.collection);
+    if (!current()) return;
+    if (response.error) throw new Error(response.error);
+    const label =
+      kind === 'insert'
+        ? 'editor.mongo.insertSuccess'
+        : kind === 'delete'
+          ? 'editor.mongo.deleteDocumentSuccess'
+          : response.modified_count === 0
+            ? 'editor.mongo.updateNoChanges'
+            : 'editor.mongo.updateSuccess';
+    message.success(lang.t(label));
+    // A document mutation must never rerun the statement at a moved cursor.
+    resetResults();
+  } catch (error) {
+    if (!current()) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    if (kind === 'delete') deleteConfirmRef.value?.setResult('error', reason);
+    else if (kind === 'insert') insertDocumentRef.value?.setError(reason);
+    else editDocumentRef.value?.setError(reason);
+  } finally {
+    dialog?.setLoading(false);
   }
 };
-
-const handleEditSubmit = async (id: string, document: string) => {
-  if (!activeConnection.value || !resultCollection.value) return;
-  editDocumentRef.value?.setLoading(true);
-  const result = await mongoApi.updateDocument(
-    activeConnection.value,
-    resultCollection.value,
-    id,
-    document,
-  );
-  editDocumentRef.value?.setLoading(false);
-  if (!result.error) {
-    showEditModal.value = false;
-    if (result.modified_count != null && result.modified_count === 0) {
-      message.info(lang.t('editor.mongo.updateNoChanges'));
-    } else {
-      message.success(lang.t('editor.mongo.updateSuccess'));
-    }
-    void executeCurrentStatement();
-  } else {
-    editDocumentRef.value?.setError(result.error ?? lang.t('editor.mongo.updateError'));
-  }
-};
-
-const handleDeleteConfirm = async () => {
-  if (!activeConnection.value || !resultCollection.value || !deletingId.value) return;
-  deleteConfirmRef.value?.setLoading(true);
-  const result = await mongoApi.deleteDocument(
-    activeConnection.value,
-    resultCollection.value,
-    deletingId.value,
-  );
-  if (!result.error) {
-    showDeleteModal.value = false;
-    message.success(lang.t('editor.mongo.deleteDocumentSuccess'));
-    void executeCurrentStatement();
-  } else {
-    deleteConfirmRef.value?.setResult('error', result.error ?? lang.t('editor.mongo.deleteError'));
-  }
+const handleInsertSubmit = (document: string) =>
+  mutateDocument('insert', (c, collection) => mongoApi.insertDocument(c, collection, document));
+const handleEditSubmit = (id: string, document: string) =>
+  mutateDocument('edit', (c, collection) => mongoApi.updateDocument(c, collection, id, document));
+const handleDeleteConfirm = () => {
+  const id = deletingId.value;
+  if (id)
+    return mutateDocument('delete', (c, collection) => mongoApi.deleteDocument(c, collection, id));
 };
 
 const executeCurrentStatement = async () => {
@@ -713,6 +684,25 @@ const executeCurrentStatement = async () => {
     return;
   }
 
+  await executeMongo(code);
+};
+const executeMongo = async (code: string) => {
+  if (!activeConnection.value || editorPanel !== activePanel.value) return;
+  const origin = activeConnection.value;
+  const target = targetKey.value;
+  if (!target) {
+    message.warning(lang.t('editor.mongo.selectDatabase'));
+    return;
+  }
+  const collectionTarget = editorPanel.activeTable;
+  const valid = () => tabStore.panels.includes(editorPanel) && target === targetKey.value;
+  if (editorPanel.running) return;
+  editorPanel.running = true;
+  editorPanel.mongoResult = undefined;
+  resultCollection.value = undefined;
+  resultDocuments.value = [];
+  editorPanel.queryResult = undefined;
+  editorPanel.queryError = undefined;
   try {
     resultLoading.value = true;
     resultPanelVisible.value = true;
@@ -720,18 +710,21 @@ const executeCurrentStatement = async () => {
     loadingBar.start();
 
     const startTime = Date.now();
-    const result = await mongoApi.executeQuery(activeConnection.value, code);
+    const result = await mongoApi.executeQuery(origin, code);
     const queryTime = Date.now() - startTime;
 
+    if (!valid()) {
+      loadingBar.finish();
+      return;
+    }
     if (result.error) {
       throw new Error(result.error || 'Query execution failed');
     }
 
     const collectionFromQuery = [...code.trim().matchAll(/^db\.([^.\s(]+)\./gm)].pop()?.[1];
-    const collection = collectionFromQuery ?? activePanel.value.activeTable ?? undefined;
+    const collection = collectionFromQuery ?? collectionTarget ?? undefined;
     const operationFromQuery = code.match(/db\.\w+\.\s*(\w+)\s*\(/)?.[1];
-    const databaseFromConnection =
-      activeConnection.value.activeDatabase || activeConnection.value.database;
+    const databaseFromConnection = origin.activeDatabase || origin.database;
     const resultCount = Array.isArray(result.data) ? result.data.length : undefined;
 
     historyStore.addEntry({
@@ -739,8 +732,8 @@ const executeCurrentStatement = async () => {
       method: 'MONGO',
       path: '',
       qdsl: code,
-      connectionName: activeConnection.value.name,
-      connectionId: activeConnection.value.id!,
+      connectionName: origin.name,
+      connectionId: origin.id!,
       mongoOperation: operationFromQuery,
       mongoCollection: collectionFromQuery,
       mongoDatabase: databaseFromConnection,
@@ -748,18 +741,26 @@ const executeCurrentStatement = async () => {
       mongoResultCount: resultCount,
     });
 
-    showResultPanel(result.data, undefined, queryTime, collection);
-    saveQueryResult(result.data);
+    if (valid()) {
+      editorPanel.queryResult = result.data;
+      editorPanel.mongoResult = { target, queryTime, collection };
+      if (editorPanel === activePanel.value)
+        showResultPanel(result.data, undefined, queryTime, collection);
+    }
     loadingBar.finish();
   } catch (_err) {
     loadingBar.error();
     const errorMessage = _err instanceof Error ? _err.message : String(_err);
+    if (!valid()) return;
+    editorPanel.queryError = errorMessage;
+    if (editorPanel !== activePanel.value) return;
     showResultPanel(null, errorMessage);
     message.error(`${lang.t('editor.mongo.error')}: ${errorMessage}`, {
       closable: true,
       keepAliveOnHover: true,
     });
   } finally {
+    editorPanel.running = false;
     resultLoading.value = false;
   }
 };
@@ -805,7 +806,7 @@ const setupQueryEditor = () => {
   const editorOptions = getEditorOptions();
   queryEditor = monaco.editor.create(queryEditorRef.value, {
     theme: getEditorTheme(),
-    value: activePanel.value.content || mongoSampleQueries.findAll,
+    value: editorPanel.content ?? '',
     language: 'mongodb',
     automaticLayout: true,
     scrollBeyondLastLine: false,
@@ -821,7 +822,7 @@ const setupQueryEditor = () => {
   if (!queryEditor) return;
 
   queryEditor.onDidChangeModelContent(() => {
-    saveContent(undefined, queryEditor?.getModel()?.getValue() || '', false);
+    void persistEditor(false);
     // Update gutter decorations when content changes
     refreshStatementDecorations();
     const model = queryEditor?.getModel();
@@ -911,17 +912,52 @@ const setupQueryEditor = () => {
   });
 
   queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-    saveContent(undefined, queryEditor?.getModel()?.getValue() || '', true);
+    void persistEditor(true);
   });
 };
 
 const queryEditorSize = ref(1);
+const restoreMongoResult = () => {
+  if (editorPanel !== activePanel.value) return;
+  if (editorPanel.mongoResult && editorPanel.mongoResult.target !== targetKey.value) {
+    resetResults();
+    return;
+  }
+  resultLoading.value = !!editorPanel.running;
+  if (editorPanel.running || editorPanel.queryError) showResultPanel(null, editorPanel.queryError);
+  else if (editorPanel.queryResult !== undefined)
+    showResultPanel(
+      editorPanel.queryResult,
+      undefined,
+      editorPanel.mongoResult?.queryTime,
+      editorPanel.mongoResult?.collection,
+    );
+};
+watch(
+  () => editorPanel.running,
+  running => {
+    if (!running && resultLoading.value) restoreMongoResult();
+  },
+);
+
 let metadataFetchSeq = 0;
 
+const persistEditor = async (explicit: boolean) => {
+  if (!queryEditor || editorPanel !== activePanel.value) return;
+  try {
+    await saveContent(editorPanel, queryEditor.getModel()?.getValue() ?? '', explicit);
+    if (explicit) message.success(lang.t('dialogOps.fileSaveSuccess'));
+  } catch (err) {
+    if (explicit) message.error(editorPanel.saveError || String(err));
+  }
+};
+
 const setupFileListener = async () => {
-  cleanupFileListener = await listen('saveFile', () => {
-    saveContent(undefined, queryEditor?.getModel()?.getValue() || '', true);
+  const off = await listen('saveFile', () => {
+    void persistEditor(true);
   });
+  if (disposed) off();
+  else cleanupFileListener = off;
 };
 
 const updateDynamicOptions = () => {
@@ -941,7 +977,13 @@ const refreshMongoMetadata = async (
   showCollectionError: boolean,
 ) => {
   updateDynamicOptions();
-  if (!conn || conn.type !== DatabaseType.MONGODB) return;
+  if (
+    !conn ||
+    conn.type !== DatabaseType.MONGODB ||
+    !targetKey.value ||
+    editorPanel !== activePanel.value
+  )
+    return;
 
   const seq = ++metadataFetchSeq;
   const [collectionsResult] = await Promise.allSettled([
@@ -949,24 +991,14 @@ const refreshMongoMetadata = async (
     conn.databases?.length ? Promise.resolve(conn.databases) : fetchDatabases(conn),
   ]);
 
-  if (seq !== metadataFetchSeq) return;
+  if (seq !== metadataFetchSeq || editorPanel !== activePanel.value) return;
   if (collectionsResult.status === 'rejected' && showCollectionError) {
     message.error(lang.t('connection.errorFetchCollections'));
   }
   updateDynamicOptions();
 };
 
-watch(
-  () => [
-    activeConnection.value?.id,
-    activeConnection.value?.activeDatabase || activeConnection.value?.database || '',
-  ],
-  ([nextId, nextDb], [prevId, prevDb]) => {
-    if (nextId !== prevId || nextDb !== prevDb) {
-      void refreshMongoMetadata(activeConnection.value, false);
-    }
-  },
-);
+watch(targetKey, () => void refreshMongoMetadata(activeConnection.value, false));
 
 watch(
   () => [
@@ -980,14 +1012,25 @@ watch(
 );
 
 onMounted(async () => {
+  if (
+    !editorPanel.blank &&
+    !editorPanel.file &&
+    editorPanel.content === '' &&
+    editorPanel.baseline === ''
+  ) {
+    editorPanel.content = mongoSampleQueries.findAll;
+    editorPanel.baseline = editorPanel.content;
+  }
   setupQueryEditor();
-  await setupFileListener();
+  restoreMongoResult();
+  void setupFileListener();
   // Add document click listener for context menu
   document.addEventListener('click', handleDocumentClick);
   await refreshMongoMetadata(activeConnection.value, true);
 });
 
 onUnmounted(() => {
+  disposed = true;
   metadataFetchSeq += 1;
   cleanupFileListener?.();
   // Remove document click listener

@@ -1,6 +1,18 @@
 <template>
-  <Dialog v-model:open="showModal">
-    <DialogContent class="sm:max-w-[800px]">
+  <Dialog
+    :open="showModal"
+    @update:open="
+      value => {
+        if (!value && !createLoading) closeModal();
+      }
+    "
+  >
+    <DialogContent
+      surface="page"
+      :dirty="isMobile && !isSuccess && !!formData.targetIndex"
+      :busy="createLoading"
+      class="sm:max-w-[800px]"
+    >
       <DialogHeader>
         <DialogTitle>{{ $t('manage.index.switchAliasForm.title') }}</DialogTitle>
       </DialogHeader>
@@ -18,7 +30,7 @@
         </AlertDescription>
       </Alert>
 
-      <Form v-if="isIdle" @submit.prevent="submitCreate">
+      <Form v-if="!isSuccess" :id="formId" :inert="createLoading" @submit.prevent="submitCreate">
         <div class="modal-content">
           <Grid :cols="8" :x-gap="10" :y-gap="10">
             <GridItem :span="8">
@@ -60,22 +72,36 @@
           </Grid>
         </div>
         <DialogFooter>
-          <Button variant="outline" :disabled="createLoading" @click="closeModal">
+          <Button
+            type="button"
+            data-task-cancel
+            variant="outline"
+            :disabled="createLoading"
+            @click="closeModal"
+          >
             {{ isSuccess ? $t('dialogOps.close') : $t('dialogOps.cancel') }}
           </Button>
-          <Button
-            v-if="isError"
-            variant="destructive"
-            :disabled="createLoading"
-            @click="handleRetry"
-          >
-            <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.retry') }}
-          </Button>
-          <Button v-else-if="isIdle" type="submit" :disabled="!validationPassed || createLoading">
-            <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.confirm') }}
-          </Button>
+          <TaskAction>
+            <Button
+              v-if="isError"
+              type="button"
+              variant="destructive"
+              :disabled="createLoading"
+              @click="handleRetry"
+            >
+              <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.retry') }}
+            </Button>
+            <Button
+              v-else-if="isIdle"
+              type="submit"
+              :form="formId"
+              :disabled="!validationPassed || createLoading"
+            >
+              <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.confirm') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </Form>
     </DialogContent>
@@ -83,9 +109,16 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { useId } from 'vue';
 import { storeToRefs } from 'pinia';
 import { Loader2, X } from '@lucide/vue';
-import { useFormValidation, useDialogResult, formatApiError } from '@/composables';
+import {
+  useFormValidation,
+  useDialogResult,
+  useMessageService,
+  formatApiError,
+} from '@/composables';
 
 import { useClusterManageStore } from '../../../store';
 import { useLang } from '../../../lang';
@@ -93,6 +126,7 @@ import {
   Dialog,
   DialogContent,
   DialogFooter,
+  TaskAction,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -106,6 +140,8 @@ import { SearchableSelect } from '@/components/ui/combobox';
 const clusterManageStore = useClusterManageStore();
 const { switchAlias, fetchAliases } = clusterManageStore;
 const { indexWithAliases } = storeToRefs(clusterManageStore);
+const formId = useId();
+const notice = useMessageService();
 const lang = useLang();
 const { handleBlur, getError, markSubmitted, resetValidation } = useFormValidation();
 
@@ -144,15 +180,19 @@ const toggleModal = (aliasName: string, sourceIndex: string) => {
   }
 };
 
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(closeTimer));
 const closeModal = () => {
+  clearTimeout(closeTimer);
   showModal.value = false;
   formData.value = { aliasName: '', sourceIndex: '', targetIndex: '' };
   resetValidation();
   reset();
 };
 
-const submitCreate = async (event: MouseEvent) => {
+const submitCreate = async (event: Event) => {
   event.preventDefault();
+  if (createLoading.value || isSuccess.value) return;
   markSubmitted();
   if (!validationPassed.value) return;
 
@@ -161,9 +201,9 @@ const submitCreate = async (event: MouseEvent) => {
   try {
     const { aliasName, sourceIndex, targetIndex } = formData.value;
     await switchAlias(aliasName, sourceIndex, targetIndex);
-    await fetchAliases();
     succeed();
-    setTimeout(() => closeModal(), 1500);
+    await fetchAliases().catch(error => notice.warning(formatApiError(error)));
+    closeTimer = setTimeout(closeModal, 1500);
   } catch (err) {
     fail(formatApiError(err));
   } finally {

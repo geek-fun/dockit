@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AiAction, AiPermissions } from '@/common';
 import { computed, ref, watch } from 'vue';
+import { isMobile } from '@/mobile/platform';
 import { useI18n } from 'vue-i18n';
 import { AI_ACTIONS, aiPreset, getAiPolicy, resolveAiPermissions } from '@/common';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -9,6 +10,7 @@ import {
   Dialog,
   DialogContent,
   DialogFooter,
+  TaskAction,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -36,6 +38,17 @@ const loading = ref(false);
 const saving = ref(false);
 const error = ref('');
 const detachConfirming = ref(false);
+const changed = computed(() => {
+  const original = source.value;
+  if (!original || !loaded.value || detachConfirming.value) return false;
+  return (
+    mode.value !== (original.permissionsMode ?? 'inherit') ||
+    (mode.value === 'custom' &&
+      AI_ACTIONS.some(
+        action => Boolean(local.value[action]) !== Boolean(original.permissions?.[action]),
+      ))
+  );
+});
 const modeOptions: { value: SourceMode; label: string }[] = [
   { value: 'inherit', label: 'dataStudio.modifySource.inheritTitle' },
   { value: 'custom', label: 'aiPermissions.custom' },
@@ -113,7 +126,7 @@ const save = async () => {
 };
 const detach = async () => {
   const current = source.value;
-  if (!current || saving.value) return;
+  if (!current || saving.value || !detachConfirming.value) return;
   saving.value = true;
   error.value = '';
   failedAction.value = 'detach';
@@ -126,13 +139,30 @@ const detach = async () => {
     saving.value = false;
   }
 };
+const cancelDetach = () => {
+  detachConfirming.value = false;
+  if (failedAction.value === 'detach') error.value = '';
+};
+const requestExit = (value: boolean) => {
+  if (saving.value) return;
+  if (!value && detachConfirming.value) {
+    cancelDetach();
+    return;
+  }
+  emit('update:open', value);
+};
 const retry = () =>
   failedAction.value === 'load' ? load() : failedAction.value === 'save' ? save() : detach();
 </script>
 
 <template>
-  <Dialog :open="open && Boolean(source)" @update:open="emit('update:open', $event)">
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[480px]">
+  <Dialog :open="open && Boolean(source)" @update:open="requestExit">
+    <DialogContent
+      surface="page"
+      :dirty="isMobile && changed"
+      :busy="saving"
+      class="max-h-[90vh] overflow-y-auto sm:max-w-[480px]"
+    >
       <DialogHeader>
         <div class="flex items-center gap-3">
           <div
@@ -142,7 +172,7 @@ const retry = () =>
           </div>
           <div class="min-w-0">
             <DialogTitle>{{ t('dataStudio.modifySource.title') }}</DialogTitle>
-            <p v-if="source?.alias" class="text-sm text-muted-foreground truncate mt-0.5">
+            <p v-if="source?.alias" class="text-sm text-muted-foreground break-all mt-0.5">
               {{ source.alias }}
             </p>
           </div>
@@ -267,7 +297,7 @@ const retry = () =>
               variant="outline"
               size="sm"
               :disabled="saving"
-              @click="detachConfirming = false"
+              @click="cancelDetach"
             >
               {{ t('dialogOps.cancel') }}
             </Button>
@@ -285,6 +315,7 @@ const retry = () =>
             {{ t('dataStudio.detachSource.title') }}
           </Button>
           <Button
+            data-task-cancel
             type="button"
             variant="outline"
             :disabled="saving"
@@ -292,9 +323,11 @@ const retry = () =>
           >
             {{ t('dialogOps.cancel') }}
           </Button>
-          <Button type="button" :disabled="loading || saving || !loaded" @click="save">
-            {{ t(saving ? 'aiPermissions.saving' : 'dataStudio.modifySource.saveChanges') }}
-          </Button>
+          <TaskAction>
+            <Button type="button" :disabled="loading || saving || !loaded" @click="save">
+              {{ t(saving ? 'aiPermissions.saving' : 'dataStudio.modifySource.saveChanges') }}
+            </Button>
+          </TaskAction>
         </template>
       </DialogFooter>
     </DialogContent>

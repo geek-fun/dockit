@@ -1,6 +1,11 @@
 <template>
   <div class="es-editor">
-    <tool-bar ref="toolBarRef" type="ES_EDITOR" @insert-sample-query="handleInsertSampleQuery" />
+    <tool-bar
+      ref="toolBarRef"
+      type="ES_EDITOR"
+      @execute-search-query="queryEditorRef?.runCurrent()"
+      @insert-sample-query="handleInsertSampleQuery"
+    />
     <div v-if="isBrowseMode" class="es-editor-browse">
       <IndexDocsBrowser
         :key="JSON.stringify([searchConnection?.id, searchConnection?.revision, activeIndexName])"

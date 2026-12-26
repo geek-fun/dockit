@@ -3,50 +3,83 @@
     ref="fileListRef"
     class="file-list-container"
     tabindex="-1"
-    @contextmenu.prevent="showContextMenu($event, undefined)"
+    @contextmenu.prevent="!isMobile && showContextMenu($event, undefined)"
   >
     <ScrollArea class="h-full">
-      <div class="grid-container">
-        <div
-          v-for="(file, index) in sortedFileList"
-          :key="file.path"
-          :class="getClass(file)"
-          class="focus-visible:ring-2 focus-visible:ring-primary focus:outline-none"
-          role="button"
-          tabindex="0"
-          :aria-pressed="activeRef?.path === file.path"
-          @click="handleClick(ClickType.SINGLE, file)"
-          @dblclick="handleClick(ClickType.DOUBLE, file)"
-          @pointermove="handleTilePointerMove"
-          @pointerleave="handleTilePointerLeave"
-          @keydown.enter="handleClick(ClickType.DOUBLE, file)"
-          @keydown.space.prevent="handleClick(ClickType.SINGLE, file)"
-          @keydown.right.prevent="focusFileNode(index + 1)"
-          @keydown.left.prevent="focusFileNode(index - 1)"
-          @keydown.down.prevent="focusFileNode(index + getGridColumns())"
-          @keydown.up.prevent="focusFileNode(index - getGridColumns())"
-          @keydown.shift.f10.prevent="openContextMenuForKeyboard($event, file)"
-          @contextmenu.prevent="showContextMenu($event, file)"
-        >
-          <div class="file-icon">
-            <FileTypeIcon
-              :kind="resolveFileIconKind(file.name, file.type === PathTypeEnum.FOLDER)"
-              :size="48"
-            />
+      <div class="grid-container" :class="{ touch: isMobile }">
+        <div v-for="(file, index) in sortedFileList" :key="file.path" class="file-row">
+          <div
+            :class="getClass(file)"
+            class="focus-visible:ring-2 focus-visible:ring-primary focus:outline-none"
+            role="button"
+            tabindex="0"
+            :aria-pressed="activeRef?.path === file.path"
+            @click="handleClick(isMobile ? ClickType.DOUBLE : ClickType.SINGLE, file)"
+            @dblclick="!isMobile && handleClick(ClickType.DOUBLE, file)"
+            @pointermove="handleTilePointerMove"
+            @pointerleave="handleTilePointerLeave"
+            @keydown.enter="handleClick(ClickType.DOUBLE, file)"
+            @keydown.space.prevent="handleClick(ClickType.SINGLE, file)"
+            @keydown.right.prevent="focusFileNode(index + 1)"
+            @keydown.left.prevent="focusFileNode(index - 1)"
+            @keydown.down.prevent="focusFileNode(index + getGridColumns())"
+            @keydown.up.prevent="focusFileNode(index - getGridColumns())"
+            @keydown.shift.f10.prevent="
+              isMobile ? showActions(file) : openContextMenuForKeyboard($event, file)
+            "
+            @contextmenu.prevent.stop="isMobile ? showActions(file) : showContextMenu($event, file)"
+          >
+            <div class="file-icon">
+              <FileTypeIcon
+                :kind="resolveFileIconKind(file.name, file.type === PathTypeEnum.FOLDER)"
+                :size="isMobile ? 32 : 48"
+              />
+            </div>
+            <div class="file-info">
+              <span class="file-item-name">{{ file.name }}</span>
+              <span v-if="file.lastModified" class="file-item-meta">
+                {{ formatDate(file.lastModified) }}
+              </span>
+              <span
+                v-if="file.type === PathTypeEnum.FILE && file.size !== undefined"
+                class="file-item-meta"
+              >
+                {{ formatSize(file.size) }}
+              </span>
+            </div>
           </div>
-          <div class="file-info">
-            <span class="file-item-name">{{ file.name }}</span>
-            <span v-if="file.lastModified" class="file-item-meta">
-              {{ formatDate(file.lastModified) }}
-            </span>
-            <span
-              v-if="file.type === PathTypeEnum.FILE && file.size !== undefined"
-              class="file-item-meta"
-            >
-              {{ formatSize(file.size) }}
-            </span>
-          </div>
+          <Button
+            v-if="isMobile"
+            variant="ghost"
+            size="icon"
+            class="size-11 shrink-0"
+            :aria-label="$t('dialogOps.moreActions') + ' ' + file.name"
+            @click="showActions(file)"
+          >
+            <span class="i-carbon-overflow-menu-horizontal size-5" />
+          </Button>
         </div>
+        <Dialog v-if="isMobile" v-model:open="actionsOpen">
+          <DialogContent surface="sheet">
+            <DialogHeader>
+              <DialogTitle class="break-all pr-6">{{ selectedFile?.name }}</DialogTitle>
+            </DialogHeader>
+            <Button
+              v-for="item in actions"
+              :key="item.action"
+              variant="ghost"
+              class="justify-start gap-3"
+              :class="{
+                'text-destructive-text':
+                  item.action === ContextMenuAction.CONTEXT_MENU_ACTION_DELETE,
+              }"
+              @click="handleContextMenu(item.action)"
+            >
+              <span :class="[item.icon, 'size-4']" />
+              {{ item.label }}
+            </Button>
+          </DialogContent>
+        </Dialog>
         <context-menu
           v-if="contextMenuVisible"
           :position="contextMenuPosition"
@@ -61,6 +94,9 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { ContextMenuAction, useFileStore } from '../../../store';
@@ -125,10 +161,10 @@ const handleClick = async (type: ClickType, file: PathInfo) => {
   activeRef.value = file;
   if (type === ClickType.DOUBLE) {
     if (file.type === PathTypeEnum.FOLDER) {
-      await changeDirectory(file.path);
+      await changeDirectory(file.path).catch(error => message.error(String(error)));
     } else {
       if (isSupportedFile(file.path)) {
-        router.push({ name: 'Connect', params: { filePath: file.path } });
+        await router.push({ name: 'Connect', params: { filePath: file.path } });
       } else {
         message.error(lang.t('editor.unsupportedFile'), {
           closable: true,
@@ -145,6 +181,29 @@ const selectedFile = ref<PathInfo>();
 const newFileDialogRef = ref();
 const contextMenuVisible = ref(false);
 const contextMenuPosition = ref({ x: 0, y: 0 });
+const actionsOpen = ref(false);
+const actions = computed(() => [
+  {
+    action: ContextMenuAction.CONTEXT_MENU_ACTION_OPEN,
+    label: lang.t('file.contextMenu.open'),
+    icon: 'i-carbon-launch',
+  },
+  {
+    action: ContextMenuAction.CONTEXT_MENU_ACTION_RENAME,
+    label: lang.t('file.contextMenu.rename'),
+    icon: 'i-carbon-edit',
+  },
+  {
+    action: ContextMenuAction.CONTEXT_MENU_ACTION_DELETE,
+    label: lang.t('file.contextMenu.delete'),
+    icon: 'i-carbon-trash-can',
+  },
+]);
+const showActions = (file: PathInfo) => {
+  selectedFile.value = file;
+  activeRef.value = file;
+  actionsOpen.value = true;
+};
 const previousFocus = ref<HTMLElement | null>(null);
 
 const showContextMenu = (event: MouseEvent, file?: PathInfo) => {
@@ -184,20 +243,12 @@ const handleClickOutside = (event: MouseEvent) => {
 
 const handleContextMenu = async (action: ContextMenuAction) => {
   closeContextMenu();
+  if (actionsOpen.value) {
+    actionsOpen.value = false;
+    await nextTick();
+  }
   if (action === ContextMenuAction.CONTEXT_MENU_ACTION_OPEN) {
-    if (selectedFile.value?.type === PathTypeEnum.FOLDER) {
-      await changeDirectory(selectedFile.value?.path);
-    } else {
-      if (isSupportedFile(selectedFile.value?.path ?? '')) {
-        router.push({ name: 'Connect', params: { filePath: selectedFile.value?.path } });
-      } else {
-        message.error(lang.t('editor.unsupportedFile'), {
-          closable: true,
-          keepAliveOnHover: true,
-          duration: 3600,
-        });
-      }
-    }
+    if (selectedFile.value) await handleClick(ClickType.DOUBLE, selectedFile.value);
   } else if (action === ContextMenuAction.CONTEXT_MENU_ACTION_DELETE) {
     const file = selectedFile.value;
     if (!file) return;
@@ -240,7 +291,15 @@ const focusFileNode = (index: number) => {
 const getClass = (file: PathInfo) =>
   activeRef.value?.path === file.path ? 'file-item file-item-active' : 'file-item';
 
-changeDirectory();
+const reload = () => changeDirectory().catch(error => message.error(String(error)));
+let returning = false;
+onDeactivated(() => {
+  returning = true;
+});
+onActivated(() => {
+  if (returning) void reload();
+});
+void reload();
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside);
@@ -346,5 +405,47 @@ onUnmounted(() => {
   .file-item:active .file-icon {
     transform: none;
   }
+}
+
+.file-row {
+  display: contents;
+}
+.touch.grid-container {
+  display: block;
+  padding: 0 12px;
+}
+.touch .file-row {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid hsl(var(--border));
+  padding-block: 4px;
+}
+.touch .file-item {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 8px 4px;
+}
+.touch .file-icon {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  margin: 0;
+}
+.touch .file-info {
+  align-items: flex-start;
+  text-align: start;
+  min-width: 0;
+}
+.touch .file-item-meta {
+  font-size: var(--font-size-dense);
+}
+.touch .file-item-name {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+  margin: 0;
 }
 </style>

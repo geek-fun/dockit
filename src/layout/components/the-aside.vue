@@ -99,6 +99,7 @@ const isActive = (item: RouteItem) => {
 };
 // nav click handler method
 const navClick = (item: RouteItem) => {
+  if (item.path === '/connect' && route.name === 'Connect') return;
   if (item.isLink && item.id === 'github') {
     open('https://github.com/geek-fun/dockit');
   } else {

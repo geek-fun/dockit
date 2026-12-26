@@ -19,12 +19,12 @@
     <div
       v-for="resource in resources"
       :key="resource.index"
-      class="flex items-center gap-3 border-b py-2"
+      class="flex flex-wrap items-center gap-3 border-b py-2"
     >
       <span class="text-xs text-muted-foreground w-24 shrink-0">
         {{ $t(resource.alias ? 'manage.columns.aliases' : 'manage.columns.index') }}
       </span>
-      <span class="font-mono text-sm flex-1 break-all">{{ resource.index }}</span>
+      <span class="font-mono text-sm flex-1 min-w-24 break-all">{{ resource.index }}</span>
       <Button variant="outline" @click="open(resource.index, 'browse')">
         {{ $t('manage.index.actions.viewDocs') }}
       </Button>
@@ -40,18 +40,14 @@
 </template>
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useRouter } from 'vue-router';
-import { useClusterManageStore, useTabStore, type SearchConnection } from '@/store';
+import { useManageQuery } from './query-navigation';
+import { useClusterManageStore, type SearchConnection } from '@/store';
 import { SearchInput } from '@/components/ui/search-input';
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/ui/empty';
-import { useMessageService } from '@/composables';
-import { esSampleQueries } from '@/common/monaco';
 const props = defineProps<{ connection: SearchConnection }>();
 const store = useClusterManageStore();
-const tabs = useTabStore();
-const router = useRouter();
-const message = useMessageService();
+const openEditor = useManageQuery();
 const resources = computed(
   () =>
     props.connection.indices?.filter(
@@ -62,19 +58,6 @@ const resources = computed(
         r.index.toLowerCase().includes(store.indexFilter.toLowerCase()),
     ) ?? [],
 );
-const open = async (index: string, view: 'browse' | 'query') => {
-  const selected = props.connection;
-  try {
-    await tabs.establishPanel({
-      ...selected,
-      activeIndex: selected.indices.find(i => i.index === index),
-    });
-    if (tabs.activePanel.connection?.id !== selected.id) return;
-    if (view === 'query')
-      tabs.activePanel.content = esSampleQueries.search.replaceAll('{index}', index);
-    await router.push({ path: '/connect', query: { index, view } });
-  } catch (error) {
-    message.error(String(error));
-  }
-};
+const open = (index: string, view: 'browse' | 'query') =>
+  openEditor({ connection: props.connection, index, view });
 </script>

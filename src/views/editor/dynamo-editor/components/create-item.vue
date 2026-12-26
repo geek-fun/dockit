@@ -1,5 +1,8 @@
 <template>
-  <Card class="create-item-container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+  <Card
+    :class="{ 'item-task': task }"
+    class="create-item-container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+  >
     <CardContent class="flex min-h-0 flex-1 flex-col p-3" :aria-busy="saving" :inert="writeBlocked">
       <div v-if="schemaLoading" class="flex flex-col gap-3">
         <p role="status" class="text-sm text-muted-foreground">
@@ -343,21 +346,23 @@
           <span class="i-carbon-reset mr-1.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {{ $t('dialogOps.reset') }}
         </Button>
-        <Button
-          type="submit"
-          variant="action"
-          :form="formId"
-          :disabled="!table"
-          :aria-disabled="writeBlocked || undefined"
-          :class="{ 'opacity-50': writeBlocked }"
-        >
-          <span
-            v-if="!saving"
-            class="i-carbon-checkmark mr-1.5 h-4 w-4 shrink-0"
-            aria-hidden="true"
-          />
-          {{ saving ? $t('editor.dynamo.creatingItem') : $t('dialogOps.create') }}
-        </Button>
+        <TaskAction>
+          <Button
+            type="submit"
+            variant="action"
+            :form="formId"
+            :disabled="!table"
+            :aria-disabled="writeBlocked || undefined"
+            :class="{ 'opacity-50': writeBlocked }"
+          >
+            <span
+              v-if="!saving"
+              class="i-carbon-checkmark mr-1.5 h-4 w-4 shrink-0"
+              aria-hidden="true"
+            />
+            {{ saving ? $t('editor.dynamo.creatingItem') : $t('dialogOps.create') }}
+          </Button>
+        </TaskAction>
       </div>
     </CardFooter>
     <FeedbackOverlay :message="createFeedbackMessage" :success="showCreateSuccess" />
@@ -367,6 +372,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { storeToRefs } from 'pinia';
+import { isEqual } from 'lodash';
+import { TaskAction } from '@/components/ui/dialog';
 import {
   DatabaseType,
   findTable,
@@ -393,6 +400,7 @@ import {
 import StructuredValueDialog from './structured-value-dialog.vue';
 import { useDynamoItemForm } from '../composables';
 import {
+  createDynamoItemForm,
   isStructuredType,
   pickBinaryFileAsBase64,
   defaultAttributeValue,
@@ -406,6 +414,8 @@ type AttributeGroup = 'attributes' | 'keyAttributes';
 type KeyField = 'partitionKey' | 'sortKey';
 type Status = { text: string; tone: 'success' | 'warning' | 'error' };
 
+defineProps<{ task?: boolean }>();
+const emit = defineEmits<{ created: [] }>();
 const attributeTypes = ['S', 'N', 'BOOL', 'B', 'NULL', 'L', 'M', 'SS', 'NS', 'BS'];
 const lang = useLang();
 const connectionStore = useConnectionStore();
@@ -433,7 +443,7 @@ const {
     const stored = connectionStore.connections.find(
       con => con.id === connection.id,
     ) as DynamoDBConnection;
-    return findTable(stored, name);
+    return stored && stored.revision === connection.revision ? findTable(stored, name) : undefined;
   },
 );
 
@@ -447,6 +457,10 @@ const saving = ref(false);
 const showCreateSuccess = ref(false);
 const status = ref<Status>();
 const writeBlocked = computed(() => saving.value || showCreateSuccess.value);
+const dirty = computed(
+  () => !!table.value && !isEqual(draft.value, createDynamoItemForm(table.value)),
+);
+defineExpose({ busy: writeBlocked, dirty });
 const createFeedbackMessage = computed(() => {
   if (saving.value) return lang.t('editor.dynamo.creatingItem');
   return showCreateSuccess.value ? status.value?.text : undefined;
@@ -613,6 +627,7 @@ const handleSubmit = async () => {
         showCreateSuccess.value = true;
         successTimer = setTimeout(() => {
           showCreateSuccess.value = false;
+          emit('created');
         }, SUCCESS_MESSAGE_DELAY);
       }
     }
@@ -787,6 +802,41 @@ const handleReset = () => {
 
   .attribute-remove {
     grid-column: 2;
+  }
+}
+
+.item-task.create-item-container,
+.item-task .attribute-list,
+.item-task form,
+.item-task form > section {
+  flex: none;
+  overflow: visible;
+}
+.item-task .card-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: hsl(var(--card));
+}
+.item-task .index-key-remove,
+.item-task .attribute-remove {
+  width: 44px;
+}
+.item-task .index-key-heading {
+  padding-inline-end: 44px;
+}
+@container (max-width: 38rem) {
+  .item-task .attribute-row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .item-task .attribute-value,
+  .item-task .attribute-row > :not(.attribute-remove) {
+    grid-column: 1;
+  }
+  .item-task .attribute-remove {
+    grid-column: 2;
+    grid-row: 1;
+    margin-top: 0;
   }
 }
 </style>

@@ -9,7 +9,9 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => vi.fn()) }))
 vi.mock('@tauri-apps/plugin-os', () => ({ platform: () => 'ios' }));
 vi.mock('@tauri-apps/plugin-shell', () => ({ open: vi.fn() }));
 vi.mock('@/components/ui/split-pane', () => ({
-  SplitPane: { template: '<section><slot name="1"/><slot name="2"/></section>' },
+  SplitPane: {
+    template: '<section><slot name="1"/><slot name="2" :can-change-direction="true"/></section>',
+  },
 }));
 vi.mock('@/views/editor/es-editor/components/result-panel.vue', () => ({
   default: {
@@ -40,6 +42,7 @@ vi.mock('@/store', () => ({
   useTabStore: () => ({
     activeConnection,
     activePanel,
+    panels,
     saveQueryResult,
     saveContent: vi.fn(),
     defaultSnippet: ref(''),
@@ -86,6 +89,7 @@ vi.mock('@/common/monaco', async () => {
 const query = 'GET orders/_search\n{"size":1}\n\nGET logs/_search?format=json\n{"size":2}';
 const activePanel = ref({ id: 1, content: query });
 const activeConnection = ref({ id: 'one', name: 'First', type: 'ELASTICSEARCH' });
+const panels: unknown[] = [];
 const searchQDSL = vi.fn();
 const saveQueryResult = vi.fn();
 const addEntry = vi.fn();
@@ -127,6 +131,7 @@ const command = (code: number) =>
 const touch = () => vi.mocked(bindTouchEditor).mock.calls[0][1]!;
 beforeEach(async () => {
   vi.clearAllMocks();
+  panels.length = 0;
   activePanel.value = { id: 1, content: query };
   activeConnection.value = { id: 'one', name: 'First', type: 'ELASTICSEARCH' };
   searchQDSL.mockResolvedValue({ hits: [] });
@@ -272,4 +277,39 @@ it('navigates between requests without executing them or losing the cursor colum
     [{ lineNumber: 4, column: 3 }],
   ]);
   expect(searchQDSL).not.toHaveBeenCalled();
+});
+
+it('returns delayed results only to the still-open panel that issued the query', async () => {
+  const origin = activePanel.value;
+  Object.assign(origin, { connection: activeConnection.value });
+  panels.push(origin);
+  let finish!: (_value: unknown) => void;
+  searchQDSL.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  const pending = touch().runLine(1);
+  activePanel.value = { id: 2, content: '' };
+  finish({ hits: ['original'] });
+  await pending;
+  expect(origin).toMatchObject({ running: false, queryResult: { value: { hits: ['original'] } } });
+  expect(activePanel.value).not.toHaveProperty('queryResult');
+  expect(saveQueryResult).not.toHaveBeenCalled();
+});
+it('drops a late response if the tab was replaced with an instance of the same id', async () => {
+  let finish!: (_value: unknown) => void;
+  searchQDSL.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  const origin = activePanel.value;
+  const pending = touch().runLine(1);
+  activePanel.value = { id: origin.id, content: 'replacement' };
+  panels.push(activePanel.value);
+  finish({ hits: ['detached'] });
+  await pending;
+  expect(activePanel.value).not.toHaveProperty('queryResult');
+  expect(saveQueryResult).not.toHaveBeenCalled();
 });

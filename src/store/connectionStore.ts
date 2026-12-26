@@ -976,29 +976,26 @@ export const useConnectionStore = defineStore('connectionStore', {
         MongoDBConnection | undefined;
       if (!connection) throw new Error('no connection established');
 
-      const activeDatabase = con.activeDatabase || connection.activeDatabase;
-      const targetConnection =
-        activeDatabase && activeDatabase !== connection.activeDatabase
-          ? { ...connection, activeDatabase }
-          : connection;
-
+      const { activeDatabase, revision } = con;
+      if (revision !== connection.revision)
+        throw new CustomError(409, 'Reopen the updated connection.');
+      const panel = useTabStore().activePanel;
       const { mongoApi } = await import('../datasources');
-      const result = await mongoApi.testConnection(targetConnection);
-      if (result.error) {
-        throw new CustomError(400, result.message);
+      const result = await mongoApi.testConnection({ ...connection, activeDatabase });
+      if (result.error) throw new CustomError(400, result.message);
+      const collections = result.collections?.map(name => ({ name })) ?? [];
+      if (this.connections.includes(connection) && connection.revision === revision) {
+        if (connection.activeDatabase === activeDatabase) connection.collections = collections;
+        const target = panel?.connection;
+        if (
+          target?.type === DatabaseType.MONGODB &&
+          target.id === connection.id &&
+          target.revision === revision &&
+          target.activeDatabase === activeDatabase
+        )
+          target.collections = collections;
       }
-
-      if (activeDatabase) {
-        connection.activeDatabase = activeDatabase;
-      }
-      connection.collections = result.collections?.map(name => ({ name })) ?? [];
-
-      const tabStore = useTabStore();
-      if (String(tabStore.activePanel?.connection?.id) === String(connection.id)) {
-        tabStore.updateActiveConnection(connection);
-      }
-
-      return connection.collections;
+      return collections;
     },
     async fetchDatabases(con: MongoDBConnection) {
       const connection = this.connections.find(({ id }) => String(id) === String(con.id)) as
@@ -1007,20 +1004,25 @@ export const useConnectionStore = defineStore('connectionStore', {
         throw new CustomError(400, 'no connection established');
       }
 
+      const { revision } = con;
+      if (revision !== connection.revision)
+        throw new CustomError(409, 'Reopen the updated connection.');
+      const panel = useTabStore().activePanel;
       const { mongoApi } = await import('../datasources');
       const result = await mongoApi.listDatabases(connection);
-      if (result.error) {
-        throw new CustomError(400, result.error || 'Failed to list databases');
+      if (result.error) throw new CustomError(400, result.error || 'Failed to list databases');
+      const databases = result.databases ?? [];
+      if (this.connections.includes(connection) && connection.revision === revision) {
+        connection.databases = databases;
+        const target = panel?.connection;
+        if (
+          target?.type === DatabaseType.MONGODB &&
+          target.id === connection.id &&
+          target.revision === revision
+        )
+          target.databases = databases;
       }
-
-      connection.databases = result.databases ?? [];
-
-      const tabStore = useTabStore();
-      if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.updateActiveConnection(connection);
-      }
-
-      return connection.databases;
+      return databases;
     },
     async freshConnection(con: Connection, tableName?: string) {
       if (con.type === DatabaseType.DYNAMODB) {
@@ -1100,7 +1102,9 @@ export const useConnectionStore = defineStore('connectionStore', {
         );
       }
     },
-    async saveConnection(connection: Connection): Promise<{ success: boolean; message: string }> {
+    async saveConnection(
+      connection: Connection,
+    ): Promise<{ success: boolean; message: string; id?: string | number }> {
       return persistConnectionChange(async () => {
         let allocated: Connection | undefined;
         try {
@@ -1165,7 +1169,7 @@ export const useConnectionStore = defineStore('connectionStore', {
           await retireIdentity(previous, nextConnections).catch(error => {
             this.credentialError = String(error);
           });
-          return { success: true, message: 'Connection saved successfully' };
+          return { success: true, id: newConnection.id, message: 'Connection saved successfully' };
         } catch (error) {
           await retireIdentity(allocated, this.connections).catch(cleanup => {
             this.credentialError = String(cleanup);
@@ -1221,7 +1225,9 @@ export const useConnectionStore = defineStore('connectionStore', {
           ) {
             Object.assign(panel.connection!, resources);
             configureDynamicOptions({
-              activeIndex: con && isSearchConnection(con) ? con.activeIndex?.index : undefined,
+              activeIndex: isSearchConnection(panel.connection)
+                ? panel.connection.activeIndex?.index
+                : undefined,
               indices: resources.indices.map(i => i.index),
               includeSystemIndices: panel.includeSystemIndices ?? false,
             });

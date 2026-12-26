@@ -1,6 +1,12 @@
 <template>
   <Dialog :open="showModal" @update:open="handleOpenChange">
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-[600px]" :show-close="false">
+    <DialogContent
+      surface="page"
+      :dirty="draftChanged"
+      :busy="saveLoading || testLoading"
+      class="max-h-[90vh] overflow-y-auto sm:max-w-[600px]"
+      :show-close="false"
+    >
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <component :is="mongodbIcon" class="h-5 w-5" />
@@ -284,28 +290,35 @@
 
       <DialogFooter class="flex justify-between sm:justify-between">
         <div class="left">
-          <Button variant="secondary" :disabled="!isFormValid || testLoading" @click="testConnect">
+          <Button
+            variant="secondary"
+            :disabled="!isFormValid || testLoading || saveLoading"
+            @click="testConnect"
+          >
             <Loader2 v-if="testLoading" class="mr-2 h-4 w-4 animate-spin" />
             {{ $t('connection.test') }}
           </Button>
         </div>
         <div class="right flex gap-2">
-          <Button variant="outline" @click="closeModal">
+          <Button data-task-cancel variant="outline" @click="closeModal">
             {{ $t('dialogOps.cancel') }}
           </Button>
-          <Button :disabled="!isFormValid || saveLoading" @click="saveConnect">
-            <Loader2 v-if="saveLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.confirm') }}
-          </Button>
+          <TaskAction>
+            <Button :disabled="!isFormValid || saveLoading || testLoading" @click="saveConnect">
+              <Loader2 v-if="saveLoading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t(useAfterSave ? 'workspace.saveUse' : 'dialogOps.save') }}
+            </Button>
+          </TaskAction>
         </div>
       </DialogFooter>
     </DialogContent>
   </Dialog>
-  <SshProfileDialog ref="sshProfileDialogRef" />
+  <SshProfileDialog ref="sshProfileDialogRef" @created="attachProfile" />
   <ConnectionPromptDialog ref="promptDialogRef" @save="onPromptSave" />
 </template>
 
 <script setup lang="ts">
+import { TaskAction, useTaskDraft } from '@/components/ui/dialog';
 import { isMobile } from '@/mobile/platform';
 import { openPlan } from '@/mobile/account';
 import { SafetyFields } from '@/components/connection-safety';
@@ -359,11 +372,18 @@ const showModal = ref(false);
 const showPassword = ref(false);
 const modalTitle = ref(lang.t('connection.new'));
 const testLoading = ref(false);
+defineProps<{ useAfterSave?: boolean }>();
+const emitSaved = defineEmits<{ saved: [id: string | number] }>();
 const saveLoading = ref(false);
 const { message, isSuccess, isError, succeed, fail, reset: resetResult } = useDialogResult();
 const authMode = ref<'none' | 'scram' | 'uri'>('none');
 const { handleBlur, getError, markSubmitted, resetValidation } = useFormValidation();
 const sshConfig = ref<SshConnectionConfig>({ enabled: false });
+const attachProfile = (id: string) => {
+  const ids = sshConfig.value.profileIds ?? [];
+  if (!ids.includes(id))
+    sshConfig.value = { ...sshConfig.value, enabled: true, profileIds: [...ids, id] };
+};
 const sshProfileDialogRef = ref<InstanceType<typeof SshProfileDialog> | null>(null);
 const promptDialogRef = ref<InstanceType<typeof ConnectionPromptDialog> | null>(null);
 const entitlementStore = useEntitlementStore();
@@ -745,8 +765,9 @@ const testConnectConfirm = async () => {
   }
 };
 
-const saveConnect = async (event: MouseEvent) => {
+const saveConnect = async (event: Event) => {
   event.preventDefault();
+  if (testLoading.value || saveLoading.value) return;
   resetResult();
   markSubmitted();
 
@@ -761,16 +782,18 @@ const saveConnect = async (event: MouseEvent) => {
     return;
   }
 
-  saveConnectConfirm();
+  await saveConnectConfirm();
 };
 
 const saveConnectConfirm = async () => {
+  if (testLoading.value || saveLoading.value) return;
   if (aiPermissionEditor.value && !aiPermissionEditor.value.ready) return;
   saveLoading.value = true;
   try {
     const result = await saveConnection(buildConnection());
     if (result.success) {
       closeModal();
+      if (result.id != null) emitSaved('saved', result.id);
     } else {
       fail(result.message);
     }
@@ -782,6 +805,10 @@ const saveConnectConfirm = async () => {
   }
 };
 
+const draftChanged = useTaskDraft(
+  () => showModal.value,
+  () => [formData.value, sshConfig.value, authMode.value],
+);
 defineExpose({ showMedal });
 </script>
 

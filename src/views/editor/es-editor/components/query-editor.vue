@@ -1,5 +1,11 @@
 ﻿<template>
-  <SplitPane v-model:size="queryEditorSize" :direction="esPanelDirection" class="editor">
+  <SplitPane
+    v-model:size="queryEditorSize"
+    editor
+    :running="resultLoading"
+    :direction="esPanelDirection"
+    class="editor"
+  >
     <template #1>
       <div class="query-editor-container">
         <div id="query-editor" ref="queryEditorRef" />
@@ -28,7 +34,7 @@
         </div>
       </div>
     </template>
-    <template #2>
+    <template #2="{ canChangeDirection }">
       <EsResultPanel
         id="es-result-panel"
         :key="JSON.stringify([activePanel.id, activeConnection?.id, activeConnection?.revision])"
@@ -38,6 +44,7 @@
         :loading="resultLoading"
         :error="resultError"
         :panel-direction="esPanelDirection"
+        :can-change-direction="canChangeDirection"
         @refresh="handleRefresh"
         @toggle-direction="handleTogglePanelDirection"
       />
@@ -91,8 +98,7 @@ const lang = useLang();
 
 const tabStore = useTabStore();
 const { saveContent } = tabStore;
-const { activePanel, defaultSnippet, activeConnection, activeSearchIndexOption } =
-  storeToRefs(tabStore);
+const { activePanel, defaultSnippet, activeConnection } = storeToRefs(tabStore);
 
 const connectionStore = useConnectionStore();
 const { searchQDSL, queryToCurl, fetchIndices } = connectionStore;
@@ -112,6 +118,7 @@ const lastExecutedIndex = ref<string | undefined>(undefined);
 const resultLoading = ref(false);
 const resultError = ref<string>();
 
+const editorPanel = activePanel.value;
 useEditorInsertCode(() => queryEditor);
 
 let actionMarks: monaco.editor.IEditorDecorationsCollection | undefined;
@@ -220,7 +227,7 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
     ({ position: actionPosition }) => actionPosition.startLineNumber === position.lineNumber,
   );
 
-  if (!action || resultLoading.value) return;
+  if (!action || resultLoading.value || editorPanel !== activePanel.value || disposed) return;
 
   const connection = activeConnection.value;
   if (!connection) {
@@ -230,10 +237,21 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
   }
 
   const panel = activePanel.value;
-  const current = () =>
-    activePanel.value === panel &&
-    activeConnection.value?.id === connection.id &&
-    activeConnection.value?.revision === connection.revision;
+  const { id, revision } = connection;
+  const index = (connection as SearchConnection).activeIndex?.index;
+  const current = () => {
+    const target = activePanel.value === panel ? activeConnection.value : panel.connection;
+    return (
+      (activePanel.value === panel || tabStore.panels?.includes(panel)) &&
+      target?.id === id &&
+      target?.revision === revision &&
+      (target as SearchConnection)?.activeIndex?.index === index
+    );
+  };
+  if (panel.running) return;
+  panel.running = true;
+  panel.queryError = undefined;
+  panel.queryResult = undefined;
   resultError.value = undefined;
   resultLoading.value = true;
   showDisplayEditor('');
@@ -260,25 +278,25 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
 
     if (current()) {
       const format = new URLSearchParams(action.queryParams ?? '').get('format') ?? undefined;
-      lastExecutedPosition.value = position;
-      lastExecutedIndex.value = action.index || (connection as SearchConnection).activeIndex?.index;
-      tabStore.saveQueryResult({
-        value: data,
-        format,
-        index: lastExecutedIndex.value,
-        position,
-      });
-      showDisplayEditor(data, format);
+      const saved = { value: data, format, index: action.index || index, position };
+      if (activePanel.value === panel) {
+        lastExecutedPosition.value = position;
+        lastExecutedIndex.value = saved.index;
+        tabStore.saveQueryResult(saved);
+        showDisplayEditor(data, format);
+      } else panel.queryResult = saved;
     }
     loadingBar.finish();
   } catch (err) {
     loadingBar.error();
     if (current()) {
       const details = err instanceof Error ? err.message : String(err ?? '');
-      resultError.value = details || lang.t('dialogOps.actionFailed');
+      panel.queryError = details || lang.t('dialogOps.actionFailed');
+      if (activePanel.value === panel) resultError.value = panel.queryError;
     }
   } finally {
     resultLoading.value = false;
+    panel.running = false;
   }
 };
 
@@ -519,12 +537,6 @@ const setupQueryEditor = () => {
   });
 
   // Submit request
-  const runCurrent = () => {
-    const { position } = getAction(queryEditor!.getPosition()) ?? {};
-    if (position) {
-      executeQueryAction({ column: position.startColumn, lineNumber: position.startLineNumber });
-    }
-  };
   queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, runCurrent);
   bindTouchEditor(queryEditor, {
     gutterClass: executionGutterClass,
@@ -678,7 +690,8 @@ const showDisplayEditor = (content: unknown, format?: string) => {
   displayRef.value?.display(content, format);
 };
 
-const saveFileListener = ref<Function>();
+let disposed = false;
+let saveFileListener: (() => void) | undefined;
 
 const saveModelContent = async (
   validateFile: boolean,
@@ -686,11 +699,9 @@ const saveModelContent = async (
   displaySuccess: boolean,
 ) => {
   const model = queryEditor?.getModel();
-  if (!model) {
-    return;
-  }
+  if (!model || editorPanel !== activePanel.value) return;
   try {
-    await saveContent(undefined, model.getValue() || '', validateFile);
+    await saveContent(editorPanel, model.getValue() || '', validateFile);
     if (displaySuccess) {
       message.success(lang.t('dialogOps.fileSaveSuccess'), {
         duration: 1000,
@@ -708,20 +719,16 @@ const saveModelContent = async (
 
 const setupFileListener = async () => {
   // listen for saveFile event
-  saveFileListener.value = await listen('saveFile', async () => {
+  const off = await listen('saveFile', async () => {
     await saveModelContent(true, true, true);
   });
+  if (disposed) off();
+  else saveFileListener = off;
 };
 
 watch(defaultSnippet, () => {
   queryEditor?.getModel()?.setValue(activePanel.value.content ?? '');
 });
-
-const cleanupFileListener = async () => {
-  if (saveFileListener?.value) {
-    await saveFileListener.value();
-  }
-};
 
 const insertSampleQuery = (queryTemplate: string) => {
   if (!queryEditor) return;
@@ -730,7 +737,8 @@ const insertSampleQuery = (queryTemplate: string) => {
   if (!model) return;
 
   let query = queryTemplate;
-  const selectedIndex = activeSearchIndexOption.value?.[0]?.value;
+  const selectedIndex = (editorPanel.connection as SearchConnection | undefined)?.activeIndex
+    ?.index;
   if (selectedIndex) {
     query = queryTemplate.replace(/\{index\}/g, selectedIndex);
   }
@@ -762,7 +770,14 @@ const insertSampleQuery = (queryTemplate: string) => {
   queryEditor.revealLine(newLineNumber);
 };
 
+const runCurrent = () => {
+  const { position } = getAction(queryEditor!.getPosition()) ?? {};
+  if (position) {
+    executeQueryAction({ column: position.startColumn, lineNumber: position.startLineNumber });
+  }
+};
 defineExpose({
+  runCurrent,
   insertSampleQuery,
 });
 
@@ -779,17 +794,33 @@ type SavedQueryResult = {
  * discarded when the tab is closed or the app exits.
  */
 const restoreSavedResult = () => {
-  const saved = activePanel.value.queryResult as SavedQueryResult | undefined;
+  if (editorPanel !== activePanel.value) return;
+  if (editorPanel.running || editorPanel.queryError) {
+    resultError.value = editorPanel.queryError;
+    resultLoading.value = !!editorPanel.running;
+    showDisplayEditor('');
+    return;
+  }
+  const saved = editorPanel.queryResult as SavedQueryResult | undefined;
   if (!saved || saved.value === undefined) return;
   lastExecutedIndex.value = saved.index;
   lastExecutedPosition.value = saved.position ?? null;
   showDisplayEditor(saved.value, saved.format);
 };
 
+watch(
+  () => editorPanel.running,
+  running => {
+    if (!running && resultLoading.value) {
+      resultLoading.value = false;
+      restoreSavedResult();
+    }
+  },
+);
 onMounted(async () => {
   restoreSavedResult();
   setupQueryEditor();
-  await setupFileListener();
+  void setupFileListener();
   // Add document click listener for context menu
   document.addEventListener('click', handleDocumentClick);
 
@@ -820,9 +851,10 @@ watch(
   },
 );
 
-onUnmounted(async () => {
+onUnmounted(() => {
+  disposed = true;
   actionMarks = undefined;
-  await cleanupFileListener();
+  saveFileListener?.();
   cleanupKeyboardShortcuts?.();
   // Remove document click listener
   document.removeEventListener('click', handleDocumentClick);

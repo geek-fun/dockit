@@ -335,3 +335,120 @@ it('isolates form inputs and result rows per tab and discards them for a changed
   expect(store.dynamoData.uiQueryForm.partitionKey).toBeNull();
   expect(store.dynamoData.queryData.data).toBeUndefined();
 });
+
+it('returns late PartiQL rows to the original tab and keeps progress local', async () => {
+  const store = useDbDataStore();
+  const first = { running: false },
+    second = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValueOnce({
+    items: [{ id: 'original' }],
+    count: 1,
+    next_token: null,
+  });
+  const run = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  expect(first.running).toBe(true);
+  store.bindDynamoPanel(second, connection, 'qa');
+  expect(second.running).toBe(false);
+  await run;
+  expect(first.running).toBe(false);
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  expect(store.dynamoData.partiqlData.data).toEqual([]);
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 'original' }]);
+  expect(dynamoApi.executeStatement).toHaveBeenCalledTimes(1);
+});
+
+it('isolates pending query errors across tabs while preserving the original draft', async () => {
+  const store = useDbDataStore();
+  const first = { running: false },
+    second = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  store.dynamoData.uiQueryForm.partitionKey = 'first';
+  (dynamoApi.executeStatement as Mock).mockRejectedValueOnce(new Error('Execution failed'));
+  const run = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  store.bindDynamoPanel(second, connection, 'qa');
+  await expect(run).rejects.toThrow('Execution failed');
+  expect(store.dynamoData.partiqlData.errorMessage).toBeNull();
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.partiqlData.errorMessage).toBe('Execution failed');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBe('first');
+  expect(first.running).toBe(false);
+});
+
+it('keeps Query UI and PartiQL independent on background completion and reset', async () => {
+  const store = useDbDataStore();
+  const first = { running: false },
+    second = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  store.dynamoData.partiqlData.lastExecutedStatement = 'SELECT * FROM qa';
+  queryTable.mockResolvedValueOnce({ items: [{ id: 'row' }], count: 1 });
+  const run = store.getDynamoData(connection, { tableName: 'qa', index: 'Table - qa' });
+  expect(first.running).toBe(true);
+  store.bindDynamoPanel(second, connection, 'qa');
+  await run;
+  expect(store.dynamoData.queryData.data).toBeUndefined();
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 'row' }]);
+  store.resetUiResults();
+  expect(store.dynamoData.partiqlData.lastExecutedStatement).toBe('SELECT * FROM qa');
+  expect(first.running).toBe(false);
+});
+
+it('ignores completions after a target changes or the user closes the result', async () => {
+  const store = useDbDataStore();
+  const first = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValue({ items: [{ id: 'old' }], count: 1 });
+  const run = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  store.bindDynamoPanel(first, connection, 'next');
+  await run;
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  const retry = store.executePartiqlStatement(connection, 'next', 'SELECT * FROM next');
+  store.resetPartiqlData();
+  await retry;
+  expect(first.running).toBe(false);
+  expect(store.dynamoData.partiqlData.data).toEqual([]);
+});
+
+it('a superseded failure cannot end a newer PartiQL request or replace its result', async () => {
+  const store = useDbDataStore();
+  const tab = { running: false };
+  store.bindDynamoPanel(tab, connection, 'qa');
+  let finish!: (_result: unknown) => void;
+  (dynamoApi.executeStatement as Mock)
+    .mockRejectedValueOnce(new Error('Old query'))
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
+  const first = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  const second = store.executePartiqlStatement(connection, 'qa', 'SELECT id FROM qa');
+  await expect(first).rejects.toThrow('Old query');
+  expect(tab.running).toBe(true);
+  expect(store.dynamoData.partiqlData.errorMessage).toBeNull();
+  finish({ items: [{ id: 'current' }], count: 1 });
+  await second;
+  expect(tab.running).toBe(false);
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 'current' }]);
+});
+
+it('releases the active selection without losing a retained panel or reusing data for a new instance', async () => {
+  const store = useDbDataStore();
+  const first = { id: 7 };
+  store.bindDynamoPanel(first, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValueOnce({
+    items: [{ id: 'saved' }],
+    count: 1,
+  });
+  const pending = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  store.releaseDynamoPanel();
+  await pending;
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  store.bindDynamoPanel({ id: 7 }, connection, 'qa');
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 'saved' }]);
+});

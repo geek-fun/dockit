@@ -2,6 +2,7 @@
   <header
     role="banner"
     class="app-main-bar shrink-0 h-10 relative overflow-hidden isolate"
+    :data-connect="connect || undefined"
     :class="
       leadingTrack
         ? 'app-main-bar--split'
@@ -33,10 +34,12 @@
         <div
           id="app-main-bar-title"
           class="flex gap-1.5 h-full min-w-0 items-center"
+          :class="{ 'flex-1': isMobile }"
           :data-tauri-drag-region="isMobile ? undefined : ''"
         />
 
         <div
+          v-if="!isMobile"
           class="flex-1 shrink-0 h-full min-w-6"
           :data-tauri-drag-region="isMobile ? undefined : ''"
         />
@@ -56,7 +59,14 @@
     </template>
 
     <template v-else>
-      <Transition name="bar-title" mode="out-in">
+      <div
+        v-show="connect"
+        id="workspace-tab-host"
+        :data-tauri-drag-region="isMobile ? undefined : ''"
+        class="flex items-center flex-1 min-w-0 h-full"
+      />
+      <h1 v-if="connect" class="sr-only">{{ pageTitle }}</h1>
+      <Transition v-else name="bar-title" mode="out-in">
         <h1
           :key="pageTitle"
           class="text-body font-semibold min-w-0 select-none truncate"
@@ -68,7 +78,9 @@
       </Transition>
 
       <div
-        class="flex-1 shrink-0 h-full min-w-6"
+        v-if="!isMobile || !connect"
+        class="shrink-0 h-full"
+        :class="connect ? 'w-6' : 'flex-1 min-w-0'"
         :data-tauri-drag-region="isMobile ? undefined : ''"
       />
 
@@ -90,6 +102,7 @@ import { isMobile } from '@/mobile/platform';
 import WindowControls from './window-controls.vue';
 
 defineProps<{
+  connect?: boolean;
   pageTitle: string;
   showWindowControls: boolean;
   leadingTrack?: 'open' | 'collapsed';
@@ -102,6 +115,9 @@ defineProps<{
   padding-inline-end: 8px;
 }
 
+.app-main-bar[data-connect] {
+  padding-inline-start: max(8px, var(--app-traffic-light-clearance, 0px));
+}
 .app-main-bar--native-controls {
   padding-inline-end: 0;
 }

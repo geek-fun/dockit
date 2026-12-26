@@ -1,6 +1,6 @@
 <template>
-  <div class="history-container">
-    <div class="history-container-list">
+  <div ref="container" class="history-container" :class="{ single }">
+    <div v-show="!showDetail" class="history-container-list">
       <div v-if="entries.length > 0" class="history-search-bar">
         <SearchInput
           v-model="searchQuery"
@@ -37,9 +37,9 @@
             class="history-item"
             :class="{ active: selectedEntryId === entry.id }"
             :aria-selected="selectedEntryId === entry.id"
-            @click="selectEntry(entry.id)"
-            @keydown.enter="selectEntry(entry.id)"
-            @keydown.space.prevent="selectEntry(entry.id)"
+            @click="openEntry(entry.id)"
+            @keydown.enter="openEntry(entry.id)"
+            @keydown.space.prevent="openEntry(entry.id)"
             @keydown.up.prevent="focusPrevItem(index)"
             @keydown.down.prevent="focusNextItem(index)"
           >
@@ -85,9 +85,19 @@
       </ScrollArea>
       <HistoryEmpty v-else />
     </div>
-    <div class="history-container-details">
+    <div v-show="!single || showDetail" class="history-container-details">
       <template v-if="selectedEntry">
         <div class="details-header">
+          <Button
+            v-if="single"
+            variant="ghost"
+            size="icon"
+            data-navigation-back
+            :aria-label="$t('workspace.back')"
+            @click="toList"
+          >
+            <span class="i-carbon-arrow-left size-5" />
+          </Button>
           <span class="details-title">{{ $t('history.details') }}</span>
           <div class="details-actions">
             <Button variant="outline" size="xs" @click="handleCopyQuery">
@@ -202,7 +212,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { useElementSize } from '@vueuse/core';
+import { compactTouch } from '@/mobile/viewport';
+const container = ref<HTMLElement>();
+const { width } = useElementSize(container);
+const single = computed(() => compactTouch.value || (width.value > 0 && width.value < 740));
+
+import { computed, onMounted, ref, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useHistoryStore, useConnectionStore, useTabStore, DatabaseType } from '../../store';
@@ -222,6 +238,21 @@ const message = useMessageService();
 const dialog = useDialogService();
 const router = useRouter();
 
+const detail = ref(false);
+const showDetail = computed(() => single.value && detail.value && !!selectedEntry.value);
+const openEntry = async (id: string) => {
+  selectEntry(id);
+  detail.value = true;
+  await nextTick();
+  if (single.value) container.value?.querySelector<HTMLElement>('[data-navigation-back]')?.focus();
+};
+const toList = async () => {
+  detail.value = false;
+  await nextTick();
+  container.value
+    ?.querySelector<HTMLElement>('.history-item.active')
+    ?.focus({ preventScroll: true });
+};
 const historyStore = useHistoryStore();
 const { entries, selectedEntryId, selectedEntry, searchQuery } = storeToRefs(historyStore);
 const { selectEntry, removeEntry, clearHistory, fetchHistory, toggleStar } = historyStore;
@@ -230,7 +261,7 @@ const connectionStore = useConnectionStore();
 const { connections } = storeToRefs(connectionStore);
 
 const tabStore = useTabStore();
-const { establishPanel, panels, setPendingInsertQuery } = tabStore;
+const { establishPanel, setPendingInsertQuery } = tabStore;
 
 const getCommentPrefix = (dbType?: string): string =>
   dbType === DatabaseType.DYNAMODB ? '--' : '//';
@@ -351,29 +382,31 @@ const handleAddToEditor = async () => {
     return;
   }
 
-  // Check if there's an existing panel for this connection
-  const existingPanel = panels.find(
-    p => p.connection && String(p.connection.id) === String(entry.connectionId),
-  );
-
-  // If no existing panel, establish one
-  if (!existingPanel) {
-    await establishPanel(connection);
-    // For DynamoDB, switch to SQL editor mode to show content
-    if (connection.type === DatabaseType.DYNAMODB) {
-      tabStore.activePanel.editorType = 'DYNAMO_EDITOR_SQL';
-    }
-  } else {
-    // Set active panel to the existing one
-    tabStore.setActivePanel(existingPanel.id);
-    // For DynamoDB, switch to SQL editor mode if currently in UI mode
-    if (
-      connection.type === DatabaseType.DYNAMODB &&
-      existingPanel.editorType !== 'DYNAMO_EDITOR_SQL'
-    ) {
-      tabStore.activePanel.editorType = 'DYNAMO_EDITOR_SQL';
+  const matches = (panel: typeof tabStore.activePanel) =>
+    panel.connection &&
+    String(panel.connection.id) === String(entry.connectionId) &&
+    panel.connection.revision === connection.revision;
+  const existingPanel = matches(tabStore.activePanel)
+    ? tabStore.activePanel
+    : tabStore.panels.find(matches);
+  if (existingPanel) tabStore.setActivePanel(existingPanel.id);
+  else {
+    try {
+      const valid = () =>
+        selectedEntry.value?.id === entry.id && router.currentRoute.value.name === 'History';
+      await establishPanel(connection, undefined, undefined, valid);
+      if (!valid()) return;
+    } catch (error) {
+      message.error(String(error));
+      return;
     }
   }
+  if (!matches(tabStore.activePanel)) {
+    message.error(lang.t('workspace.changed'));
+    return;
+  }
+  if (connection.type === DatabaseType.DYNAMODB)
+    tabStore.activePanel.editorType = 'DYNAMO_EDITOR_SQL';
 
   // Build the query text based on database type
   const queryText = buildQueryText(entry);
@@ -382,22 +415,15 @@ const handleAddToEditor = async () => {
   const commentPrefix = getCommentPrefix(connection.type);
   const historyQuery = `${commentPrefix} From history\n${queryText}`;
 
-  // Set content on the panel directly (Monaco reads this during initialization for newly created panels)
-  // Only set content for empty panels — for existing panels, rely on the pending insert below
-  // to avoid duplicating the query text.
-  const current = tabStore.activePanel.content || '';
-  if (!current) {
-    tabStore.activePanel.content = historyQuery;
-  }
-
-  // Set pending query for connect view to insert at end of document
+  if (tabStore.activePanel.editorType === 'ES_EDITOR_BROWSE')
+    tabStore.activePanel.editorType = 'ES_EDITOR_QUERY';
   setPendingInsertQuery(historyQuery, 'append_bottom');
-
   router.push('/connect');
 };
 
 const handleDelete = () => {
   if (!selectedEntry.value) return;
+  detail.value = false;
   removeEntry(selectedEntry.value.id);
 };
 
@@ -644,5 +670,36 @@ const handleClearAll = () => {
   overflow-y: auto;
   max-height: 400px;
   margin: 0;
+}
+
+.single .history-container-list {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  border: 0;
+}
+.single .details-header,
+.single .details-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.single .details-actions {
+  width: 100%;
+  justify-content: space-between;
+}
+.single .details-header {
+  padding: 4px 12px;
+}
+.single .details-body {
+  padding: 12px;
+}
+.single .details-meta {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.single .details-actions button {
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
 }
 </style>

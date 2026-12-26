@@ -13,7 +13,7 @@ export const sealEdits = async (texts: string[], cipher: Cipher): Promise<Edits>
   const entries = await Promise.all(
     texts.map(async text => {
       const id = crypto.randomUUID();
-      const parts = text.match(/[\s\S]{1,10000}/g) ?? [];
+      const parts = text.match(/[\s\S]{1,10000}/g) ?? [''];
       const boxes = await Promise.all(
         parts.map((part, index) => cipher.seal(part, header(id, index, parts.length))),
       );

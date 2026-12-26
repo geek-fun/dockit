@@ -1,10 +1,10 @@
 <template>
   <Dialog :open="props.show" @update:open="val => emit('update:show', val)">
-    <DialogContent class="sm:max-w-[700px]">
+    <DialogContent surface="page" guard-changes :busy="loading" class="sm:max-w-[700px]">
       <DialogHeader>
         <DialogTitle>{{ lang.t('manage.dynamo.createGsiTitle') }}</DialogTitle>
       </DialogHeader>
-      <ScrollArea class="max-h-[65vh] pr-4">
+      <ScrollArea class="task-form-scroll max-h-[65vh] pr-4">
         <Form id="create-gsi-form" @submit.prevent="handleSubmit">
           <!-- Index Details Section -->
           <div class="section-divider">
@@ -345,13 +345,15 @@
       </Alert>
 
       <DialogFooter>
-        <Button variant="outline" :disabled="loading" @click="handleCancel">
+        <Button data-task-cancel variant="outline" :disabled="loading" @click="handleCancel">
           {{ lang.t('dialogOps.cancel') }}
         </Button>
-        <Button type="button" :disabled="loading" @click="handleSubmit">
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-          {{ lang.t('dialogOps.create') }}
-        </Button>
+        <TaskAction>
+          <Button type="button" :disabled="loading" @click="handleSubmit">
+            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+            {{ lang.t('dialogOps.create') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
@@ -372,6 +374,7 @@ import {
   Dialog,
   DialogContent,
   DialogFooter,
+  TaskAction,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -628,9 +631,10 @@ const handleCancel = () => {
 };
 
 const handleSubmit = async () => {
+  if (loading.value) return;
   markSubmitted();
   const isValid = await validateForm();
-  if (!isValid) {
+  if (!isValid || loading.value || !props.show) {
     return;
   }
 
@@ -736,6 +740,15 @@ const handleSubmit = async () => {
 </script>
 
 <style scoped>
+[data-mobile-surface='page'] .task-form-scroll {
+  height: auto;
+  max-height: none;
+  padding-right: 0;
+}
+[data-mobile-surface='page'] .task-form-scroll :deep([data-radix-scroll-area-viewport] > div) {
+  display: block !important;
+}
+
 .section-divider {
   position: relative;
   margin: 24px 0 16px 0;
