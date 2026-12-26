@@ -198,9 +198,10 @@ export const useDataStudioChatAgent = () => {
 
   const messages = computed(() => agent.activeSession.value?.messages ?? []);
 
-  const sendMessage = async (content: string) => {
+  const sendMessage = async (content: string, accept?: () => boolean) => {
     await agent.sendMessage({
       content,
+      accept,
       context: contextProvider(),
     });
   };

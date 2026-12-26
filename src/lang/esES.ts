@@ -187,6 +187,12 @@ export const esES = {
       'La vista previa ya no es válida. Vuelve a verificar ambas cuentas para revisar los cambios.',
     distinct: 'Verifica dos cuentas distintas para fusionarlas.',
   },
+  aiSharing: {
+    title: '¿Compartir datos con el proveedor de IA?',
+    message:
+      'Para generar respuestas y resúmenes, DocKit puede enviar mensajes, historial del chat, texto del editor, nombres de conexiones, esquemas de bases de datos, consultas y resultados de herramientas a {target}. Pueden incluir datos personales o confidenciales. ¿Permitirlo para esta función y este proveedor hasta cerrar sesión o salir de la app?',
+    allow: 'Permitir envío',
+  },
   appleBilling: {
     title: 'Suscripción',
     studio: 'Haz preguntas a Data Studio sobre las conexiones que elijas.',

@@ -96,6 +96,7 @@
 
 <script setup lang="ts">
 import { useDataStudioStore } from '@/store/dataStudioStore';
+import { isIOS } from '@/mobile/platform';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -196,6 +197,20 @@ const onCompact = async () => {
   if (props.readOnly || !props.sessionId || !props.settings || compacting.value) return;
   compacting.value = true;
   try {
+    if (isIOS) {
+      const sessionId = props.sessionId;
+      const settings = props.settings as { provider: string; baseUrl?: string };
+      const { requestAiConsent } = await import('@/mobile/aiConsent');
+      const approved = await requestAiConsent('compact', settings);
+      if (
+        !approved?.(settings) ||
+        isDisposed ||
+        props.readOnly ||
+        sessionId !== props.sessionId ||
+        settings !== props.settings
+      )
+        return;
+    }
     const next = await compactAgentSession(props.sessionId, props.settings);
     usage.value = next;
     emit('compacted', next);

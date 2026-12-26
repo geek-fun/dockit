@@ -12,6 +12,8 @@ import type { AgentToolCall, ConfirmationRule, SessionSource } from '@/store/dat
 import { useDataStudioStore } from '@/store/dataStudioStore';
 import { useAppStore } from '@/store';
 import { useConnectionStore } from '@/store/connectionStore';
+import { isIOS } from '@/mobile/platform';
+import type { requestAiConsent } from '@/mobile/aiConsent';
 import {
   assembleSystemPrompt,
   buildAgentModeInstructions,
@@ -350,6 +352,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
     userMessage: string,
     context: ChatContextConfig,
     canDispatch: () => boolean,
+    consent?: Awaited<ReturnType<typeof requestAiConsent>>,
   ): Promise<boolean> => {
     const session = getSessionById(sessions.value, sessionId);
     if (!session || !canDispatch()) return false;
@@ -420,7 +423,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
         sidebarContext,
       });
 
-      const settings: Record<string, unknown> = {
+      const settings: Record<string, unknown> & { provider: string; baseUrl?: string } = {
         provider: provider.kind || provider.apiCompatibility,
         apiCompatibility: provider.apiCompatibility,
         model: model.label,
@@ -448,7 +451,8 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
         );
       }
 
-      if (!canDispatch()) return false;
+      if (!canDispatch() || (isIOS && !consent?.({ ...settings, configId: provider.id })))
+        return false;
       if (
         sessionId === config.sessionStore.activeSessionId.value &&
         sessionModelId === getSessionModelId(sessionId)
@@ -472,6 +476,33 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
 
   const sendMessage = async (options: SendMessageOptions) => {
     if (!isSessionOpen(config.sessionStore.activeSessionId.value)) return;
+    let consent: Awaited<ReturnType<typeof requestAiConsent>>;
+    if (isIOS) {
+      const current = config.sessionStore.activeSessionId.value;
+      const modelId = getSessionModelId(current);
+      try {
+        const { provider } = await appStore.getFeatureModelConfig(config.feature, modelId);
+        const destination = () => ({
+          configId: provider.id,
+          provider: provider.kind || provider.apiCompatibility,
+          baseUrl: provider.baseUrl,
+        });
+        const { requestAiConsent } = await import('@/mobile/aiConsent');
+        consent = await requestAiConsent(config.feature, destination());
+        if (
+          !consent?.(destination()) ||
+          current !== config.sessionStore.activeSessionId.value ||
+          modelId !== getSessionModelId(current) ||
+          isLoading.value ||
+          !isSessionOpen(current) ||
+          options.accept?.() === false
+        )
+          return;
+      } catch (cause) {
+        localError.value = cause instanceof Error ? cause.message : String(cause);
+        return;
+      }
+    }
     localError.value = undefined;
 
     const sessionId = await config.sessionStore.getOrCreateSession();
@@ -525,7 +556,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
       return;
     }
 
-    if (!(await runAgentLoop(sessionId, options.content, context, canDispatch))) {
+    if (!(await runAgentLoop(sessionId, options.content, context, canDispatch, consent))) {
       discardPendingSend();
       return;
     }

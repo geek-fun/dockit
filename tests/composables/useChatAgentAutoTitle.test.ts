@@ -72,7 +72,24 @@ vi.mock('@/composables/useDataStudioChatAgent', () => ({}));
 vi.mock('@/composables/useEditorInsertCode', () => ({}));
 vi.mock('@/composables/useDialogResult', () => ({}));
 
-const createAgent = (sessionId = 's1') => {
+const { ios, ask, identity } = vi.hoisted(() => ({
+  ios: { enabled: false },
+  ask: vi.fn(),
+  identity: { sessionRevision: 0 },
+}));
+vi.mock('@/mobile/platform', () => ({
+  isMobile: false,
+  get isIOS() {
+    return ios.enabled;
+  },
+}));
+vi.mock('@/store/userStore', () => ({ useUserStore: () => identity }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ ask }));
+
+const createAgent = (
+  sessionId = 's1',
+  feature: 'sidebarAssistant' | 'dataStudio' = 'dataStudio',
+) => {
   const sessions = ref<ChatSession[]>([
     {
       id: sessionId,
@@ -84,7 +101,7 @@ const createAgent = (sessionId = 's1') => {
   const addMessage = vi.fn();
   const getOrCreateSession = vi.fn().mockResolvedValue(sessionId);
   const agent = useChatAgent({
-    feature: 'dataStudio',
+    feature,
     sessionStore: {
       sessions,
       activeSessionId: ref(sessionId),
@@ -259,5 +276,70 @@ describe('useChatAgent auto-title and archive guard', () => {
     );
     expect(mockStore.setSessionError).not.toHaveBeenCalled();
     expect(mockRenameSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('iOS model sharing', () => {
+  const route = (baseUrl: string) => ({
+    provider: { id: 'configured', kind: 'custom-openai', baseUrl, apiKey: 'secret' },
+    model: { label: 'test-model' },
+  });
+  beforeEach(() => {
+    ios.enabled = true;
+    identity.sessionRevision++;
+    mockGetFeatureModelConfig.mockResolvedValue(
+      route('https://name:secret@model.example:8443/v1?key=secret'),
+    );
+    mockStore.sessions = [
+      {
+        id: 's1',
+        title: 'chat',
+        title_customized: true,
+        pinned_at: null,
+        archived_at: null,
+        sources: [],
+        messages: [],
+      },
+    ];
+  });
+  it.each(['dataStudio', 'sidebarAssistant'] as const)(
+    'leaves the %s draft and conversation intact on cancel',
+    async feature => {
+      const { agent, addMessage, getOrCreateSession } = createAgent('s1', feature);
+      const accept = vi.fn();
+      ask.mockResolvedValue(false);
+      await agent.sendMessage({ content: 'private draft', accept });
+      await agent.sendMessage({ content: 'continue' });
+      await agent.sendMessage({ content: 'retry tool' });
+      expect(ask).toHaveBeenCalledTimes(3);
+      expect(ask.mock.calls[0][0]).toContain('https://model.example:8443');
+      expect(JSON.stringify(ask.mock.calls)).not.toMatch(/secret|private draft|\/v1/);
+      [accept, addMessage, getOrCreateSession, mockRun, mockContext, mockTools].forEach(fn =>
+        expect(fn).not.toHaveBeenCalled(),
+      );
+    },
+  );
+  it('requires fresh permission after endpoint and account changes, and guards the final route', async () => {
+    const { agent } = createAgent();
+    ask.mockResolvedValue(true);
+    await agent.sendMessage({ content: 'first' });
+    await agent.sendMessage({ content: 'continue' });
+    expect(ask).toHaveBeenCalledOnce();
+    expect(mockRun).toHaveBeenCalledTimes(2);
+    const other = route('https://other.example');
+    mockGetFeatureModelConfig.mockResolvedValue(other);
+    ask.mockResolvedValueOnce(false);
+    await agent.sendMessage({ content: 'retry' });
+    expect(ask.mock.calls[1][0]).toContain('other.example');
+    mockGetFeatureModelConfig
+      .mockResolvedValueOnce(other)
+      .mockResolvedValueOnce(route('https://switched.example'));
+    await agent.sendMessage({ content: 'changed during preparation' });
+    expect(mockRun).toHaveBeenCalledTimes(2);
+    identity.sessionRevision++;
+    ask.mockResolvedValueOnce(false);
+    await agent.sendMessage({ content: 'new account' });
+    expect(ask).toHaveBeenCalledTimes(4);
+    expect(mockRun).toHaveBeenCalledTimes(2);
   });
 });

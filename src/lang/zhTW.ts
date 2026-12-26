@@ -179,6 +179,12 @@ export const zhTW = {
     recheckMerge: '此合併預覽已失效，請重新驗證兩個帳號並核對變更。',
     distinct: '請分別驗證兩個不同的帳號。',
   },
+  aiSharing: {
+    title: '允許將資料傳送給 AI 服務供應商嗎？',
+    message:
+      '為產生回覆及對話摘要，DocKit 可能會將訊息、對話紀錄、編輯器內容、連線名稱、資料庫結構、查詢及工具結果傳送至 {target}。這些內容可能含有個人或機密資料。是否允許目前功能使用此服務，直到登出或關閉 App？',
+    allow: '允許傳送',
+  },
   appleBilling: {
     title: '訂閱管理',
     studio: '指定 Data Studio 可存取的連線，用自然語言查詢資料。',

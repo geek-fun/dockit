@@ -187,6 +187,12 @@ export const enUS = {
       'This preview is no longer valid. Verify both accounts again to review the changes.',
     distinct: 'Verify two different accounts to merge them.',
   },
+  aiSharing: {
+    title: 'Share data with the AI provider?',
+    message:
+      'For replies and chat summaries, DocKit may send messages, chat history, editor text, connection names, database schemas, queries, and tool results to {target}. These can include personal or confidential data. Allow this for the current feature and provider until you sign out or close the app?',
+    allow: 'Allow sharing',
+  },
   appleBilling: {
     title: 'Subscription',
     studio: 'Ask Data Studio to query the connections you choose.',
