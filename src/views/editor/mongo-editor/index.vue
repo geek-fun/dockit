@@ -189,7 +189,8 @@ import {
 import InsertDocument from './components/insert-document.vue';
 import EditDocument from './components/edit-document.vue';
 import DeleteConfirmModal from './components/delete-confirm-modal.vue';
-import { normalizeMongoResult } from './utils/mongo-result';
+import { useQueryScope } from '../query-scope';
+import { normalizeMongoResult, mongoResultTarget } from './utils/mongo-result';
 import {
   bindTouchEditor,
   Editor,
@@ -584,7 +585,6 @@ const resetResults = () => {
   showDeleteModal.value = false;
   handleResultClose();
 };
-watch(targetKey, resetResults, { flush: 'sync' });
 
 const mutateDocument = async (
   kind: 'insert' | 'edit' | 'delete',
@@ -694,8 +694,8 @@ const executeMongo = async (code: string) => {
     message.warning(lang.t('editor.mongo.selectDatabase'));
     return;
   }
-  const collectionTarget = editorPanel.activeTable;
-  const valid = () => tabStore.panels.includes(editorPanel) && target === targetKey.value;
+  const ownsRequest = captureScope();
+  const valid = () => tabStore.panels.includes(editorPanel) && ownsRequest();
   if (editorPanel.running) return;
   editorPanel.running = true;
   editorPanel.mongoResult = undefined;
@@ -721,9 +721,7 @@ const executeMongo = async (code: string) => {
       throw new Error(result.error || 'Query execution failed');
     }
 
-    const collectionFromQuery = [...code.trim().matchAll(/^db\.([^.\s(]+)\./gm)].pop()?.[1];
-    const collection = collectionFromQuery ?? collectionTarget ?? undefined;
-    const operationFromQuery = code.match(/db\.\w+\.\s*(\w+)\s*\(/)?.[1];
+    const { collection, operation } = mongoResultTarget(code) ?? {};
     const databaseFromConnection = origin.activeDatabase || origin.database;
     const resultCount = Array.isArray(result.data) ? result.data.length : undefined;
 
@@ -734,8 +732,8 @@ const executeMongo = async (code: string) => {
       qdsl: code,
       connectionName: origin.name,
       connectionId: origin.id!,
-      mongoOperation: operationFromQuery,
-      mongoCollection: collectionFromQuery,
+      mongoOperation: operation,
+      mongoCollection: collection,
       mongoDatabase: databaseFromConnection,
       mongoDuration: queryTime,
       mongoResultCount: resultCount,
@@ -760,8 +758,10 @@ const executeMongo = async (code: string) => {
       keepAliveOnHover: true,
     });
   } finally {
-    editorPanel.running = false;
-    resultLoading.value = false;
+    if (ownsRequest()) {
+      editorPanel.running = false;
+      resultLoading.value = false;
+    }
   }
 };
 
@@ -917,6 +917,10 @@ const setupQueryEditor = () => {
 };
 
 const queryEditorSize = ref(1);
+const captureScope = useQueryScope(editorPanel, targetKey, () => {
+  resultLoading.value = false;
+  resetResults();
+});
 const restoreMongoResult = () => {
   if (editorPanel !== activePanel.value) return;
   if (editorPanel.mongoResult && editorPanel.mongoResult.target !== targetKey.value) {

@@ -1,3 +1,5 @@
+import type { Connection } from '@/store';
+
 type Panel = { id: number; name: string };
 
 export const nextPanelId = (panels: Panel[]): number =>
@@ -19,6 +21,25 @@ export const panelAfterClose = <T extends Panel>(panels: T[], active: T, closed:
 };
 
 type Sortable = { id?: string | number; name: string; type: string };
+export const connectionLabel = (connection: Connection, profiles: Connection[]) => {
+  const duplicate = profiles.some(
+    other => other.id !== connection.id && other.name === connection.name,
+  );
+  if (!duplicate) return connection.name;
+  return [
+    connection.name,
+    'region' in connection && connection.region,
+    connection.environmentLabel,
+    'auth' in connection &&
+      connection.auth &&
+      'accountId' in connection.auth &&
+      connection.auth.accountId,
+    connection.id,
+  ]
+    .filter(value => value || value === 0)
+    .join(' · ');
+};
+
 export const connectionSort = {
   name: (a: Sortable, b: Sortable) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),

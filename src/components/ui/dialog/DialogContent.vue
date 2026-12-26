@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { isMobile } from '@/mobile/platform';
-import { type HTMLAttributes, computed, provide, ref, useId, nextTick } from 'vue';
-import { compactTouch } from '@/mobile/viewport';
+import {
+  type HTMLAttributes,
+  computed,
+  provide,
+  ref,
+  useId,
+  nextTick,
+  shallowRef,
+  watch,
+} from 'vue';
+import { compactTouch, touchLayout } from '@/mobile/viewport';
 import { taskHeader } from './taskPage';
 import {
   AlertDialog,
@@ -60,7 +69,20 @@ const delegatedProps = computed(() => {
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits);
 
+const exitButton = shallowRef<{ $el: HTMLButtonElement }>();
+const taskElement = computed(() =>
+  isMobile && props.surface === 'page'
+    ? exitButton.value?.$el.closest<HTMLElement>('[role=dialog]')
+    : undefined,
+);
 const overflow = ref(false);
+watch([taskElement, touchLayout], async ([el]) => {
+  overflow.value = false;
+  if (!el || compactTouch.value) return;
+  await nextTick();
+  if (el === taskElement.value && el.isConnected && !compactTouch.value)
+    overflow.value = el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2;
+});
 const page = computed(() => props.surface === 'page' && (compactTouch.value || overflow.value));
 const surface = computed(() =>
   page.value ? 'page' : compactTouch.value && props.surface === 'sheet' ? 'sheet' : undefined,
@@ -77,7 +99,11 @@ const protectedDraft = computed(
 );
 let opener: HTMLElement | null = null;
 const prompt = ref(false);
-const exit = () => document.getElementById(id + '-exit')?.click();
+watch(exitButton, () => {
+  touched.value = false;
+  prompt.value = false;
+});
+const exit = () => exitButton.value?.$el.click();
 const mark = (event: Event) => {
   if (!(event.target instanceof Element)) return;
   if (
@@ -115,6 +141,10 @@ const discard = async () => {
   if (!props.busy) exit();
 };
 const escape = (event: KeyboardEvent) => {
+  if (isMobile && event.isComposing) {
+    event.preventDefault();
+    return;
+  }
   if (event.defaultPrevented || (!page.value && !protectedDraft.value && !props.busy)) return;
   event.preventDefault();
   if (!event.isComposing) leave();
@@ -132,18 +162,7 @@ const restoreFocus = (event: Event) => {
   opener.focus({ preventScroll: true });
 };
 const focusDialog = (event: Event) => {
-  touched.value = false;
-  prompt.value = false;
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  overflow.value = false;
-  const el = event.target;
-  if (isMobile && el instanceof HTMLElement && props.surface === 'page') {
-    nextTick(() => {
-      if (!compactTouch.value && el.isConnected)
-        overflow.value =
-          el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2;
-    });
-  }
   if (isMobile && !event.defaultPrevented && event.target instanceof HTMLElement) {
     event.preventDefault();
     event.target.focus({ preventScroll: true });
@@ -190,7 +209,7 @@ const focusDialog = (event: Event) => {
       </div>
       <slot />
       <DialogClose
-        :id="id + '-exit'"
+        ref="exitButton"
         data-page-exit
         hidden
         type="button"

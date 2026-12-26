@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { SearchInput } from '@/components/ui/search-input';
+import { connectionLabel } from '@/common/workspace';
 import { getDbIcon } from '@/components/workspace';
 import {
   DatabaseType,
@@ -38,11 +39,15 @@ const databases = [
   DatabaseType.DYNAMODB,
   DatabaseType.MONGODB,
 ];
-const matches = computed(() =>
-  saved.connections.filter(c =>
-    (c.name + ' ' + c.type).toLowerCase().includes(filter.value.trim().toLowerCase()),
-  ),
+const choices = computed(() =>
+  saved.connections.map(item => ({ item, label: connectionLabel(item, saved.connections) })),
 );
+const matches = computed(() => {
+  const query = filter.value.trim().toLowerCase();
+  return choices.value.filter(({ item, label }) =>
+    (label + ' ' + item.type).toLowerCase().includes(query),
+  );
+});
 const form = ref<DatabaseType>();
 const es = ref<InstanceType<typeof EsConnectDialog>>();
 const dynamo = ref<InstanceType<typeof DynamodbConnectDialog>>();
@@ -180,7 +185,7 @@ defineExpose({ start });
         <SearchInput v-model="filter" :placeholder="t('connection.filterPlaceholder')" />
         <div class="max-h-[42vh] overflow-auto">
           <Button
-            v-for="item in matches"
+            v-for="{ item, label } in matches"
             :key="item.id"
             variant="ghost"
             class="w-full justify-start gap-3 h-auto py-2"
@@ -188,7 +193,7 @@ defineExpose({ start });
             @click="connect(item)"
           >
             <component :is="getDbIcon(item.type)" class="size-4 shrink-0" />
-            <span class="flex-1 whitespace-normal text-left break-all">{{ item.name }}</span>
+            <span class="flex-1 whitespace-normal text-left break-all">{{ label }}</span>
             <LoaderCircle
               v-if="pending && item.id === selected"
               class="size-4 motion-safe:animate-spin"

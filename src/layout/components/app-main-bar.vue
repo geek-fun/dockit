@@ -44,11 +44,13 @@
           :data-tauri-drag-region="isMobile ? undefined : ''"
         />
 
-        <div
-          id="app-main-bar-actions"
-          class="flex shrink-0 gap-1 items-center"
-          :class="{ 'pr-1': Boolean($slots.utilities) || showWindowControls }"
-        />
+        <Teleport defer to="#app-pane-header-actions" :disabled="!overlayOpen">
+          <div
+            id="app-main-bar-actions"
+            class="flex shrink-0 gap-1 items-center"
+            :class="{ 'pr-1': !overlayOpen && (Boolean($slots.utilities) || showWindowControls) }"
+          />
+        </Teleport>
 
         <div v-if="$slots.utilities" class="flex shrink-0 h-full items-center">
           <slot name="utilities" />
@@ -105,6 +107,7 @@ defineProps<{
   connect?: boolean;
   pageTitle: string;
   showWindowControls: boolean;
+  overlayOpen?: boolean;
   leadingTrack?: 'open' | 'collapsed';
 }>();
 </script>

@@ -104,7 +104,7 @@
               <span class="i-carbon-copy h-4 w-4 mr-1" />
               {{ $t('history.copyQuery') }}
             </Button>
-            <Button variant="outline" size="xs" @click="handleAddToEditor">
+            <Button variant="outline" size="xs" :disabled="opening" @click="handleAddToEditor">
               <span class="i-carbon-add h-4 w-4 mr-1" />
               {{ $t('history.addToEditor') }}
             </Button>
@@ -221,7 +221,7 @@ const single = computed(() => compactTouch.value || (width.value > 0 && width.va
 import { computed, onMounted, ref, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
-import { useHistoryStore, useConnectionStore, useTabStore, DatabaseType } from '../../store';
+import { useHistoryStore, DatabaseType } from '../../store';
 import { useLang } from '../../lang';
 import { useMessageService, useDialogService } from '@/composables';
 import { Button } from '@/components/ui/button';
@@ -232,6 +232,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { getDbIcon } from '@/components/workspace';
 import { matchesHistory } from '@/common/workspace';
 import HistoryEmpty from './components/history-empty.vue';
+import { openHistoryQuery } from './components/query-navigation';
 
 const lang = useLang();
 const message = useMessageService();
@@ -257,21 +258,11 @@ const historyStore = useHistoryStore();
 const { entries, selectedEntryId, selectedEntry, searchQuery } = storeToRefs(historyStore);
 const { selectEntry, removeEntry, clearHistory, fetchHistory, toggleStar } = historyStore;
 
-const connectionStore = useConnectionStore();
-const { connections } = storeToRefs(connectionStore);
-
-const tabStore = useTabStore();
-const { establishPanel, setPendingInsertQuery } = tabStore;
-
-const getCommentPrefix = (dbType?: string): string =>
-  dbType === DatabaseType.DYNAMODB ? '--' : '//';
-
 const filteredEntries = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (!q) return entries.value;
   return entries.value.filter(entry => matchesHistory(entry, q));
 });
-// Note: tabStore.activePanel is used directly (not via storeToRefs) for setting editorType
 
 // Keyboard navigation for history list
 const focusPrevItem = (currentIndex: number) => {
@@ -370,55 +361,19 @@ const handleCopyQuery = async () => {
   }
 };
 
+const opening = ref(false);
 const handleAddToEditor = async () => {
-  if (!selectedEntry.value) return;
   const entry = selectedEntry.value;
-
-  // Find the connection from history entry
-  const connection = connections.value.find(c => String(c.id) === String(entry.connectionId));
-
-  if (!connection) {
-    message.error(lang.t('history.noConnection'));
-    return;
+  if (!entry || opening.value) return;
+  opening.value = true;
+  try {
+    const failure = await openHistoryQuery(entry, buildQueryText(entry), router);
+    if (failure) message.error(lang.t(failure));
+  } catch (error) {
+    message.error(String(error));
+  } finally {
+    opening.value = false;
   }
-
-  const matches = (panel: typeof tabStore.activePanel) =>
-    panel.connection &&
-    String(panel.connection.id) === String(entry.connectionId) &&
-    panel.connection.revision === connection.revision;
-  const existingPanel = matches(tabStore.activePanel)
-    ? tabStore.activePanel
-    : tabStore.panels.find(matches);
-  if (existingPanel) tabStore.setActivePanel(existingPanel.id);
-  else {
-    try {
-      const valid = () =>
-        selectedEntry.value?.id === entry.id && router.currentRoute.value.name === 'History';
-      await establishPanel(connection, undefined, undefined, valid);
-      if (!valid()) return;
-    } catch (error) {
-      message.error(String(error));
-      return;
-    }
-  }
-  if (!matches(tabStore.activePanel)) {
-    message.error(lang.t('workspace.changed'));
-    return;
-  }
-  if (connection.type === DatabaseType.DYNAMODB)
-    tabStore.activePanel.editorType = 'DYNAMO_EDITOR_SQL';
-
-  // Build the query text based on database type
-  const queryText = buildQueryText(entry);
-
-  // Prefix with a "from history" marker so the user knows where it came from
-  const commentPrefix = getCommentPrefix(connection.type);
-  const historyQuery = `${commentPrefix} From history\n${queryText}`;
-
-  if (tabStore.activePanel.editorType === 'ES_EDITOR_BROWSE')
-    tabStore.activePanel.editorType = 'ES_EDITOR_QUERY';
-  setPendingInsertQuery(historyQuery, 'append_bottom');
-  router.push('/connect');
 };
 
 const handleDelete = () => {

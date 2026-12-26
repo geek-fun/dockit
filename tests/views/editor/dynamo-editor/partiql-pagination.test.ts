@@ -87,3 +87,17 @@ it('remembers the visible page per result after a tab switch without running SQL
   expect(mount(first).pagination.value).toMatchObject({ page: 2, pageSize: 50, rowOffset: 50 });
   expect(fetchBatch).not.toHaveBeenCalled();
 });
+
+it('clamps a retained page if a delete removed its final row while the SQL editor was unmounted', async () => {
+  const result = ref({ data: makeRows(26), nextToken: null });
+  const fetchBatch = vi.fn();
+  const sql = effectScope();
+  const first = sql.run(() => usePartiqlPagination(result, ref(false), fetchBatch))!;
+  await first.nextPage();
+  expect(first.pagination.value).toMatchObject({ page: 2, rowOffset: 25 });
+  sql.stop();
+  result.value.data = makeRows(25);
+  const restored = scope.run(() => usePartiqlPagination(result, ref(false), fetchBatch))!;
+  expect(restored.pagination.value).toMatchObject({ page: 1, rowOffset: 0 });
+  expect(fetchBatch).not.toHaveBeenCalled();
+});

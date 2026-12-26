@@ -15,18 +15,41 @@ export const useTouchBack = (paneOpen: () => boolean, closePane: () => void) => 
   const tabs = useTabStore();
   const android = platform() === 'android';
   const top = () => Array.from(document.querySelectorAll<HTMLElement>(layers)).pop();
-  const localBack = () =>
-    Array.from(document.querySelectorAll<HTMLElement>('[data-navigation-back]')).find(
-      el => el.getClientRects().length,
+  const localBack = () => {
+    const scope = paneOpen()
+      ? '#app-utility-pane [data-navigation-back]'
+      : '[data-navigation-back]';
+    return Array.from(document.querySelectorAll<HTMLElement>(scope)).find(
+      el => !el.closest('[inert]') && el.getClientRects().length,
     );
+  };
+  const closeLocal = () => {
+    const target = localBack();
+    if (target) target.click();
+    else if (paneOpen()) closePane();
+    else return false;
+    return true;
+  };
+  let composing: EventTarget | null = null;
+  const trackComposition = (event: Event) => {
+    if (event.type === 'compositionstart') composing = event.target;
+    else if (event.target === composing) composing = null;
+  };
   const back = () => {
-    if (top()) {
-      (document.activeElement ?? document).dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
-      );
-    } else if (paneOpen()) closePane();
-    else if (localBack()) localBack()?.click();
-    else if (route.name !== 'Connect') void router.replace({ name: 'Connect' });
+    if (composing && composing === document.activeElement) return;
+    const layer = top();
+    const target = document.activeElement;
+    if (layer || target?.matches('[role=searchbox]')) {
+      const escape = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      (target ?? document).dispatchEvent(escape);
+      if (layer || escape.defaultPrevented) return;
+    }
+    if (closeLocal()) return;
+    if (route.name !== 'Connect') void router.replace({ name: 'Connect' });
     else if (tabs.activePanel.id) tabs.setActivePanel(0);
   };
   let subscription: ReturnType<typeof onBackButtonPress> | undefined;
@@ -39,7 +62,9 @@ export const useTouchBack = (paneOpen: () => boolean, closePane: () => void) => 
     if (route.name === 'Connect' && !tabs.activePanel.id && !paneOpen() && !top() && !localBack())
       release();
     else if (!subscription) {
-      const next = onBackButtonPress(back);
+      const next = onBackButtonPress(() => {
+        if (subscription === next) back();
+      });
       subscription = next;
       void next.catch(() => {
         if (subscription === next) subscription = undefined;
@@ -62,35 +87,39 @@ export const useTouchBack = (paneOpen: () => boolean, closePane: () => void) => 
     )
       sync();
   });
-  let origin: Touch | undefined;
+  let origin: { point: Touch; layer: HTMLElement } | undefined;
   const begin = (e: TouchEvent) => {
     const target = e.target as Element;
     const point = e.touches[0];
-    origin =
-      e.touches.length === 1 &&
-      point.clientX < 24 &&
-      !target.closest('input,textarea,[contenteditable],.monaco-editor,[role=slider]') &&
-      top()?.dataset.mobileSurface === 'page' &&
-      top()?.contains(target)
-        ? point
-        : undefined;
+    origin = undefined;
+    if (
+      e.touches.length !== 1 ||
+      point.clientX >= 24 ||
+      target.closest('input,textarea,[contenteditable],.monaco-editor,[role=slider]')
+    )
+      return;
+    const layer = top();
+    if (layer?.dataset.mobileSurface === 'page' && layer.contains(target))
+      origin = { point, layer };
   };
   const reset = () => {
     origin = undefined;
   };
   const finish = (e: TouchEvent) => {
-    const start = origin;
+    const gesture = origin;
     reset();
+    if (!gesture || gesture.layer !== top() || gesture.layer.dataset.mobileSurface !== 'page')
+      return;
+    const start = gesture.point;
     const end = e.changedTouches[0];
-    if (!start || start.identifier !== end.identifier || window.getSelection()?.type === 'Range')
+    if (!end || start.identifier !== end.identifier || window.getSelection()?.type === 'Range')
       return;
     const dx = end.clientX - start.clientX;
     if (dx > 72 && dx > 2 * Math.abs(start.clientY - end.clientY)) back();
   };
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || top()) return;
-    if (paneOpen()) closePane();
-    else localBack()?.click();
+    if (closeLocal()) e.preventDefault();
   };
   watch([() => route.name, () => tabs.activePanel.id, paneOpen], sync, { flush: 'post' });
   onMounted(() => {
@@ -107,6 +136,9 @@ export const useTouchBack = (paneOpen: () => boolean, closePane: () => void) => 
       document.addEventListener('touchend', finish, { passive: true });
       document.addEventListener('touchcancel', reset);
     }
+    document.addEventListener('compositionstart', trackComposition, true);
+    document.addEventListener('compositionend', trackComposition, true);
+    document.addEventListener('blur', trackComposition, true);
     document.addEventListener('keydown', key);
   });
   onBeforeUnmount(() => {
@@ -115,6 +147,9 @@ export const useTouchBack = (paneOpen: () => boolean, closePane: () => void) => 
     document.removeEventListener('touchstart', begin);
     document.removeEventListener('touchend', finish);
     document.removeEventListener('touchcancel', reset);
+    document.removeEventListener('compositionstart', trackComposition, true);
+    document.removeEventListener('compositionend', trackComposition, true);
+    document.removeEventListener('blur', trackComposition, true);
     document.removeEventListener('keydown', key);
   });
 };

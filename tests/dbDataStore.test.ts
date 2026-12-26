@@ -452,3 +452,43 @@ it('releases the active selection without losing a retained panel or reusing dat
   store.bindDynamoPanel(first, connection, 'qa');
   expect(store.dynamoData.partiqlData.data).toEqual([{ id: 'saved' }]);
 });
+
+it('keeps matching keys from another table when a visual query deletes a row', async () => {
+  const store = useDbDataStore();
+  store.bindDynamoPanel({}, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValueOnce({
+    items: [{ id: 1, note: 'other' }],
+    attribute_types: [{ id: 'N', note: 'S' }],
+    count: 1,
+    next_token: null,
+  });
+  await store.executePartiqlStatement(connection, 'other', 'SELECT * FROM "other"');
+  queryTable.mockResolvedValueOnce({ items: [{ id: 1 }], count: 1 });
+  await store.getDynamoData(connection, { tableName: 'qa', index: 'Table - qa' });
+  await store.deleteItem(connection, 'qa', [{ key: 'id', value: '1', type: 'N' }]);
+  expect(store.dynamoData.queryData.data).toEqual([]);
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 1, note: 'other' }]);
+  expect(store.dynamoData.partiqlData.count).toBe(1);
+  expect(store.dynamoData.partiqlData.attributeTypes).toEqual([{ id: 'N', note: 'S' }]);
+});
+
+it('does not remove a newer result when a delete completes after the result was refreshed', async () => {
+  const store = useDbDataStore();
+  store.bindDynamoPanel({}, connection, 'qa');
+  let finish!: () => void;
+  deleteItem.mockImplementationOnce(
+    () =>
+      new Promise<void>(resolve => {
+        finish = resolve;
+      }),
+  );
+  queryTable
+    .mockResolvedValueOnce({ items: [{ id: 1 }], count: 1 })
+    .mockResolvedValueOnce({ items: [{ id: 1, note: 'new' }], count: 1 });
+  await store.getDynamoData(connection, { tableName: 'qa', index: 'Table - qa' });
+  const removal = store.deleteItem(connection, 'qa', [{ key: 'id', value: '1', type: 'N' }]);
+  await store.refreshDynamoData();
+  finish();
+  await removal;
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 1, note: 'new' }]);
+});

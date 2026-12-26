@@ -36,9 +36,13 @@ export const usePartiqlPagination = (
     hasNext: pages.value.pageInBatch < pagesInBatch.value || !!result.value.nextToken,
   }));
 
-  watch(pagesInBatch, count => {
-    pages.value.pageInBatch = Math.min(pages.value.pageInBatch, count);
-  });
+  watch(
+    [pages, pagesInBatch],
+    ([state, count]) => {
+      state.pageInBatch = Math.min(state.pageInBatch, count);
+    },
+    { immediate: true },
+  );
 
   const reset = (): void => {
     pages.value.batches = [FIRST_BATCH];

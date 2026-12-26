@@ -143,6 +143,19 @@
   visibility: hidden;
 }
 
+.touch-app .app-shell.app-shell--leading-split {
+  --app-leading-min-width: calc(4 * var(--tap) + 24px);
+}
+.touch-app #app-pane-header-actions {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.touch-app #app-pane-header-actions .clear-btn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: var(--tap);
+}
 .touch-compact .app-shell .app-main-bar--split {
   grid-template-columns: 104px minmax(0, 1fr);
   padding-inline: 0;

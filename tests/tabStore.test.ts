@@ -1261,6 +1261,9 @@ describe('workspace title bar', () => {
     expect(isPanelDirty(c)).toBe(true);
     expect(isPanelDirty(d)).toBe(true);
     expect(d.saveError).toBe('Full');
+    sourceFileApi.exists.mockImplementation(
+      async (path: string) => path === b.file || path === d.file,
+    );
     await store.closeGroup(targets, a, [d.id]);
     expect(store.panels.map(p => p.name)).toEqual(['home', 'A']);
     expect(sourceFileApi.saveFile).toHaveBeenCalledTimes(3);

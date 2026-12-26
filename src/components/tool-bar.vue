@@ -478,6 +478,7 @@
 </template>
 
 <script setup lang="ts">
+import { connectionLabel } from '@/common/workspace';
 import { SearchMode } from '@/components/workspace';
 import { TargetBadge } from '@/components/connection-safety';
 import { useElementSize, useNow, useIntervalFn } from '@vueuse/core';
@@ -639,19 +640,7 @@ const tableSelectValue = computed(() => {
 
 const connectionOptions = computed(() =>
   connections.value
-    .map(c => {
-      const suffix = connections.value.some(other => other.id !== c.id && other.name === c.name)
-        ? [
-            'region' in c && c.region,
-            c.environmentLabel,
-            'auth' in c && c.auth && 'accountId' in c.auth && c.auth.accountId,
-            c.id,
-          ]
-            .filter(Boolean)
-            .join(' · ')
-        : '';
-      return { label: suffix ? c.name + ' · ' + suffix : c.name, value: String(c.id) };
-    })
+    .map(c => ({ label: connectionLabel(c, connections.value), value: String(c.id) }))
     .sort((a, b) => a.label.localeCompare(b.label)),
 );
 
@@ -1161,14 +1150,12 @@ const handleUpdate = async (
       });
       return;
     }
-    // Deselect when the clear button emits '' or the selected index is re-clicked
-    if (
-      isSearchConnection(selectedConnection) &&
-      (value === '' || value === indexSelectValue.value)
-    ) {
-      await clearActiveIndex(selectedConnection);
-    } else {
-      await selectIndex(selectedConnection, value);
+    try {
+      if (isSearchConnection(selectedConnection) && (!value || value === indexSelectValue.value))
+        await clearActiveIndex(selectedConnection);
+      else await selectIndex(selectedConnection, value);
+    } catch (error) {
+      message.error((error as CustomError).details || String(error));
     }
   }
 };

@@ -37,7 +37,7 @@
     <template #2="{ canChangeDirection }">
       <EsResultPanel
         id="es-result-panel"
-        :key="JSON.stringify([activePanel.id, activeConnection?.id, activeConnection?.revision])"
+        :key="targetKey"
         ref="displayRef"
         :connection="activeConnection as SearchConnection"
         :index="lastExecutedIndex"
@@ -52,6 +52,7 @@
   </SplitPane>
 </template>
 <script setup lang="ts">
+import { useQueryScope } from '../../query-scope';
 import { open } from '@tauri-apps/plugin-shell';
 import { listen } from '@tauri-apps/api/event';
 import { platform } from '@tauri-apps/plugin-os';
@@ -64,6 +65,7 @@ import {
   DatabaseType,
   ElasticsearchConnection,
   SearchConnection,
+  resolveSearchIndex,
   useAppStore,
   useConnectionStore,
   useHistoryStore,
@@ -239,9 +241,16 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
   const panel = activePanel.value;
   const { id, revision } = connection;
   const index = (connection as SearchConnection).activeIndex?.index;
+  const effectiveIndex = resolveSearchIndex(
+    action.index,
+    action.path,
+    connection as SearchConnection,
+  );
+  const ownsRequest = captureScope();
   const current = () => {
     const target = activePanel.value === panel ? activeConnection.value : panel.connection;
     return (
+      ownsRequest() &&
       (activePanel.value === panel || tabStore.panels?.includes(panel)) &&
       target?.id === id &&
       target?.revision === revision &&
@@ -270,7 +279,7 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
       databaseType: connection.type,
       method: action.method,
       path: action.path,
-      index: action.index,
+      index: effectiveIndex,
       qdsl,
       connectionName: connection.name,
       connectionId: connection.id!,
@@ -278,7 +287,7 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
 
     if (current()) {
       const format = new URLSearchParams(action.queryParams ?? '').get('format') ?? undefined;
-      const saved = { value: data, format, index: action.index || index, position };
+      const saved = { value: data, format, index: effectiveIndex, position };
       if (activePanel.value === panel) {
         lastExecutedPosition.value = position;
         lastExecutedIndex.value = saved.index;
@@ -295,8 +304,10 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
       if (activePanel.value === panel) resultError.value = panel.queryError;
     }
   } finally {
-    resultLoading.value = false;
-    panel.running = false;
+    if (ownsRequest()) {
+      resultLoading.value = false;
+      panel.running = false;
+    }
   }
 };
 
@@ -808,6 +819,23 @@ const restoreSavedResult = () => {
   showDisplayEditor(saved.value, saved.format);
 };
 
+const targetKey = computed(() => {
+  const connection = editorPanel.connection as SearchConnection | undefined;
+  return JSON.stringify([
+    editorPanel.id,
+    connection?.id,
+    connection?.revision,
+    connection?.activeIndex?.index,
+  ]);
+});
+const captureScope = useQueryScope(editorPanel, targetKey, () => {
+  resultLoading.value = false;
+  resultError.value = undefined;
+  lastExecutedPosition.value = null;
+  lastExecutedIndex.value = undefined;
+  queryEditorSize.value = 1;
+});
+
 watch(
   () => editorPanel.running,
   running => {
@@ -835,21 +863,6 @@ onMounted(async () => {
 
   restoreSavedResult();
 });
-
-watch(
-  () => [
-    activePanel.value.id,
-    activePanel.value.editorType,
-    activeConnection.value?.id,
-    activeConnection.value?.revision,
-  ],
-  () => {
-    resultError.value = undefined;
-    lastExecutedPosition.value = null;
-    lastExecutedIndex.value = undefined;
-    restoreSavedResult();
-  },
-);
 
 onUnmounted(() => {
   disposed = true;

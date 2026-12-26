@@ -63,6 +63,26 @@ const pathKey = (path: string) => {
   const normalized = path.replace(/\\/g, '/').replace(/\/+/g, '/');
   return /^[A-Za-z]:\//.test(normalized) ? normalized.toLowerCase() : normalized;
 };
+const underPath = (key: string, root: string) => key === root || key.startsWith(root + '/');
+const reserved = (key: string) => [...reservedPaths].some(root => underPath(key, root));
+const fileReads = new Set<{ key: string }>();
+const readScript = async (path: string) => {
+  const read = { key: pathKey(path) };
+  if (reserved(read.key)) throw changedError();
+  fileReads.add(read);
+  try {
+    return await sourceFileApi.readFile(path);
+  } finally {
+    fileReads.delete(read);
+  }
+};
+const detachFile = (panel: Panel) => {
+  if (!panel.file) return;
+  panel.name = panel.file.split(/[\\/]/).pop()!;
+  panel.file = undefined;
+  panel.baseline = '';
+  panel.blank = true;
+};
 type SaveLocation = {
   root: string;
   filename: string;
@@ -194,6 +214,42 @@ export const useTabStore = defineStore('panel', {
           (scope === 'one' ? i === index : scope === 'right' ? i > index : i !== index),
       );
     },
+    async changeWorkspaceFiles(
+      { from: oldPath, to: newPath }: { from?: string; to?: string },
+      apply: () => Promise<void>,
+    ) {
+      const from = oldPath && pathKey(oldPath);
+      const to = newPath && pathKey(newPath);
+      const roots = [from, to].filter((key): key is string => !!key);
+      const bindings = this.panels.filter(p => from && p.file && underPath(pathKey(p.file), from));
+      const busy = [...reservedPaths, ...Array.from(fileReads, read => read.key)];
+      if (
+        roots.some(root => busy.some(key => underPath(key, root) || underPath(root, key))) ||
+        bindings.some(p => p.saving) ||
+        (to && this.panels.some(p => p.file && underPath(pathKey(p.file), to)))
+      )
+        throw changedError();
+
+      roots.forEach(root => reservedPaths.add(root));
+      try {
+        await apply();
+        if (!oldPath) return;
+        bindings.forEach(panel => {
+          if (!panel.file || !this.panels.includes(panel)) return;
+          if (!newPath) return detachFile(panel);
+          const tail = panel.file.slice(oldPath.length);
+          panel.file = newPath + tail;
+          const parts = panel.name.split(/[\\/]/);
+          const index = parts.length - tail.split(/[\\/]/).length;
+          if (index >= 0) {
+            parts[index] = newPath.split(/[\\/]/).pop()!;
+            panel.name = parts.join('/');
+          }
+        });
+      } finally {
+        roots.forEach(root => reservedPaths.delete(root));
+      }
+    },
     async closeGroup(targets: Panel[], anchor: Panel, saveIds: number[]) {
       if (!targets.length || !anchor.id) return;
       const versions = targets.map(panel => ({
@@ -201,31 +257,45 @@ export const useTabStore = defineStore('panel', {
         content: panel.content,
         version: panel.editVersion,
         owner: panel.workspaceOwner,
+        file: panel.file,
       }));
       const check = () => {
         if (
           !this.panels.includes(anchor) ||
           versions.some(
-            ({ panel, content, version, owner }) =>
+            ({ panel, content, version, owner, file }) =>
               !panel.id ||
               !this.panels.includes(panel) ||
               panel.content !== content ||
               panel.editVersion !== version ||
               panel.workspaceOwner !== owner ||
+              panel.file !== file ||
+              (panel.file && reserved(pathKey(panel.file))) ||
               panel.saving,
           )
         )
           throw changedError();
       };
       check();
-      await targets
-        .filter(p => saveIds.includes(p.id))
-        .reduce(async (previous, panel) => {
+      await versions
+        .filter(({ panel }) => saveIds.includes(panel.id))
+        .reduce(async (previous, entry) => {
           await previous;
           check();
-          await this.saveContent(panel, panel.content ?? '', true);
+          await this.saveContent(entry.panel, entry.content ?? '', true);
+          entry.file = entry.panel.file;
         }, Promise.resolve());
       check();
+      const missing = await Promise.all(
+        targets
+          .filter(p => p.file && p.content && !isPanelDirty(p))
+          .map(async p => ((await this.checkFileExists(p)) ? undefined : p)),
+      );
+      check();
+      if (missing.some(Boolean)) {
+        missing.forEach(p => p && detachFile(p));
+        throw new CustomError(404, lang.global.t('workspace.missingFile'));
+      }
       const removed = new Set(targets.map(p => p.id));
       const next = removed.has(anchor.id)
         ? panelAfterClose(this.panels, this.activePanel, anchor.id)
@@ -264,9 +334,8 @@ export const useTabStore = defineStore('panel', {
         if (!fileInfo) throw new CustomError(404, lang.global.t('workspace.missingFile'));
         const key = pathKey(fileInfo.path);
         const find = () => this.panels.find(p => p.file && pathKey(p.file) === key);
-        if (reservedPaths.has(key) && !find()) throw changedError();
-        const content = find() ? undefined : await sourceFileApi.readFile(fileInfo.path);
-        if (reservedPaths.has(key) && !find()) throw changedError();
+        const content = find() ? undefined : await readScript(fileInfo.path);
+        if (reserved(key) && !find()) throw changedError();
         if (!isCurrent()) return;
         const existing = find();
         if (existing) this.activePanel = existing;
@@ -284,14 +353,14 @@ export const useTabStore = defineStore('panel', {
       const info = restored ? undefined : await sourceFileApi.getPathInfo(name);
       if (!isCurrent()) return;
       const content = info
-        ? await sourceFileApi.readFile(info.path)
+        ? await readScript(info.path)
         : restored
           ? initialQuery
           : search
             ? defaultCodeSnippet
             : '';
       if (!isCurrent()) return;
-      if (info && reservedPaths.has(pathKey(info.path))) throw changedError();
+      if (info && reserved(pathKey(info.path))) throw changedError();
       const existing =
         info && this.panels.find(p => p.file && pathKey(p.file) === pathKey(info.path));
       if (existing) {
@@ -392,12 +461,14 @@ export const useTabStore = defineStore('panel', {
         const available = (candidate: string) => {
           const key = pathKey(candidate);
           if (
-            reservedPaths.has(key) ||
+            reserved(key) ||
             this.panels.some(p => toRaw(p) !== toRaw(target) && p.file && pathKey(p.file) === key)
           )
             throw inUse();
         };
+        if (path && reserved(pathKey(path))) throw changedError();
         if (!path || !(await sourceFileApi.exists(path))) {
+          if (path && attached() && path === target.file) detachFile(target);
           if (!validateFilePath) return;
           const folder = await sourceFileApi.selectFolder();
           if (!folder) throw cancelled();

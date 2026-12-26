@@ -6,6 +6,7 @@
       :busy="saveLoading || testLoading"
       class="max-h-[90vh] overflow-y-auto sm:max-w-[600px]"
       :show-close="false"
+      @escape-key-down="dismissSuggestions"
     >
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
@@ -112,10 +113,7 @@
                     autocomplete="off"
                     @focus="showSuggestions = true"
                     @blur="onInputBlur"
-                    @keydown.up.prevent="handleSuggestionKeyDown"
-                    @keydown.down.prevent="handleSuggestionKeyDown"
-                    @keydown.enter.prevent="handleSuggestionKeyDown"
-                    @keydown.escape="showSuggestions = false"
+                    @keydown="handleSuggestionKeyDown"
                   />
                   <div
                     v-if="showSuggestions && filteredSuggestions.length"
@@ -716,7 +714,16 @@ watch(filterTableNameInput, () => {
   highlightedSuggestionIndex.value = -1;
 });
 
+const dismissSuggestions = (event: KeyboardEvent) => {
+  if (!showSuggestions.value || !filteredSuggestions.value.length) return;
+  event.preventDefault();
+  if (event.isComposing) return;
+  showSuggestions.value = false;
+  highlightedSuggestionIndex.value = -1;
+};
+
 const handleSuggestionKeyDown = (e: KeyboardEvent) => {
+  if (e.isComposing) return;
   const suggestions = filteredSuggestions.value;
 
   switch (e.key) {

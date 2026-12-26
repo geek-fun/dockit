@@ -108,9 +108,12 @@ type DynamoData = {
     count: number;
     nextToken: string | null;
     lastExecutedStatement: string | null;
+    target?: string;
   };
 };
 
+const targetKey = (connection: DynamoDBConnection, table?: string) =>
+  JSON.stringify([connection.id, connection.revision, table]);
 const freshDynamoData = (): DynamoData => ({
   connection: {} as DynamoDBConnection,
   uiQueryForm: cloneDeep(defaultUiQueryForm),
@@ -161,7 +164,7 @@ export const useDbDataStore = defineStore('dbDataStore', {
   state: () => ({ dynamoData: freshDynamoData() }),
   actions: {
     bindDynamoPanel(panel: Panel, connection: DynamoDBConnection, table?: string) {
-      const key = JSON.stringify([connection.id, connection.revision, table]);
+      const key = targetKey(connection, table);
       const saved = panelData.get(panel);
       if (bindings.get(this) === panel && saved?.key === key && saved.data === this.dynamoData)
         return;
@@ -360,11 +363,18 @@ export const useDbDataStore = defineStore('dbDataStore', {
 
       const current = this.dynamoData;
       const owner = requestOwner(this, current);
+      const visualRows = current.queryData.data;
+      const sqlRows = current.partiqlData.data;
+      const target = targetKey(connection, tableName);
       await deleteItem(connection, tableName, keys);
       if (!owner.current()) return;
 
-      // Remove item from queryData cache (UI editor mode)
-      if (current.queryData.data && current.queryData.data.length > 0) {
+      // The two modes can show different tables, even on the same tab.
+      if (
+        visualRows?.length &&
+        current.queryData.data === visualRows &&
+        targetKey(current.connection, current.queryData.queryInput?.tableName) === target
+      ) {
         const kept = dropDeletedRows(
           current.queryData.data,
           current.queryData.attributeTypes,
@@ -374,8 +384,11 @@ export const useDbDataStore = defineStore('dbDataStore', {
         if (kept.types) current.queryData.attributeTypes = kept.types;
       }
 
-      // Remove item from partiqlData cache (SQL editor mode)
-      if (current.partiqlData.data && current.partiqlData.data.length > 0) {
+      if (
+        sqlRows.length &&
+        current.partiqlData.data === sqlRows &&
+        current.partiqlData.target === target
+      ) {
         const kept = dropDeletedRows(
           current.partiqlData.data,
           current.partiqlData.attributeTypes,
@@ -414,6 +427,7 @@ export const useDbDataStore = defineStore('dbDataStore', {
         current.count = 0;
         current.nextToken = null;
         current.lastExecutedStatement = statement;
+        current.target = targetKey(connection, tableName);
         current.showResultPanel = true;
       }
 

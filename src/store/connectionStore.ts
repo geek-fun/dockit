@@ -462,24 +462,23 @@ const globalPathActions = [
   '_plugins',
 ];
 
+export const resolveSearchIndex = (
+  index: string | undefined,
+  path: string | undefined,
+  connection: SearchConnection,
+): string | undefined => {
+  if (index) return index;
+  if (globalPathActions.includes(path?.split('/')[0] ?? '')) return undefined;
+  return connection.activeIndex?.index;
+};
+
 const buildPath = (
   index: string | undefined,
   path: string | undefined,
   connection: SearchConnection,
 ) => {
-  // return user specified path if exists
-  if (index) return `/${index}/${path}`;
-
-  // ignore default path if it is a global path action
-  const pathAction = path?.split('/')[0] ?? '';
-  if (globalPathActions.includes(pathAction)) {
-    return `/${path}`;
-  }
-
-  // attach index name to path if it is not a global path action
-  const selectedIndex = connection?.activeIndex?.index;
-
-  return selectedIndex ? `/${selectedIndex}/${path}` : `/${path}`;
+  const target = resolveSearchIndex(index, path, connection);
+  return target ? `/${target}/${path}` : `/${path}`;
 };
 
 const getIndexInfo = (keySchema: KeySchema[]) => {
@@ -1212,14 +1211,19 @@ export const useConnectionStore = defineStore('connectionStore', {
       ) {
         const client = loadHttpClient(connection);
         const esCon = connection as SearchConnection;
+        const tabStore = useTabStore();
+        const source = tabStore.activePanel;
+        const forEditor = source?.connection === con;
         if (connection.revision !== con.revision)
           throw new CustomError(409, 'Reopen the updated connection.');
         if (esCon.authType === 'aws') {
           const resources = await discoverAwsIndices(esCon);
           if (!this.connections.includes(connection)) return;
           Object.assign(connection, resources);
-          const panel = useTabStore().activePanel;
+          const panel = tabStore.activePanel;
           if (
+            forEditor &&
+            panel === source &&
             panel?.connection?.id === connection.id &&
             panel.connection?.revision === connection.revision
           ) {
@@ -1265,22 +1269,28 @@ export const useConnectionStore = defineStore('connectionStore', {
           return a.index.localeCompare(b.index);
         });
 
-        // Returning to the connection list reloads saved profiles without a tab's selection.
-        const tabStore = useTabStore();
+        // Discovery also runs for import, export and new queries. Only update its originating editor.
         const panel = tabStore.activePanel?.connection;
         if (
+          !forEditor ||
+          tabStore.activePanel !== source ||
           !isSearchConnection(panel) ||
           panel.id !== connection.id ||
           panel.revision !== connection.revision
         )
           return;
-        const sameTarget =
-          panel.type === connection.type &&
-          panel.host === connection.host &&
-          panel.port === connection.port &&
-          panel.clusterUuid === connection.clusterUuid;
-        const activeIndex = sameTarget ? panel.activeIndex : connection.activeIndex;
-        tabStore.updateActiveConnection(sameTarget ? { ...connection, activeIndex } : connection);
+        const changedTarget =
+          panel.host !== connection.host ||
+          panel.port !== connection.port ||
+          (connection.clusterUuid &&
+            panel.clusterUuid &&
+            connection.clusterUuid !== panel.clusterUuid);
+        const activeIndex = changedTarget ? undefined : panel.activeIndex;
+        tabStore.updateActiveConnection(
+          changedTarget
+            ? { ...connection, activeIndex }
+            : { ...panel, indices: connection.indices },
+        );
         configureDynamicOptions({
           activeIndex: activeIndex?.index,
           indices: connection.indices.map(i => i.index),
@@ -1330,16 +1340,17 @@ export const useConnectionStore = defineStore('connectionStore', {
       }
     },
     async selectIndex(con: Connection, indexName: string) {
-      const connection = this.connections.find(
-        ({ id }) => id === con.id,
-      ) as ElasticsearchConnection;
-      if (!connection || con.revision !== connection.revision)
+      const connection = this.connections.find(({ id }) => id === con.id);
+      if (!isSearchConnection(connection) || con.revision !== connection.revision)
         throw new CustomError(409, 'Reopen the updated connection.');
-      const panel = useTabStore().activePanel;
-      const request = (indexRequests.get(connection) ?? 0) + 1;
-      indexRequests.set(connection, request);
+      const tabs = useTabStore();
+      const panel = tabs.activePanel;
+      const owner = panel ?? connection;
+      const request = (indexRequests.get(owner) ?? 0) + 1;
+      indexRequests.set(owner, request);
       const client = loadHttpClient(connection);
       let mapping: unknown = {};
+      let warning: string | undefined;
       try {
         mapping = await client.get(
           '/' + encodeURIComponent(indexName) + '/_mapping',
@@ -1347,67 +1358,62 @@ export const useConnectionStore = defineStore('connectionStore', {
         );
       } catch (error) {
         if (connection.authType !== 'aws' || !optionalMetadataDenied(error)) throw error;
-        connection.discoveryWarnings = Array.from(
-          new Set([...(connection.discoveryWarnings ?? []), '_mapping · ' + String(error)]),
-        );
+        warning = '_mapping · ' + String(error);
       }
       if (
-        request !== indexRequests.get(connection) ||
+        request !== indexRequests.get(owner) ||
         !this.connections.includes(connection) ||
-        panel !== useTabStore().activePanel ||
-        (panel?.connection && panel.connection.id !== connection.id)
+        panel !== tabs.activePanel
       )
         return;
-      const existing = (connection.indices as ElasticSearchIndex[]).find(
-        ({ index }) => index === indexName,
-      );
-      connection.activeIndex = existing
-        ? ({ ...existing, mapping } as ElasticSearchIndex)
-        : ({ index: indexName, mapping } as ElasticSearchIndex);
+      const target = panel?.connection ?? connection;
+      if (!isSearchConnection(target) || target.id !== con.id || target.revision !== con.revision)
+        return;
 
-      // Ensure the index exists in connection.indices so the toolbar's
-      // index selector combobox has a matching option for its model-value.
-      if (!existing && connection.indices) {
-        (connection.indices as ElasticSearchIndex[]).push(connection.activeIndex);
-      }
-
-      // Extract field names from mapping for ES|QL completions
-      const fields = extractFieldsFromMapping(mapping as Record<string, unknown>);
-
-      // Update dynamic completion options with the selected index and its fields
-      const tabStore = useTabStore();
+      // A direct route can select an index before discovery completes, or without listing rights.
+      const indices = target.indices ?? [];
+      const existing = indices.find(({ index }) => index === indexName);
+      const activeIndex = { ...existing, index: indexName, mapping } as ElasticSearchIndex;
+      const next = {
+        ...target,
+        activeIndex,
+        indices: existing ? indices : [...indices, activeIndex],
+        ...(warning
+          ? {
+              discoveryWarnings: Array.from(
+                new Set([...(target.discoveryWarnings ?? []), warning]),
+              ),
+            }
+          : {}),
+      };
+      if (panel?.connection) tabs.updateActiveConnection(next);
+      else Object.assign(connection, next);
       configureDynamicOptions({
         activeIndex: indexName,
-        indices: connection.indices?.map(i => i.index) ?? [],
-        includeSystemIndices: tabStore.activePanel?.includeSystemIndices ?? false,
-        fields,
+        indices: next.indices.map(i => i.index),
+        includeSystemIndices: panel?.includeSystemIndices ?? false,
+        fields: extractFieldsFromMapping(mapping as Record<string, unknown>),
       });
-
-      // Sync the updated connection (with activeIndex) into the active panel.
-      // selectIndex mutates connectionStore.connections by ID, but the panel
-      // may hold a separate reference (e.g. from establishPanel). Without this
-      // sync, the toolbar's index selector and docs browser see no activeIndex.
-      if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.updateActiveConnection(connection);
-      }
     },
     async clearActiveIndex(con: Connection) {
-      const connection = this.connections.find(({ id }) => id === con.id) as SearchConnection;
-      indexRequests.set(connection, (indexRequests.get(connection) ?? 0) + 1);
-      connection.activeIndex = undefined;
-      const tabStore = useTabStore();
+      const connection = this.connections.find(({ id }) => id === con.id);
+      if (!isSearchConnection(connection) || con.revision !== connection.revision)
+        throw new CustomError(409, 'Reopen the updated connection.');
+      const tabs = useTabStore();
+      const panel = tabs.activePanel;
+      const target = panel?.connection ?? connection;
+      if (!isSearchConnection(target) || target.id !== con.id || target.revision !== con.revision)
+        return;
+      const owner = panel ?? connection;
+      indexRequests.set(owner, (indexRequests.get(owner) ?? 0) + 1);
+      if (panel?.connection) tabs.updateActiveConnection({ ...target, activeIndex: undefined });
+      else connection.activeIndex = undefined;
       configureDynamicOptions({
         activeIndex: undefined,
-        indices: connection.indices?.map(i => i.index) ?? [],
-        includeSystemIndices: tabStore.activePanel?.includeSystemIndices ?? false,
+        indices: target.indices?.map(i => i.index) ?? [],
+        includeSystemIndices: panel?.includeSystemIndices ?? false,
         fields: undefined,
       });
-
-      // Sync the cleared connection into the active panel so the toolbar's
-      // index selector and docs browser observe the deselected state.
-      if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.updateActiveConnection(connection);
-      }
     },
     async searchQDSL(
       con: Connection,

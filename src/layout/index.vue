@@ -43,6 +43,7 @@
           :connect="route.name === 'Connect'"
           :show-window-controls="showWindowControls"
           :leading-track="leadingTrack"
+          :overlay-open="isMobile && overlayPane && !!activePanel"
         >
           <template v-if="compactTouch" #utilities>
             <MobileMenu :disable-assistant="disableAiButton" @toggle="toggleUtilityPanel" />

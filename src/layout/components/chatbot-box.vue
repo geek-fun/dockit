@@ -16,6 +16,7 @@
         :title="$t('dataStudio.history.title')"
         :aria-label="$t('dataStudio.history.title')"
         :aria-pressed="historyPanelOpen"
+        :data-navigation-back="historyPanelOpen ? '' : undefined"
         @click="historyPanelOpen = !historyPanelOpen"
       >
         <span class="i-carbon-time h-4 w-4" />

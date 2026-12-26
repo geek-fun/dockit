@@ -1,8 +1,7 @@
 import { shallowRef } from 'vue';
 
 export const compactTouch = shallowRef(false);
-let stableWidth = 0;
-let stableHeight = 0;
+export const touchLayout = shallowRef({ width: 0, height: 0 });
 
 export const measureTouchLayout = () => {
   const root = document.documentElement;
@@ -11,11 +10,14 @@ export const measureTouchLayout = () => {
   const width = (root.clientWidth || window.innerWidth) - inset('left') - inset('right');
   const height = window.innerHeight - inset('top') - inset('bottom');
   const editing = document.activeElement?.matches('input,textarea,[contenteditable="true"]');
-  if (!editing || width !== stableWidth || height >= stableHeight) {
-    stableWidth = width;
-    stableHeight = height;
+  const previous = touchLayout.value;
+  if (
+    width !== previous.width ||
+    (height !== previous.height && (!editing || height > previous.height))
+  ) {
+    touchLayout.value = { width, height };
   }
-  const compact = stableWidth <= 790 || stableHeight <= 520;
+  const compact = touchLayout.value.width <= 790 || touchLayout.value.height <= 520;
   compactTouch.value = compact;
   document.documentElement.classList.toggle('touch-compact', compact);
 };

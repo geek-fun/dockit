@@ -3,6 +3,7 @@ import { PathInfo, PathTypeEnum, sourceFileApi } from '../datasources';
 import { CustomError } from '../common';
 import { get } from 'lodash';
 import { lang } from '../lang';
+import { useTabStore } from './tabStore';
 
 const pendingNavigation = new WeakMap<object, symbol>();
 export const validWorkspaceName = (name: string) =>
@@ -128,24 +129,30 @@ export const useFileStore = defineStore('fileStore', {
       const path = this.activePath?.path ?? '.dockit';
       const targetPath = `${path}/${name}`;
 
-      await requireAvailablePath(targetPath);
-      if (action === ToolBarAction.ADD_DOCUMENT) {
-        await sourceFileApi.saveFile(targetPath, '', false, true);
-      } else {
-        await sourceFileApi.createFolder(targetPath);
-      }
+      await useTabStore().changeWorkspaceFiles({ to: targetPath }, async () => {
+        await requireAvailablePath(targetPath);
+        if (action === ToolBarAction.ADD_DOCUMENT) {
+          await sourceFileApi.saveFile(targetPath, '', false, true);
+        } else {
+          await sourceFileApi.createFolder(targetPath);
+        }
+      });
       await this.fetchFileList(this.activePath?.path);
     },
 
     async deleteFileOrFolder(file: PathInfo) {
-      await sourceFileApi.deleteFileOrFolder(file.path, file.type);
+      await useTabStore().changeWorkspaceFiles({ from: file.path }, () =>
+        sourceFileApi.deleteFileOrFolder(file.path, file.type),
+      );
       this.fileList = this.fileList.filter(({ path }) => path !== file.path);
     },
 
     async renameFileOrFolder(oldPath: string, newPath: string) {
       if (newPath === oldPath) return;
-      await requireAvailablePath(newPath);
-      await sourceFileApi.renameFileOrFolder(oldPath, newPath);
+      await useTabStore().changeWorkspaceFiles({ from: oldPath, to: newPath }, async () => {
+        await requireAvailablePath(newPath);
+        await sourceFileApi.renameFileOrFolder(oldPath, newPath);
+      });
       await this.fetchFileList(this.activePath?.path);
     },
 

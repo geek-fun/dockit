@@ -5,12 +5,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { useTabStore } from '@/store/tabStore';
 import CloseTabs from '@/views/connect/components/close-tabs.vue';
 
-const saveFile = vi.hoisted(() => vi.fn());
+const { saveFile, exists } = vi.hoisted(() => ({ saveFile: vi.fn(), exists: vi.fn() }));
 vi.mock('@/mobile/platform', () => ({ isMobile: false }));
 vi.mock('@/store', () => import('@/store/tabStore'));
 vi.mock('@/store/connectionStore', () => ({}));
 vi.mock('@/common/monaco', () => ({ defaultCodeSnippet: '' }));
-vi.mock('@/datasources', () => ({ sourceFileApi: { saveFile, exists: async () => true } }));
+vi.mock('@/datasources', () => ({ sourceFileApi: { saveFile, exists } }));
 vi.mock('@/common', async () => import('@/common/customError'));
 vi.mock('@/lang', () => ({ lang: { global: { t: (key: string) => key } } }));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -22,6 +22,7 @@ const button = (label: string, root: HTMLElement = document.body) =>
 const group = (index: number) => document.querySelectorAll<HTMLElement>('[role=group]')[index];
 beforeEach(() => {
   saveFile.mockReset();
+  exists.mockReset().mockResolvedValue(true);
   const pinia = createPinia();
   setActivePinia(pinia);
   app = createApp(CloseTabs);
@@ -85,4 +86,40 @@ it('requires confirmation again before discarding a different version of a draft
   button('dialogOps.save').click();
   await vi.waitFor(() => expect(tabs.panels).toHaveLength(1));
   expect(saveFile).toHaveBeenCalledExactlyOnceWith('/draft', 'after');
+});
+
+it('reviews the only remaining copy if a clean file disappeared outside the app', async () => {
+  const tabs = useTabStore();
+  tabs.addPanel({ name: 'Draft.search', file: '/Draft.search', content: 'only copy' });
+  const panel = tabs.activePanel;
+  exists.mockResolvedValue(false);
+  dialog.start(panel.id, 'one');
+  await vi.waitFor(() => expect(button('workspace.discard')).toBeTruthy());
+  expect(tabs.activePanel).toBe(panel);
+  expect(panel.file).toBeUndefined();
+  expect(panel.content).toBe('only copy');
+  button('workspace.discard').click();
+  await vi.waitFor(() => expect(tabs.panels).toHaveLength(1));
+  expect(saveFile).not.toHaveBeenCalled();
+});
+
+it('keeps the group open if a previously saved file disappears before the last save finishes', async () => {
+  const tabs = useTabStore();
+  ['anchor', 'A', 'B'].forEach(name => tabs.addPanel({ name, file: '/' + name, content: '' }));
+  const [, anchor, a, b] = tabs.panels;
+  a.content = 'first';
+  b.content = 'second';
+  saveFile.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+    exists.mockImplementation(async (path: string) => path !== a.file);
+  });
+  dialog.start(anchor.id, 'others');
+  await nextTick();
+  button('workspace.apply').click();
+  await vi.waitFor(() =>
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('workspace.missingFile'),
+  );
+  expect(tabs.panels).toHaveLength(4);
+  expect(a.file).toBeUndefined();
+  expect(a.content).toBe('first');
+  expect(b.baseline).toBe('second');
 });
