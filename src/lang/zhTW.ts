@@ -1,5 +1,7 @@
 export const zhTW = {
   workspace: {
+    lowStorage: '裝置儲存空間不足。請釋出空間後重新儲存。',
+    storageCheckFailed: '無法檢查可用儲存空間，請重試儲存。',
     checkTarget: '確認查詢目標',
     saveQuery: '儲存查詢',
     resultActions: '複製或匯出結果',
@@ -176,6 +178,29 @@ export const zhTW = {
     notVerified: '未驗證',
     recheckMerge: '此合併預覽已失效，請重新驗證兩個帳號並核對變更。',
     distinct: '請分別驗證兩個不同的帳號。',
+  },
+  appleBilling: {
+    title: '訂閱管理',
+    studio: '指定 Data Studio 可存取的連線，用自然語言查詢資料。',
+    tools: '使用 SSH 通道並管理資料庫叢集。',
+    model: 'AI 功能需要自行設定模型服務，訂閱不含模型使用費。',
+    MONTHLY: '按月付費',
+    YEARLY: '按年付費',
+    renewal:
+      '確認購買後將從你的 Apple 帳號扣款。除非在本期結束至少 24 小時前取消，否則訂閱將自動續訂。',
+    subscribe: '訂閱',
+    restore: '回復購買項目',
+    manage: '在 App Store 管理訂閱',
+    terms: '使用條款',
+    active: '旗艦版已啟用。',
+    synced: '訂閱已同步。',
+    pending: '正在等待購買確認。你可以先關閉此頁面。',
+    empty: '此 Apple 帳號沒有可回復的有效訂閱。',
+    unavailable: '暫時無法使用訂閱服務，請稍後再試。',
+    owner: '這筆購買已連結至其他 GEEKFUN 帳號。請登入原帳號以回復購買項目。',
+    changed: '訂閱方案已變更。請確認更新後的價格再訂閱。',
+    busy: '正在處理購買項目，請稍候。',
+    unverified: 'Apple 無法驗證這筆購買。請嘗試回復購買項目。',
   },
   mobileAccount: {
     login: '登入',

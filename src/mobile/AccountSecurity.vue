@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { WorkspaceSync, purgeWorkspace } from '@/sync';
-import type { MobileProviders } from './account';
+import { appStoreBilling, type MobileProviders } from './account';
 import type { Merge, Operation, Profile } from './accountSecurity';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -23,7 +23,7 @@ import MergeReview from './MergeReview.vue';
 
 const props = defineProps<{ providers: MobileProviders }>();
 const busy = defineModel<boolean>('busy', { required: true });
-const emit = defineEmits<{ dismiss: []; signedOut: [message: string] }>();
+const emit = defineEmits<{ billing: []; dismiss: []; signedOut: [message: string] }>();
 const { t } = useI18n();
 const label = (key: string) => t(`accountSecurity.${key}`);
 const plan = useEntitlementStore();
@@ -458,6 +458,15 @@ onBeforeUnmount(() => {
           {{ t('plan.section.refresh') }}
         </Button>
       </div>
+      <Button
+        v-if="appStoreBilling && !devices"
+        type="button"
+        variant="outline"
+        :disabled="busy"
+        @click="emit('billing')"
+      >
+        {{ t('appleBilling.title') }}
+      </Button>
       <WorkspaceSync v-if="!devices" />
       <template v-if="profile">
         <template v-if="devices">

@@ -2195,6 +2195,7 @@ dependencies = [
  "reqwest 0.13.5",
  "ring",
  "rusqlite",
+ "rustix",
  "rustls",
  "serde",
  "serde_json",

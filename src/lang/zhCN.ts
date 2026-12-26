@@ -1,5 +1,7 @@
 export const zhCN = {
   workspace: {
+    lowStorage: '设备存储空间不足。请释放空间后重新保存。',
+    storageCheckFailed: '无法检查可用存储空间，请重试保存。',
     checkTarget: '确认查询目标',
     saveQuery: '保存查询',
     resultActions: '复制或导出结果',
@@ -176,6 +178,29 @@ export const zhCN = {
     notVerified: '未验证',
     recheckMerge: '此合并预览已失效，请重新验证两个账号并核对变更。',
     distinct: '请分别验证两个不同的账号。',
+  },
+  appleBilling: {
+    title: '订阅管理',
+    studio: '指定数据工坊可访问的连接，用自然语言查询数据。',
+    tools: '使用 SSH 隧道，管理数据库集群。',
+    model: 'AI 功能需要自行配置模型服务，订阅不含模型调用费用。',
+    MONTHLY: '每月付费',
+    YEARLY: '每年付费',
+    renewal:
+      '确认购买后将从你的 Apple 账户扣款。除非在本期结束至少 24 小时前取消，否则订阅将自动续期。',
+    subscribe: '订阅',
+    restore: '恢复购买',
+    manage: '在 App Store 管理订阅',
+    terms: '使用条款',
+    active: '旗舰版已生效。',
+    synced: '订阅已同步。',
+    pending: '正在等待购买确认。你可以先关闭此页面。',
+    empty: '此 Apple 账户下没有可恢复的有效订阅。',
+    unavailable: '暂时无法使用订阅服务，请稍后重试。',
+    owner: '这笔购买已绑定其他 GEEKFUN 账号。请登录原账号恢复购买。',
+    changed: '订阅方案已变更。请核对更新后的价格再订阅。',
+    busy: '购买正在处理中，请稍候。',
+    unverified: 'Apple 无法验证这笔购买。请尝试恢复购买。',
   },
   mobileAccount: {
     login: '登录',

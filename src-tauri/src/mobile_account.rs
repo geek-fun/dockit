@@ -1,5 +1,7 @@
 //! Mobile tokens and installation proof stay in native storage. The webview
 //! receives only a per-login handle, which is never accepted by the server.
+#[cfg(target_os = "ios")]
+mod billing;
 mod security;
 mod state;
 use state::*;
@@ -421,6 +423,11 @@ pub enum Request {
     Legal {
         document: String,
     },
+    #[cfg(target_os = "ios")]
+    Billing {
+        handle: String,
+        operation: billing::Operation,
+    },
     Security {
         handle: String,
         change: Change,
@@ -444,13 +451,19 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
             return Ok(Value::Null);
         }
         Request::Restore => {
+            #[cfg(target_os = "ios")]
+            tauri::async_runtime::spawn(async {
+                let _ = billing::observe().await;
+            });
             return Ok(snapshot()
                 .await?
                 .session
                 .as_ref()
-                .map_or(Value::Null, Session::public))
+                .map_or(Value::Null, Session::public));
         }
         Request::Security { handle, change } => return security::run(&handle, change).await,
+        #[cfg(target_os = "ios")]
+        Request::Billing { handle, operation } => return billing::run(&handle, operation).await,
         Request::Code { email, register } => {
             return post(
                 "/api/accounts/mailer",
@@ -547,6 +560,8 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
                 post("/api/v1/mobile/confirm", body, None).await?,
             )
         }
+        #[cfg(target_os = "ios")]
+        Request::Billing { .. } => unreachable!(),
         Request::Security { .. }
         | Request::Providers
         | Request::Legal { .. }

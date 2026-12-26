@@ -2,6 +2,26 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
+#[cfg(any(target_os = "ios", test))]
+fn fits_workspace_write(bytes: u64, blocks: u64, block_size: u64) -> bool {
+    // Reserve one allocation block for metadata, including on empty creates.
+    block_size != 0 && bytes.div_ceil(block_size) < blocks
+}
+
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub fn ios_workspace_can_save(app: tauri::AppHandle, bytes: u64) -> Result<bool, ()> {
+    use tauri::Manager;
+
+    let root = app.path().app_data_dir().map_err(|_| ())?;
+    let volume = rustix::fs::statfs(root).map_err(|_| ())?;
+    Ok(fits_workspace_write(
+        bytes,
+        volume.f_bavail,
+        u64::from(volume.f_bsize),
+    ))
+}
+
 #[derive(Debug, serde::Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct FileBatchResult {
@@ -77,4 +97,19 @@ pub async fn read_file_batch(
         total_lines_estimate: start_line + lines_count,
         is_last_batch,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits_workspace_write;
+
+    #[test]
+    fn workspace_write_rounds_up_and_leaves_room_for_metadata() {
+        assert!(fits_workspace_write(0, 1, 4096));
+        assert!(!fits_workspace_write(0, 0, 4096));
+        assert!(fits_workspace_write(4096, 2, 4096));
+        assert!(!fits_workspace_write(4097, 2, 4096));
+        assert!(!fits_workspace_write(1, 1, 0));
+        assert!(!fits_workspace_write(u64::MAX, u64::MAX, 1));
+    }
 }
