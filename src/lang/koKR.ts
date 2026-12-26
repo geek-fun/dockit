@@ -205,6 +205,9 @@ export const koKR = {
     empty: '이 Apple 계정에는 복원할 수 있는 활성 구독이 없습니다.',
     unavailable: '지금은 구독 서비스를 이용할 수 없습니다. 나중에 다시 시도하세요.',
     owner: '이 구매는 다른 GEEKFUN 계정에 연결되어 있습니다. 해당 계정에 로그인하여 복원하세요.',
+    restoreRequired:
+      '이 Apple 계정에 이미 구독이 있습니다. 구매할 때 사용한 GEEKFUN 계정으로 구입 항목을 복원하세요.',
+    switchAccount: 'GEEKFUN 계정 전환',
     changed: '구독 조건이 변경되었습니다. 새 가격을 확인한 후 구독하세요.',
     busy: '구매를 처리하고 있습니다. 잠시 기다려 주세요.',
     unverified: 'Apple에서 구매를 확인하지 못했습니다. 구입 항목 복원을 시도하세요.',

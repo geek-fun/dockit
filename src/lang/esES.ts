@@ -208,6 +208,9 @@ export const esES = {
     unavailable: 'El servicio de suscripciones no está disponible. Inténtalo más tarde.',
     owner:
       'Esta compra está asociada a otra cuenta de GEEKFUN. Inicia sesión con esa cuenta para restaurarla.',
+    restoreRequired:
+      'Esta cuenta de Apple ya tiene una suscripción. Restáurala con la cuenta de GEEKFUN que usaste para comprarla.',
+    switchAccount: 'Cambiar cuenta de GEEKFUN',
     changed: 'La oferta ha cambiado. Comprueba el nuevo precio antes de suscribirte.',
     busy: 'Hay una compra en curso. Espera un momento.',
     unverified: 'Apple no ha podido verificar la compra. Prueba a restaurar las compras.',

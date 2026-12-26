@@ -208,6 +208,9 @@ export const ptBR = {
     unavailable: 'O serviço de assinaturas está indisponível. Tente novamente mais tarde.',
     owner:
       'Esta compra está vinculada a outra conta GEEKFUN. Entre nessa conta para restaurar a compra.',
+    restoreRequired:
+      'Esta Conta Apple já tem uma assinatura. Restaure a compra com a conta GEEKFUN usada na assinatura.',
+    switchAccount: 'Trocar de conta GEEKFUN',
     changed: 'A oferta mudou. Confira o novo preço antes de assinar.',
     busy: 'Há uma compra em andamento. Aguarde.',
     unverified: 'A Apple não conseguiu verificar a compra. Tente restaurar as compras.',

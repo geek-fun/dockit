@@ -198,6 +198,8 @@ export const zhCN = {
     empty: '此 Apple 账户下没有可恢复的有效订阅。',
     unavailable: '暂时无法使用订阅服务，请稍后重试。',
     owner: '这笔购买已绑定其他 GEEKFUN 账号。请登录原账号恢复购买。',
+    restoreRequired: '此 Apple 账户已有订阅。请使用购买时的 GEEKFUN 账号恢复购买。',
+    switchAccount: '切换 GEEKFUN 账号',
     changed: '订阅方案已变更。请核对更新后的价格再订阅。',
     busy: '购买正在处理中，请稍候。',
     unverified: 'Apple 无法验证这笔购买。请尝试恢复购买。',

@@ -189,6 +189,38 @@ it('allows explicit restore, management, privacy and the Apple terms without eli
   await tap('plan.section.refresh');
   expect(body()).toContain(yearly.price);
 });
+it('offers restore or account switching instead of checkout for an existing Apple subscription', async () => {
+  offers.mockRejectedValueOnce('billing_restore_required');
+  await open();
+  expect(body()).toContain('appleBilling.restoreRequired');
+  expect(button('appleBilling.subscribe')).toBeUndefined();
+  expect(button('plan.section.refresh')).toBeUndefined();
+  expect(restore).not.toHaveBeenCalled();
+  restore.mockRejectedValueOnce('5102');
+  await tap('appleBilling.restore');
+  expect(body()).toContain('appleBilling.owner');
+  expect(offers).toHaveBeenCalledOnce();
+  expect(purchase).not.toHaveBeenCalled();
+  await tap('appleBilling.switchAccount');
+  expect(accountPage.value).toBe('manage');
+  expect(button('plan.section.logout')).toBeDefined();
+});
+it('blocks repeat checkout if an existing subscription is detected after prices loaded', async () => {
+  await open();
+  purchase.mockRejectedValueOnce('billing_restore_required');
+  await tap('appleBilling.subscribe');
+  expect(body()).toContain('appleBilling.restoreRequired');
+  expect(body()).not.toContain('appleBilling.changed');
+  expect(button('appleBilling.subscribe')).toBeUndefined();
+  expect(offers).toHaveBeenCalledOnce();
+  restore.mockResolvedValueOnce({ status: 'synced' });
+  offers.mockResolvedValue({ products: [] });
+  await tap('appleBilling.restore');
+  expect(plan.refreshEntitlement).toHaveBeenCalledWith(true);
+  expect(body()).not.toContain('appleBilling.restoreRequired');
+  expect(body()).toContain('appleBilling.synced');
+  expect(purchase).toHaveBeenCalledOnce();
+});
 it.each([
   ['5102', 'appleBilling.owner'],
   ['5103', 'appleBilling.unavailable'],

@@ -207,6 +207,9 @@ export const jaJP = {
     unavailable: '現在サブスクリプションを利用できません。後でもう一度お試しください。',
     owner:
       '別の GEEKFUN アカウントに紐付いた購入です。そのアカウントにログインして復元してください。',
+    restoreRequired:
+      'このApple Accountにはすでにサブスクリプションがあります。購入時のGEEKFUNアカウントで購入を復元してください。',
+    switchAccount: 'GEEKFUNアカウントを切り替える',
     changed: 'プランが変更されました。新しい価格を確認してから登録してください。',
     busy: '購入を処理しています。しばらくお待ちください。',
     unverified: 'Apple が購入を確認できませんでした。購入の復元をお試しください。',

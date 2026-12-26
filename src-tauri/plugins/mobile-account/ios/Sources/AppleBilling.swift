@@ -101,6 +101,14 @@ final class AppleBilling {
     }
   }
 
+  private func checkoutBlock() async -> Reply? {
+    for await result in StoreKit.Transaction.currentEntitlements {
+      guard case .verified(let transaction) = result else { return Reply(status: "billing_unverified") }
+      if transaction.subscriptionGroupID == group { return Reply(status: "billing_restore_required") }
+    }
+    return nil
+  }
+
   private func purchase(_ request: Request, scene: UIWindowScene?) async throws -> Reply {
     guard let sku = request.sku, let token = request.accountToken, AppStore.canMakePayments,
           let product = try await products([sku]).first, product.id == sku,
@@ -108,11 +116,7 @@ final class AppleBilling {
           let region = await Storefront.current?.countryCode, region == request.region else {
       return Reply(status: "billing_changed")
     }
-    // A subscription held by this Apple Account must be restored before another checkout.
-    for await result in StoreKit.Transaction.currentEntitlements {
-      guard case .verified(let transaction) = result else { return Reply(status: "billing_unverified") }
-      if transaction.subscriptionGroupID == group { return Reply(status: "billing_changed") }
-    }
+    if let block = await checkoutBlock() { return block }
     guard let scene, scene.activationState == .foregroundActive else { return Reply(status: "unavailable") }
     let result: Product.PurchaseResult
     if #available(iOS 17.0, *) {
@@ -143,6 +147,7 @@ final class AppleBilling {
       guard let region = await Storefront.current?.countryCode else { return Reply(status: "unavailable") }
       return Reply(status: "ok", region: region)
     case "products":
+      if let block = await checkoutBlock() { return block }
       guard AppStore.canMakePayments else { return Reply(status: "ok", products: []) }
       let available = try await products(request.skus ?? [])
       return Reply(status: "ok", products: available.map {

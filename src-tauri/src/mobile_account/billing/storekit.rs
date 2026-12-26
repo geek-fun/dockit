@@ -15,6 +15,7 @@ async fn invoke(request: Value) -> Result<Value, String> {
     match reply["status"].as_str() {
         Some("ok" | "cancelled" | "pending") => Ok(reply),
         Some("billing_changed") => Err("billing_changed".into()),
+        Some("billing_restore_required") => Err("billing_restore_required".into()),
         Some("billing_unverified") => Err("billing_unverified".into()),
         _ => Err("unavailable".into()),
     }

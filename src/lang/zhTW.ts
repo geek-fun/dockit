@@ -198,6 +198,8 @@ export const zhTW = {
     empty: '此 Apple 帳號沒有可回復的有效訂閱。',
     unavailable: '暫時無法使用訂閱服務，請稍後再試。',
     owner: '這筆購買已連結至其他 GEEKFUN 帳號。請登入原帳號以回復購買項目。',
+    restoreRequired: '此 Apple 帳號已有訂閱。請使用購買時的 GEEKFUN 帳號來回復購買項目。',
+    switchAccount: '切換 GEEKFUN 帳號',
     changed: '訂閱方案已變更。請確認更新後的價格再訂閱。',
     busy: '正在處理購買項目，請稍候。',
     unverified: 'Apple 無法驗證這筆購買。請嘗試回復購買項目。',

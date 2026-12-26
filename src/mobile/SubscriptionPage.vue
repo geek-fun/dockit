@@ -7,7 +7,7 @@ import { DialogTitle } from '@/components/ui/dialog';
 import { useEntitlementStore } from '@/store/entitlementStore';
 import { useUserStore } from '@/store/userStore';
 import { type Offer, type useAppleBilling } from './appleBilling';
-import { accountRequest } from './account';
+import { accountRequest, openAccount } from './account';
 
 const props = defineProps<{ billing: ReturnType<typeof useAppleBilling> }>();
 const busy = ref(false);
@@ -23,6 +23,7 @@ const products = ref<Offer[]>([]);
 const offer = computed(() => products.value.find(product => product.sku === selected.value));
 const loading = ref(false);
 const error = ref('');
+const blocked = ref<'restoreRequired' | 'owner' | ''>('');
 const notice = ref('');
 const pending = ref(false);
 const active = computed(() => plan.isCloudUltimate);
@@ -35,7 +36,12 @@ const failure = (cause: unknown) => {
   if (code === 'cancelled') return '';
   if (code.includes('SESSION_REJECTED')) return t('mobileAccount.expired');
   if (code === 'network') return t('mobileAccount.network');
-  if (code === '5102') return label('owner');
+  if (code === '5102' || code === 'billing_restore_required') {
+    blocked.value = code === '5102' ? 'owner' : 'restoreRequired';
+    products.value = [];
+    selected.value = '';
+    return '';
+  }
   if (code === 'billing_changed') return label('changed');
   if (code === 'billing_busy') return label('busy');
   if (code === 'billing_unverified') return label('unverified');
@@ -50,6 +56,7 @@ const load = async () => {
   try {
     const next = await props.billing.offers();
     if (attempt !== generation) return;
+    blocked.value = '';
     products.value = next;
     selected.value = next[0]?.sku || '';
   } catch (cause) {
@@ -79,16 +86,19 @@ const run = async (kind: Command) => {
       kind === 'purchase' ? { kind, sku: target!.sku, price: target!.price } : { kind },
     );
     if (!mounted || kind === 'terms' || kind === 'manage' || result === 'cancelled') return;
-    if (result === 'empty') notice.value = label('empty');
-    else if (result === 'pending') pending.value = true;
+    if (result === 'empty') {
+      notice.value = label('empty');
+      if (blocked.value) void load();
+    } else if (result === 'pending') pending.value = true;
     else {
+      blocked.value = '';
       pending.value = false;
       notice.value = label('synced');
     }
   } catch (cause) {
     if (!mounted) return;
     error.value = failure(cause);
-    if (kind === 'purchase' && error.value) void load();
+    if (kind === 'purchase' && error.value && !blocked.value) void load();
   } finally {
     if (mounted) {
       busy.value = false;
@@ -156,20 +166,35 @@ onBeforeUnmount(() => {
         {{ label('subscribe') }}
       </Button>
     </fieldset>
-    <div v-if="error || notice || pending || busy" ref="message">
+    <div v-if="error || blocked || notice || pending || busy" ref="message">
       <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
+      <p v-else-if="blocked && !busy" role="alert">{{ label(blocked) }}</p>
       <p v-else role="status">
         {{ busy ? t('mobileAccount.wait') : pending ? label('pending') : notice }}
       </p>
     </div>
-    <template v-if="!active && !pending && !loading && !products.length">
+    <template v-if="!active && !blocked && !pending && !loading && !products.length">
       <p v-if="!error" role="status">{{ label('unavailable') }}</p>
       <Button variant="outline" type="button" :disabled="busy" @click="retry">
         {{ t('plan.section.refresh') }}
       </Button>
     </template>
     <div class="grid border-t border-border pt-1">
-      <Button type="button" variant="ghost" :disabled="busy" @click="run('restore')">
+      <Button
+        v-if="blocked"
+        type="button"
+        variant="outline"
+        :disabled="busy"
+        @click="openAccount('manage')"
+      >
+        {{ label('switchAccount') }}
+      </Button>
+      <Button
+        type="button"
+        :variant="blocked ? 'default' : 'ghost'"
+        :disabled="busy"
+        @click="run('restore')"
+      >
         {{ label('restore') }}
       </Button>
       <Button type="button" variant="ghost" :disabled="busy" @click="run('manage')">

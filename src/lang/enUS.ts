@@ -207,6 +207,9 @@ export const enUS = {
     unavailable: 'Subscriptions are unavailable right now. Try again later.',
     owner:
       'This purchase belongs to a different GEEKFUN account. Sign in with that account to restore it.',
+    restoreRequired:
+      'This Apple Account already has a subscription. Restore it with the GEEKFUN account used for the purchase.',
+    switchAccount: 'Switch GEEKFUN account',
     changed: 'The offer changed. Check the updated price before you subscribe.',
     busy: 'A purchase is in progress. Please wait.',
     unverified: 'Apple could not verify this purchase. Try restoring purchases.',
