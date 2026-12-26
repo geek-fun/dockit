@@ -43,6 +43,11 @@ const user = reactive({
 });
 const plan = reactive({
   isCloudUltimate: false,
+  view: null as null | {
+    fetchedAtMs: number;
+    ultimateActive: boolean;
+    ultimateExpiresAt: string | null;
+  },
   refreshEntitlement: vi.fn(async (_force: boolean) => 'ok'),
   clearCachedEntitlement: vi.fn(),
 });
@@ -81,6 +86,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   Object.assign(user, { sessionRevision: 1, isLoggedIn: true, refreshToken: identity.handle });
   plan.isCloudUltimate = false;
+  plan.view = null;
   vi.mocked(listen).mockResolvedValue(stop);
   offers.mockResolvedValue({ products: [monthly, yearly] });
   purchase.mockResolvedValue({ status: 'cancelled' });
@@ -255,6 +261,69 @@ it('resumes on launch and foreground without invoking interactive restore and re
   foreground();
   await settle();
   expect(resume).toHaveBeenCalledTimes(2);
+});
+it('rechecks expired trial access on foreground without a StoreKit event or extra startup refresh', async () => {
+  plan.isCloudUltimate = true;
+  plan.view = {
+    fetchedAtMs: Date.now() - 2000,
+    ultimateActive: true,
+    ultimateExpiresAt: new Date(Date.now() - 1000).toISOString(),
+  };
+  await open();
+  expect(body()).toContain('appleBilling.active');
+  expect(plan.refreshEntitlement).not.toHaveBeenCalled();
+  plan.refreshEntitlement.mockImplementationOnce(async () => {
+    plan.isCloudUltimate = false;
+    plan.view = { fetchedAtMs: Date.now(), ultimateActive: false, ultimateExpiresAt: null };
+    return 'ok';
+  });
+  foreground();
+  await settle();
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+  expect(body()).not.toContain('appleBilling.active');
+  expect(offers).toHaveBeenCalledTimes(2);
+  expect(restore).not.toHaveBeenCalled();
+});
+it('skips fresh views and limits stale checks even when StoreKit or the network fails', async () => {
+  await settle();
+  const now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  plan.view = { fetchedAtMs: now, ultimateActive: false, ultimateExpiresAt: null };
+  foreground();
+  await settle();
+  expect(plan.refreshEntitlement).not.toHaveBeenCalled();
+  clock.mockReturnValue(now + 5 * 60_000);
+  resume.mockRejectedValueOnce('unavailable');
+  plan.refreshEntitlement.mockRejectedValueOnce('network');
+  foreground();
+  foreground();
+  await settle();
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+  clock.mockReturnValue(now + 6 * 60_000);
+  foreground();
+  await settle();
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+});
+it('does not recheck a different account when foreground reconciliation finishes late', async () => {
+  await settle();
+  plan.view = { fetchedAtMs: 0, ultimateActive: false, ultimateExpiresAt: null };
+  let resolve!: (_value: unknown) => void;
+  resume.mockImplementationOnce(
+    () =>
+      new Promise(done => {
+        resolve = done;
+      }),
+  );
+  foreground();
+  await settle();
+  user.sessionRevision++;
+  user.refreshToken = 'new-account';
+  resolve({ status: 'empty' });
+  await settle();
+  expect(plan.refreshEntitlement).not.toHaveBeenCalled();
+  foreground();
+  await settle();
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
 });
 it('drops replies after sign-out and never assigns a pending purchase to another account', async () => {
   await open();
