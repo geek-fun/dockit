@@ -1,5 +1,7 @@
 export const esES = {
   workspace: {
+    lowStorage: 'No hay espacio suficiente. Libera espacio en este dispositivo y vuelve a guardar.',
+    storageCheckFailed: 'No se pudo comprobar el espacio disponible. Intenta guardar de nuevo.',
     checkTarget: 'Confirmar destino de la consulta',
     saveQuery: 'Guardar consulta',
     resultActions: 'Copiar o exportar resultados',
@@ -184,6 +186,40 @@ export const esES = {
     recheckMerge:
       'La vista previa ya no es válida. Vuelve a verificar ambas cuentas para revisar los cambios.',
     distinct: 'Verifica dos cuentas distintas para fusionarlas.',
+  },
+  aiSharing: {
+    title: '¿Compartir datos con el proveedor de IA?',
+    message:
+      'Para generar respuestas y resúmenes, DocKit puede enviar mensajes, historial del chat, texto del editor, nombres de conexiones, esquemas de bases de datos, consultas y resultados de herramientas a {target}. Pueden incluir datos personales o confidenciales. ¿Permitirlo para esta función y este proveedor hasta cerrar sesión o salir de la app?',
+    allow: 'Permitir envío',
+  },
+  appleBilling: {
+    title: 'Suscripción',
+    studio: 'Haz preguntas a Data Studio sobre las conexiones que elijas.',
+    tools: 'Utiliza túneles SSH y gestiona clústeres.',
+    model:
+      'Configura tu propio proveedor de IA. La suscripción no incluye el coste de uso del modelo.',
+    MONTHLY: 'Facturación mensual',
+    YEARLY: 'Facturación anual',
+    renewal:
+      'El importe se carga en tu cuenta de Apple al confirmar la compra. La suscripción se renueva automáticamente salvo que la canceles al menos 24 horas antes de que termine el periodo.',
+    subscribe: 'Suscribirme',
+    restore: 'Restaurar compras',
+    manage: 'Gestionar en el App Store',
+    terms: 'Condiciones de uso',
+    active: 'Ultimate está activo.',
+    synced: 'Se ha sincronizado la suscripción.',
+    pending: 'Esperando la confirmación de la compra. Puedes cerrar esta página.',
+    empty: 'No hay compras activas que restaurar con esta cuenta de Apple.',
+    unavailable: 'El servicio de suscripciones no está disponible. Inténtalo más tarde.',
+    owner:
+      'Esta compra está asociada a otra cuenta de GEEKFUN. Inicia sesión con esa cuenta para restaurarla.',
+    restoreRequired:
+      'Esta cuenta de Apple ya tiene una suscripción. Restáurala con la cuenta de GEEKFUN que usaste para comprarla.',
+    switchAccount: 'Cambiar cuenta de GEEKFUN',
+    changed: 'La oferta ha cambiado. Comprueba el nuevo precio antes de suscribirte.',
+    busy: 'Hay una compra en curso. Espera un momento.',
+    unverified: 'Apple no ha podido verificar la compra. Prueba a restaurar las compras.',
   },
   mobileAccount: {
     login: 'Iniciar sesión',

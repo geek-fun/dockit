@@ -82,3 +82,6 @@ tauri-plugin-process = "2"
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-mobile-account = { path = "plugins/mobile-account" }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+rustix = { version = "1", features = ["fs"] }

@@ -1,5 +1,7 @@
 export const koKR = {
   workspace: {
+    lowStorage: '기기의 저장 공간이 부족합니다. 공간을 확보한 뒤 다시 저장하세요.',
+    storageCheckFailed: '사용 가능한 저장 공간을 확인할 수 없습니다. 다시 저장하세요.',
     checkTarget: '쿼리 대상 확인',
     saveQuery: '쿼리 저장',
     resultActions: '결과 복사 또는 내보내기',
@@ -182,6 +184,39 @@ export const koKR = {
     notVerified: '미인증',
     recheckMerge: '미리 보기가 만료되었습니다. 두 계정을 다시 인증하고 변경사항을 확인하세요.',
     distinct: '서로 다른 두 계정을 인증하세요.',
+  },
+  aiSharing: {
+    title: 'AI 제공업체와 데이터를 공유할까요?',
+    message:
+      '답변 및 대화 요약을 위해 DocKit이 메시지, 대화 기록, 편집기 내용, 연결 이름, 데이터베이스 구조, 쿼리 및 도구 실행 결과를 {target}에 보낼 수 있습니다. 개인 정보나 기밀 데이터가 포함될 수 있습니다. 로그아웃하거나 앱을 닫을 때까지 현재 기능과 제공업체에 대해 전송을 허용할까요?',
+    allow: '공유 허용',
+  },
+  appleBilling: {
+    title: '구독',
+    studio: 'Data Studio에 연결할 데이터베이스를 선택하고 자연어로 질문하세요.',
+    tools: 'SSH 터널과 클러스터 관리 기능을 이용하세요.',
+    model:
+      'AI 기능에는 모델 공급자를 직접 설정해야 합니다. 모델 이용료는 구독에 포함되지 않습니다.',
+    MONTHLY: '매월 결제',
+    YEARLY: '매년 결제',
+    renewal:
+      '구매를 확정하면 Apple 계정으로 요금이 청구됩니다. 현재 기간이 끝나기 최소 24시간 전에 취소하지 않으면 자동으로 갱신됩니다.',
+    subscribe: '구독하기',
+    restore: '구입 항목 복원',
+    manage: 'App Store에서 관리',
+    terms: '이용 약관',
+    active: 'Ultimate가 활성화되었습니다.',
+    synced: '구독을 동기화했습니다.',
+    pending: '구매 확인을 기다리는 중입니다. 이 페이지를 닫아도 됩니다.',
+    empty: '이 Apple 계정에는 복원할 수 있는 활성 구독이 없습니다.',
+    unavailable: '지금은 구독 서비스를 이용할 수 없습니다. 나중에 다시 시도하세요.',
+    owner: '이 구매는 다른 GEEKFUN 계정에 연결되어 있습니다. 해당 계정에 로그인하여 복원하세요.',
+    restoreRequired:
+      '이 Apple 계정에 이미 구독이 있습니다. 구매할 때 사용한 GEEKFUN 계정으로 구입 항목을 복원하세요.',
+    switchAccount: 'GEEKFUN 계정 전환',
+    changed: '구독 조건이 변경되었습니다. 새 가격을 확인한 후 구독하세요.',
+    busy: '구매를 처리하고 있습니다. 잠시 기다려 주세요.',
+    unverified: 'Apple에서 구매를 확인하지 못했습니다. 구입 항목 복원을 시도하세요.',
   },
   mobileAccount: {
     login: '로그인',

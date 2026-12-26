@@ -4,8 +4,8 @@
 //! server-computed fields from `GET /api/v1/subscriptions`:
 //! `ultimateExpiresAt` (active benefit, covers trials) and
 //! `versionLockHorizon` (monotonic high-water mark of paid periods,
-//! trials excluded). Local Ultimate features unlock while
-//! `ultimateActive || versionLocked`; cloud services require
+//! trials excluded). The desktop release cutoff does not extend an
+//! expired iOS subscription. Cloud services require
 //! `ultimateActive` regardless of the version lock.
 
 use std::path::PathBuf;
@@ -194,7 +194,19 @@ pub struct EntitlementView {
 /// Pure entitlement decision. Fail-closed: an unparseable release date or
 /// missing horizon locks the release out of version-locked features.
 pub fn compute_entitlement(cache: Option<&SubscriptionCache>, now_ms: i64) -> EntitlementDecision {
-    let release_ms = parse_date_utc_ms(APP_RELEASE_DATE);
+    let cutoff = if cfg!(target_os = "ios") {
+        None
+    } else {
+        parse_date_utc_ms(APP_RELEASE_DATE)
+    };
+    decide_entitlement(cache, now_ms, cutoff)
+}
+
+fn decide_entitlement(
+    cache: Option<&SubscriptionCache>,
+    now_ms: i64,
+    release_ms: Option<i64>,
+) -> EntitlementDecision {
     let ultimate_active = cache
         .and_then(|c| c.ultimate_expires_at.as_deref())
         .and_then(parse_rfc3339_ms)
@@ -786,6 +798,21 @@ mod tests {
     }
 
     #[test]
+    fn ios_uses_active_access_even_when_the_account_has_a_desktop_cutoff() {
+        let mut record = cache(
+            Some("2020-01-01T00:00:00.000Z"),
+            Some("2999-01-01T00:00:00.000Z"),
+        )
+        .unwrap();
+        let expired = decide_entitlement(Some(&record), NOW, None);
+        assert!(!expired.ultimate_active && !expired.local_ultimate && !expired.version_locked);
+        record.ultimate_expires_at = Some("2999-01-01T00:00:00.000Z".to_string());
+        let paid = decide_entitlement(Some(&record), NOW, None);
+        assert!(paid.ultimate_active && paid.local_ultimate && !paid.version_locked);
+    }
+
+    #[test]
+    #[cfg(not(target_os = "ios"))]
     fn expired_subscription_stays_version_locked_for_older_releases() {
         let decision = compute_entitlement(
             cache(
@@ -801,6 +828,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "ios"))]
     fn releases_after_the_horizon_need_renewal() {
         let decision =
             compute_entitlement(cache(None, Some("2020-01-01T00:00:00.000Z")).as_ref(), NOW);

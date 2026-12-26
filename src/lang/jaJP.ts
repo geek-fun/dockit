@@ -1,5 +1,8 @@
 export const jaJP = {
   workspace: {
+    lowStorage:
+      'ストレージの空き容量が不足しています。端末の空き容量を増やしてから、もう一度保存してください。',
+    storageCheckFailed: '空き容量を確認できません。もう一度保存してください。',
     checkTarget: 'クエリの対象を確認',
     saveQuery: 'クエリを保存',
     resultActions: '結果をコピーまたはエクスポート',
@@ -183,6 +186,39 @@ export const jaJP = {
     recheckMerge:
       'プレビューが無効になりました。両方のアカウントを再度認証し、変更内容を確認してください。',
     distinct: '異なる2つのアカウントを認証してください。',
+  },
+  aiSharing: {
+    title: 'AI プロバイダへの送信を許可しますか？',
+    message:
+      '回答や会話の要約を作成するため、DocKit はメッセージ、会話履歴、エディタの内容、接続名、データベース構造、クエリ、ツールの実行結果を {target} に送信することがあります。個人情報や機密情報が含まれる場合があります。ログアウトするかアプリを閉じるまで、この機能とプロバイダに対して送信を許可しますか？',
+    allow: '送信を許可',
+  },
+  appleBilling: {
+    title: 'サブスクリプション',
+    studio: '接続先を選び、Data Studio に自然言語で質問できます。',
+    tools: 'SSH トンネルとクラスター管理を利用できます。',
+    model: 'AI 機能にはモデルの接続先を設定してください。モデルの利用料は含まれません。',
+    MONTHLY: '毎月請求',
+    YEARLY: '毎年請求',
+    renewal:
+      '購入を確定すると Apple Account に請求されます。現在の期間が終了する 24 時間前までに解約しない限り、自動更新されます。',
+    subscribe: 'サブスクリプションに登録',
+    restore: '購入を復元',
+    manage: 'App Store で管理',
+    terms: '利用規約',
+    active: 'Ultimate は有効です。',
+    synced: 'サブスクリプションを同期しました。',
+    pending: '購入の確認を待っています。このページを閉じてもかまいません。',
+    empty: 'この Apple Account には復元できる有効な購入がありません。',
+    unavailable: '現在サブスクリプションを利用できません。後でもう一度お試しください。',
+    owner:
+      '別の GEEKFUN アカウントに紐付いた購入です。そのアカウントにログインして復元してください。',
+    restoreRequired:
+      'このApple Accountにはすでにサブスクリプションがあります。購入時のGEEKFUNアカウントで購入を復元してください。',
+    switchAccount: 'GEEKFUNアカウントを切り替える',
+    changed: 'プランが変更されました。新しい価格を確認してから登録してください。',
+    busy: '購入を処理しています。しばらくお待ちください。',
+    unverified: 'Apple が購入を確認できませんでした。購入の復元をお試しください。',
   },
   mobileAccount: {
     login: 'ログイン',

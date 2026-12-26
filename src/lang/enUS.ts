@@ -1,5 +1,7 @@
 export const enUS = {
   workspace: {
+    lowStorage: 'Not enough storage. Free up space on this device, then save again.',
+    storageCheckFailed: 'Unable to check available storage. Try saving again.',
     checkTarget: 'Confirm query target',
     saveQuery: 'Save query',
     resultActions: 'Copy or export results',
@@ -184,6 +186,39 @@ export const enUS = {
     recheckMerge:
       'This preview is no longer valid. Verify both accounts again to review the changes.',
     distinct: 'Verify two different accounts to merge them.',
+  },
+  aiSharing: {
+    title: 'Share data with the AI provider?',
+    message:
+      'For replies and chat summaries, DocKit may send messages, chat history, editor text, connection names, database schemas, queries, and tool results to {target}. These can include personal or confidential data. Allow this for the current feature and provider until you sign out or close the app?',
+    allow: 'Allow sharing',
+  },
+  appleBilling: {
+    title: 'Subscription',
+    studio: 'Ask Data Studio to query the connections you choose.',
+    tools: 'Use SSH tunnels and manage clusters.',
+    model: 'Configure your own AI provider. Model usage is not included.',
+    MONTHLY: 'Billed monthly',
+    YEARLY: 'Billed yearly',
+    renewal:
+      'Apple charges your Apple Account at confirmation. Your plan renews automatically unless you cancel at least 24 hours before the period ends.',
+    subscribe: 'Subscribe',
+    restore: 'Restore purchases',
+    manage: 'Manage in the App Store',
+    terms: 'Terms of Use',
+    active: 'Ultimate is active.',
+    synced: 'Your subscription has been synced.',
+    pending: 'Waiting for purchase confirmation. You can close this page.',
+    empty: 'No active purchases were found for this Apple Account.',
+    unavailable: 'Subscriptions are unavailable right now. Try again later.',
+    owner:
+      'This purchase belongs to a different GEEKFUN account. Sign in with that account to restore it.',
+    restoreRequired:
+      'This Apple Account already has a subscription. Restore it with the GEEKFUN account used for the purchase.',
+    switchAccount: 'Switch GEEKFUN account',
+    changed: 'The offer changed. Check the updated price before you subscribe.',
+    busy: 'A purchase is in progress. Please wait.',
+    unverified: 'Apple could not verify this purchase. Try restoring purchases.',
   },
   mobileAccount: {
     login: 'Log in',

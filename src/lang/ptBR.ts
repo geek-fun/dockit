@@ -1,5 +1,7 @@
 export const ptBR = {
   workspace: {
+    lowStorage: 'Espaço insuficiente. Libere espaço neste dispositivo e salve novamente.',
+    storageCheckFailed: 'Não foi possível verificar o espaço disponível. Tente salvar novamente.',
     checkTarget: 'Confirmar destino da consulta',
     saveQuery: 'Salvar consulta',
     resultActions: 'Copiar ou exportar resultados',
@@ -184,6 +186,40 @@ export const ptBR = {
     recheckMerge:
       'A prévia não é mais válida. Verifique as duas contas novamente para revisar as alterações.',
     distinct: 'Verifique duas contas diferentes para mesclá-las.',
+  },
+  aiSharing: {
+    title: 'Compartilhar dados com o provedor de IA?',
+    message:
+      'Para gerar respostas e resumos, o DocKit pode enviar mensagens, histórico de conversas, texto do editor, nomes de conexões, esquemas de bancos de dados, consultas e resultados de ferramentas para {target}. Esses dados podem conter informações pessoais ou confidenciais. Permitir para esta função e este provedor até sair da conta ou fechar o app?',
+    allow: 'Permitir envio',
+  },
+  appleBilling: {
+    title: 'Assinatura',
+    studio: 'Faça perguntas ao Data Studio sobre as conexões que escolher.',
+    tools: 'Use túneis SSH e gerencie clusters.',
+    model:
+      'Configure seu próprio provedor de IA. Os custos de uso do modelo não estão incluídos na assinatura.',
+    MONTHLY: 'Cobrança mensal',
+    YEARLY: 'Cobrança anual',
+    renewal:
+      'A cobrança é feita na sua Conta Apple ao confirmar a compra. A assinatura se renova automaticamente, a menos que você a cancele pelo menos 24 horas antes do fim do período.',
+    subscribe: 'Assinar',
+    restore: 'Restaurar compras',
+    manage: 'Gerenciar na App Store',
+    terms: 'Termos de uso',
+    active: 'O Ultimate está ativo.',
+    synced: 'Assinatura sincronizada.',
+    pending: 'Aguardando a confirmação da compra. Você pode fechar esta página.',
+    empty: 'Não há compras ativas para restaurar com esta Conta Apple.',
+    unavailable: 'O serviço de assinaturas está indisponível. Tente novamente mais tarde.',
+    owner:
+      'Esta compra está vinculada a outra conta GEEKFUN. Entre nessa conta para restaurar a compra.',
+    restoreRequired:
+      'Esta Conta Apple já tem uma assinatura. Restaure a compra com a conta GEEKFUN usada na assinatura.',
+    switchAccount: 'Trocar de conta GEEKFUN',
+    changed: 'A oferta mudou. Confira o novo preço antes de assinar.',
+    busy: 'Há uma compra em andamento. Aguarde.',
+    unverified: 'A Apple não conseguiu verificar a compra. Tente restaurar as compras.',
   },
   mobileAccount: {
     login: 'Iniciar sessão',
