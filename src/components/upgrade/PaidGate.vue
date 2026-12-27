@@ -14,9 +14,19 @@
                 <span class="unlock-copy">
                   <span class="unlock-copy__main">
                     <Sparkles class="unlock-copy__icon" />
-                    {{ $t('plan.gate.cta.unlock') }}
+                    {{
+                      $t(
+                        isMobile
+                          ? userStore.isLoggedIn
+                            ? 'mobileAccount.manage'
+                            : 'mobileAccount.login'
+                          : 'plan.gate.cta.unlock',
+                      )
+                    }}
                   </span>
-                  <span class="unlock-copy__sub">{{ $t('plan.gate.cta.unlockSub') }}</span>
+                  <span v-if="!isMobile" class="unlock-copy__sub">
+                    {{ $t('plan.gate.cta.unlockSub') }}
+                  </span>
                 </span>
               </ShimmerButton>
             </div>
@@ -86,18 +96,18 @@
               size="sm"
               @click="openUpgradeDialog(feature)"
             >
-              {{ $t('plan.upgrade.cta') }}
+              {{ $t(isMobile ? 'mobileAccount.manage' : 'plan.upgrade.cta') }}
             </ShimmerButton>
             <template v-else>
               <Button variant="outline" size="sm" @click="handleLogin">
                 {{ $t('plan.section.loginLink') }}
               </Button>
               <ShimmerButton size="sm" @click="handleStartFree">
-                {{ $t('plan.upgrade.startFree') }}
+                {{ $t(isMobile ? 'mobileAccount.register' : 'plan.upgrade.startFree') }}
               </ShimmerButton>
             </template>
           </div>
-          <p class="gate-card__trust-line">{{ $t('plan.gate.trustLine') }}</p>
+          <p v-if="!isMobile" class="gate-card__trust-line">{{ $t('plan.gate.trustLine') }}</p>
         </div>
       </div>
     </div>
@@ -105,6 +115,7 @@
 </template>
 
 <script lang="ts" setup>
+import { isMobile } from '@/mobile/platform';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Bot, Plug, RefreshCw, Server, Sparkles, WandSparkles } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
@@ -215,7 +226,7 @@ onMounted(() => {
   // Entrance sequence: poster settles (0.7s) → CTA enters (~1.2s) → CTA
   // pulses for attention (1.9s) → modal opens (2.8s). The poster's scenario
   // animation stays visible behind the modal, so the flow is never skipped.
-  if (!props.compact && props.autoPrompt) {
+  if (!isMobile && !props.compact && props.autoPrompt) {
     promptTimer = setTimeout(() => {
       if (!entitlementStore.isLocalUltimate) {
         openUpgradeDialog(props.feature, { coverCta: true });

@@ -1,12 +1,12 @@
 <template>
   <div class="connection-list-container">
     <!-- Global Toolbar -->
-    <div v-if="totalItems > 0" class="connection-toolbar">
+    <div class="connection-toolbar">
       <div class="toolbar-left">
         <span class="connections-title">{{ $t('connection.savedConnections') }}</span>
         <span class="connections-count">{{ totalItems }}</span>
       </div>
-      <div class="toolbar-right">
+      <div v-if="totalItems > 0 || listFilter" class="toolbar-right">
         <div class="filter-input-wrapper">
           <SearchInput
             v-model="listFilter"
@@ -52,6 +52,7 @@
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <FloatingMenu @select="handleFabAction" />
     </div>
 
     <div class="connection-scroll-container">
@@ -131,12 +132,14 @@
         <div
           v-for="connection in filteredConnections"
           :key="'conn-' + connection.id"
+          :data-connection-id="connection.id"
+          tabindex="-1"
           class="connection-card ui-pressable"
           @click="handleSelect('connect', connection)"
         >
           <div class="card-top">
             <div class="card-icon-wrapper">
-              <component :is="getDatabaseIcon(connection.type)" class="h-4 w-4" />
+              <component :is="getDbIcon(connection.type)" class="h-4 w-4" />
             </div>
             <div v-if="hasSsh(connection)" class="ssh-badge-icon" title="SSH Tunnel">
               <span class="i-carbon-locked h-3.5 w-3.5 text-green-500" />
@@ -278,22 +281,32 @@
         v-if="filteredProfiles.length === 0 && filteredConnections.length === 0"
         class="filter-empty-state"
       >
-        <span class="i-carbon-search h-8 w-8 text-muted-foreground" />
-        <p class="text-sm text-muted-foreground">{{ $t('connection.noMatchingConnections') }}</p>
+        <span
+          :class="listFilter ? 'i-carbon-search' : 'i-carbon-data-base'"
+          class="h-8 w-8 text-muted-foreground"
+        />
+        <p class="text-sm text-muted-foreground">
+          {{
+            $t(
+              listFilter
+                ? 'connection.noMatchingConnections'
+                : 'connection.emptyState.noConnections',
+            )
+          }}
+        </p>
       </div>
     </div>
   </div>
 
-  <FloatingMenu @select="handleFabAction" />
-  <EsConnectDialog ref="esConnectDialog" />
-  <DynamodbConnectDialog ref="dynamodbConnectDialog" />
-  <MongodbConnectDialog ref="mongodbConnectDialog" />
+  <EsConnectDialog ref="esConnectDialog" @saved="revealSaved" />
+  <DynamodbConnectDialog ref="dynamodbConnectDialog" @saved="revealSaved" />
+  <MongodbConnectDialog ref="mongodbConnectDialog" @saved="revealSaved" />
   <ConnectingModal ref="connectingModal" />
   <SshProfileDialog ref="sshProfileDialogRef" />
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onDeactivated } from 'vue';
+import { ref, computed, onMounted, onDeactivated, onBeforeUnmount, nextTick } from 'vue';
 import { cloneDeep } from 'lodash';
 import { invoke } from '@tauri-apps/api/core';
 import { Badge } from '@/components/ui/badge';
@@ -309,11 +322,8 @@ import { SearchInput } from '@/components/ui/search-input';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useDialogService, useMessageService } from '@/composables';
 import { storeToRefs } from 'pinia';
-import dynamoDB from '../../../assets/svg/dynamoDB.svg';
-import elasticsearch from '../../../assets/svg/elasticsearch.svg';
-import opensearch from '../../../assets/svg/db-opensearch.svg';
-import easysearch from '../../../assets/svg/easysearch.svg';
-import mongodb from '../../../assets/svg/mongodb.svg';
+import { getDbIcon } from '@/components/workspace';
+import { connectionSort } from '@/common/workspace';
 import { CustomError, MIN_LOADING_TIME } from '../../../common';
 import { useLang } from '../../../lang';
 import {
@@ -425,14 +435,6 @@ const sortDirIcon = computed(() =>
   listSortDir.value === 'asc' ? 'i-carbon-arrow-up' : 'i-carbon-arrow-down',
 );
 
-const sortFns: Record<ConnectionSortKey, (a: Connection, b: Connection) => number> = {
-  name: (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
-  type: (a, b) =>
-    a.type.localeCompare(b.type) ||
-    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }),
-  dateCreated: (a, b) => String(a.id ?? '').localeCompare(String(b.id ?? '')),
-};
-
 const sortOptions = computed(() => [
   { key: 'name' as ConnectionSortKey, label: lang.t('connection.sortBy.name') },
   { key: 'type' as ConnectionSortKey, label: lang.t('connection.sortBy.type') },
@@ -463,7 +465,7 @@ const filteredConnections = computed(() => {
     ? connections.value.filter(c => c.name.toLowerCase().includes(keyword))
     : connections.value;
 
-  return [...filtered].sort((a, b) => sortFns[listSortKey.value](a, b) * dir);
+  return [...filtered].sort((a, b) => connectionSort[listSortKey.value](a, b) * dir);
 });
 
 const filteredProfiles = computed(() => {
@@ -481,23 +483,6 @@ onDeactivated(() => {
   activeConnectionAttempt = undefined;
   connectingModal.value?.hide();
 });
-
-const getDatabaseIcon = (type: DatabaseType) => {
-  switch (type) {
-    case DatabaseType.ELASTICSEARCH:
-      return elasticsearch;
-    case DatabaseType.OPENSEARCH:
-      return opensearch;
-    case DatabaseType.EASYSEARCH:
-      return easysearch;
-    case DatabaseType.DYNAMODB:
-      return dynamoDB;
-    case DatabaseType.MONGODB:
-      return mongodb;
-    default:
-      return elasticsearch;
-  }
-};
 
 const getDatabaseLabel = (type: DatabaseType) => {
   switch (type) {
@@ -566,6 +551,8 @@ const getEsAuthType = (
 ): { label: string; icon: string; color: string } | null => {
   if (!isSearchConnection(connection)) return null;
   const es = connection as SearchConnection;
+  if (es.authType === 'aws')
+    return { label: 'AWS IAM · ' + es.awsService, icon: 'i-carbon-locked', color: 'text-blue-500' };
   if (es.authType === 'basic')
     return {
       label: lang.t('connection.authTypeBasic'),
@@ -640,6 +627,18 @@ const handleSelect = (key: string, connection: Connection) => {
   }
 };
 
+const revealSaved = async (id: string | number) => {
+  if (!filteredConnections.value.some(c => c.id === id)) listFilter.value = '';
+  await nextTick();
+  const card = document.querySelector<HTMLElement>(
+    '[data-connection-id="' + CSS.escape(String(id)) + '"]',
+  );
+  card?.scrollIntoView({ block: 'nearest' });
+  card?.focus({ preventScroll: true });
+};
+onBeforeUnmount(() => {
+  activeConnectionAttempt = undefined;
+});
 const establishConnect = async (connection: Connection) => {
   if (!connectingModal.value) return;
   const attempt = Symbol();
@@ -872,6 +871,7 @@ const handleFabAction = (action: FloatingMenuAction) => {
 }
 
 .toolbar-left {
+  margin-right: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1117,6 +1117,45 @@ const handleFabAction = (action: FloatingMenuAction) => {
   .connection-card,
   .filter-clear-btn {
     transition: none;
+  }
+}
+</style>
+
+<style scoped>
+.connection-list-container {
+  container-type: inline-size;
+}
+.toolbar-right {
+  min-width: 0;
+}
+.filter-input-wrapper {
+  min-width: 0;
+}
+@container (max-width:680px) {
+  .toolbar-left {
+    display: none;
+  }
+  .toolbar-right {
+    flex: 1;
+    margin-left: 0;
+  }
+  .connection-toolbar {
+    padding-inline: 12px;
+  }
+}
+@container (max-width:460px) {
+  .connection-toolbar {
+    flex-wrap: wrap;
+  }
+  .toolbar-right {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .floating-menu-container {
+    margin-left: auto;
+  }
+  .connection-list-body {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

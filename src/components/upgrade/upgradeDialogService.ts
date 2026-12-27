@@ -1,3 +1,5 @@
+import { isMobile } from '@/mobile/platform';
+import { openAccount } from '@/mobile/account';
 import type { PaidFeature } from '../../common';
 
 export type UpgradeDialogOptions = { coverCta?: boolean };
@@ -11,6 +13,7 @@ export const registerUpgradeDialog = (fn: OpenUpgradeDialogFn): void => {
 };
 
 export const openUpgradeDialog = (feature?: PaidFeature, options?: UpgradeDialogOptions): void => {
+  if (isMobile) return openAccount();
   if (openUpgradeDialogFn) {
     openUpgradeDialogFn(feature, options);
   }

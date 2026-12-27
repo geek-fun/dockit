@@ -1,6 +1,11 @@
 <template>
-  <Dialog :open="props.show" @update:open="val => emit('update:show', val)">
-    <DialogContent class="max-w-[520px]">
+  <Dialog :open="props.show" @update:open="requestExit">
+    <DialogContent
+      surface="page"
+      :guard-changes="!isSuccess && activeTab !== 'danger'"
+      :busy="loading || truncateLoading || deleteLoading"
+      class="max-w-[520px]"
+    >
       <DialogHeader>
         <DialogTitle>{{ modalTitle }}</DialogTitle>
       </DialogHeader>
@@ -112,7 +117,7 @@
           <!-- Truncate -->
           <div class="rounded-lg border border-destructive/40 overflow-hidden">
             <div
-              class="px-4 py-3 bg-destructive/5 border-b border-destructive/20 flex items-center justify-between"
+              class="px-4 py-3 bg-destructive/5 border-b border-destructive/20 flex flex-wrap gap-2 items-center justify-between"
             >
               <div>
                 <p class="text-sm font-medium">{{ lang.t('manage.dynamo.truncateTable') }}</p>
@@ -149,7 +154,7 @@
                 :spellcheck="false"
                 autocorrect="off"
               />
-              <div class="flex justify-end gap-2">
+              <div class="flex flex-wrap justify-end gap-2">
                 <Button variant="ghost" size="sm" type="button" @click="resetTruncate">
                   {{ lang.t('dialogOps.cancel') }}
                 </Button>
@@ -206,7 +211,7 @@
           <!-- Delete -->
           <div class="rounded-lg border border-destructive/40 overflow-hidden">
             <div
-              class="px-4 py-3 bg-destructive/5 border-b border-destructive/20 flex items-center justify-between"
+              class="px-4 py-3 bg-destructive/5 border-b border-destructive/20 flex flex-wrap gap-2 items-center justify-between"
             >
               <div>
                 <p class="text-sm font-medium">{{ lang.t('manage.dynamo.deleteTableTitle') }}</p>
@@ -238,7 +243,7 @@
                 :spellcheck="false"
                 autocorrect="off"
               />
-              <div class="flex justify-end gap-2">
+              <div class="flex flex-wrap justify-end gap-2">
                 <Button variant="ghost" size="sm" type="button" @click="resetDelete">
                   {{ lang.t('dialogOps.cancel') }}
                 </Button>
@@ -313,20 +318,22 @@
       </div>
 
       <DialogFooter v-if="activeTab !== 'danger'" class="mt-4">
-        <Button variant="outline" :disabled="loading" @click="handleCancel">
+        <Button data-task-cancel variant="outline" :disabled="loading" @click="handleCancel">
           {{ lang.t('dialogOps.cancel') }}
         </Button>
-        <Button
-          type="submit"
-          :disabled="loading || (isLocalConnection && activeTab === 'pitr')"
-          @click="handleSubmit"
-        >
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-          {{ lang.t('dialogOps.save') }}
-        </Button>
+        <TaskAction>
+          <Button
+            type="button"
+            :disabled="loading || isSuccess || (isLocalConnection && activeTab === 'pitr')"
+            @click="handleSubmit"
+          >
+            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+            {{ lang.t('dialogOps.save') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
       <DialogFooter v-else class="mt-4">
-        <Button variant="outline" @click="handleCancel">
+        <Button data-task-cancel variant="outline" @click="handleCancel">
           {{ lang.t('dialogOps.close') }}
         </Button>
       </DialogFooter>
@@ -343,6 +350,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  TaskAction,
 } from '@/components/ui/dialog';
 import { FormItem } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -532,6 +540,18 @@ onUnmounted(() => {
   }
 });
 
+const requestExit = (open: boolean) => {
+  if (open || deleteLoading.value || truncateLoading.value || loading.value) return;
+  if (deleteState.value === 'confirm') {
+    resetDelete();
+    return;
+  }
+  if (truncateState.value === 'confirm') {
+    resetTruncate();
+    return;
+  }
+  handleCancel();
+};
 const handleCancel = () => {
   if (saveTimerRef.value) {
     clearTimeout(saveTimerRef.value);
@@ -541,6 +561,7 @@ const handleCancel = () => {
 };
 
 const handleSubmit = async () => {
+  if (loading.value || truncateLoading.value || deleteLoading.value || isSuccess.value) return;
   if (props.connection.type !== DatabaseType.DYNAMODB) {
     fail(lang.t('manage.dynamo.invalidConnectionType'));
     return;
@@ -604,6 +625,7 @@ const handleSubmit = async () => {
 };
 
 const handleTruncate = async () => {
+  if (loading.value || deleteLoading.value || truncateLoading.value) return;
   if (props.connection.type !== DatabaseType.DYNAMODB) return;
   if (truncateConfirmInput.value.toLowerCase() !== 'truncate') return;
 
@@ -639,6 +661,7 @@ const handleTruncate = async () => {
 };
 
 const handleDelete = async () => {
+  if (loading.value || deleteLoading.value || truncateLoading.value) return;
   if (props.connection.type !== DatabaseType.DYNAMODB) return;
   if (deleteConfirmInput.value !== props.tableName) return;
 

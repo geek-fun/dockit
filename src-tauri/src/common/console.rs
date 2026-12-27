@@ -13,7 +13,7 @@ const CONSOLE_DEV_URL: &str = "http://localhost:5174";
 
 pub fn api_base_url() -> &'static str {
     if cfg!(debug_assertions) {
-        // Debug builds default to the local console dev server;
+        // Desktop debug uses localhost. A mobile device defaults to the hosted API.
         // DOCKIT_CONSOLE_API_URL repoints them (e.g. at prod) without a
         // rebuild. Release builds always use the production URL.
         static DEV_BASE: OnceLock<Box<str>> = OnceLock::new();
@@ -23,7 +23,13 @@ pub fn api_base_url() -> &'static str {
                     .ok()
                     .filter(|raw| !raw.trim().is_empty())
                     .map(Into::into)
-                    .unwrap_or_else(|| CONSOLE_DEV_URL.into())
+                    .unwrap_or_else(|| {
+                        if cfg!(mobile) {
+                            CONSOLE_PROD_URL.into()
+                        } else {
+                            CONSOLE_DEV_URL.into()
+                        }
+                    })
             })
             .as_ref()
     } else {

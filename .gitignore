@@ -57,9 +57,38 @@ typings/
 # Yarn Integrity file
 .yarn-integrity
 
-# dotenv environment variables file
+# Local configuration and signing credentials
 .env
-.env.test
+.env.*
+*.env
+!.env.*.example
+!.env.example
+!.env.sample
+!.env.template
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.jks
+*.keystore
+*.key
+*.pem
+!*.pub.pem
+*.keychain-db
+key.properties
+keystore.properties
+local.properties
+credentials.json
+service-account*.json
+*-service-account-*.json
+*-service-account.json
+service_account*.json
+*-firebase-adminsdk-*.json
+application_default_credentials.json
+GoogleService-Info.plist
+google-services.json
+/secrets/
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache

@@ -1,5 +1,11 @@
 ﻿<template>
-  <SplitPane v-model:size="queryEditorSize" :direction="esPanelDirection" class="editor">
+  <SplitPane
+    v-model:size="queryEditorSize"
+    editor
+    :running="resultLoading"
+    :direction="esPanelDirection"
+    class="editor"
+  >
     <template #1>
       <div class="query-editor-container">
         <div id="query-editor" ref="queryEditorRef" />
@@ -28,15 +34,17 @@
         </div>
       </div>
     </template>
-    <template #2>
+    <template #2="{ canChangeDirection }">
       <EsResultPanel
         id="es-result-panel"
+        :key="targetKey"
         ref="displayRef"
         :connection="activeConnection as SearchConnection"
         :index="lastExecutedIndex"
         :loading="resultLoading"
         :error="resultError"
         :panel-direction="esPanelDirection"
+        :can-change-direction="canChangeDirection"
         @refresh="handleRefresh"
         @toggle-direction="handleTogglePanelDirection"
       />
@@ -44,6 +52,7 @@
   </SplitPane>
 </template>
 <script setup lang="ts">
+import { useQueryScope } from '../../query-scope';
 import { open } from '@tauri-apps/plugin-shell';
 import { listen } from '@tauri-apps/api/event';
 import { platform } from '@tauri-apps/plugin-os';
@@ -56,6 +65,7 @@ import {
   DatabaseType,
   ElasticsearchConnection,
   SearchConnection,
+  resolveSearchIndex,
   useAppStore,
   useConnectionStore,
   useHistoryStore,
@@ -64,6 +74,7 @@ import {
 import { useLang } from '../../../../lang';
 import EsResultPanel from './result-panel.vue';
 import {
+  bindTouchEditor,
   buildSearchToken,
   Editor,
   EngineType,
@@ -89,8 +100,7 @@ const lang = useLang();
 
 const tabStore = useTabStore();
 const { saveContent } = tabStore;
-const { activePanel, defaultSnippet, activeConnection, activeSearchIndexOption } =
-  storeToRefs(tabStore);
+const { activePanel, defaultSnippet, activeConnection } = storeToRefs(tabStore);
 
 const connectionStore = useConnectionStore();
 const { searchQDSL, queryToCurl, fetchIndices } = connectionStore;
@@ -110,6 +120,7 @@ const lastExecutedIndex = ref<string | undefined>(undefined);
 const resultLoading = ref(false);
 const resultError = ref<string>();
 
+const editorPanel = activePanel.value;
 useEditorInsertCode(() => queryEditor);
 
 let actionMarks: monaco.editor.IEditorDecorationsCollection | undefined;
@@ -218,7 +229,7 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
     ({ position: actionPosition }) => actionPosition.startLineNumber === position.lineNumber,
   );
 
-  if (!action || resultLoading.value) return;
+  if (!action || resultLoading.value || editorPanel !== activePanel.value || disposed) return;
 
   const connection = activeConnection.value;
   if (!connection) {
@@ -227,7 +238,29 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
     return;
   }
 
-  const panelId = activePanel.value.id;
+  const panel = activePanel.value;
+  const { id, revision } = connection;
+  const index = (connection as SearchConnection).activeIndex?.index;
+  const effectiveIndex = resolveSearchIndex(
+    action.index,
+    action.path,
+    connection as SearchConnection,
+  );
+  const ownsRequest = captureScope();
+  const current = () => {
+    const target = activePanel.value === panel ? activeConnection.value : panel.connection;
+    return (
+      ownsRequest() &&
+      (activePanel.value === panel || tabStore.panels?.includes(panel)) &&
+      target?.id === id &&
+      target?.revision === revision &&
+      (target as SearchConnection)?.activeIndex?.index === index
+    );
+  };
+  if (panel.running) return;
+  panel.running = true;
+  panel.queryError = undefined;
+  panel.queryResult = undefined;
   resultError.value = undefined;
   resultLoading.value = true;
   showDisplayEditor('');
@@ -246,38 +279,51 @@ const executeQueryAction = async (position: { column: number; lineNumber: number
       databaseType: connection.type,
       method: action.method,
       path: action.path,
-      index: action.index,
+      index: effectiveIndex,
       qdsl,
       connectionName: connection.name,
       connectionId: connection.id!,
     });
 
-    if (activePanel.value.id === panelId && activeConnection.value?.id === connection.id) {
+    if (current()) {
       const format = new URLSearchParams(action.queryParams ?? '').get('format') ?? undefined;
-      lastExecutedPosition.value = position;
-      lastExecutedIndex.value = action.index || (connection as SearchConnection).activeIndex?.index;
-      tabStore.saveQueryResult({
-        value: data,
-        format,
-        index: lastExecutedIndex.value,
-        position,
-      });
-      showDisplayEditor(data, format);
+      const saved = { value: data, format, index: effectiveIndex, position };
+      if (activePanel.value === panel) {
+        lastExecutedPosition.value = position;
+        lastExecutedIndex.value = saved.index;
+        tabStore.saveQueryResult(saved);
+        showDisplayEditor(data, format);
+      } else panel.queryResult = saved;
     }
     loadingBar.finish();
   } catch (err) {
     loadingBar.error();
-    if (activePanel.value.id === panelId && activeConnection.value?.id === connection.id) {
+    if (current()) {
       const details = err instanceof Error ? err.message : String(err ?? '');
-      resultError.value = details || lang.t('dialogOps.actionFailed');
+      panel.queryError = details || lang.t('dialogOps.actionFailed');
+      if (activePanel.value === panel) resultError.value = panel.queryError;
     }
   } finally {
-    resultLoading.value = false;
+    if (ownsRequest()) {
+      resultLoading.value = false;
+      panel.running = false;
+    }
   }
 };
 
 const handleRefresh = () => {
   if (!lastExecutedPosition.value) return;
+  const request = searchTokens.find(
+    t => t.position.startLineNumber === lastExecutedPosition.value?.lineNumber,
+  );
+  if (
+    !request ||
+    !(
+      request.method === 'GET' ||
+      (request.method === 'POST' && /^_?(search|count|msearch|mget)$/.test(request.path))
+    )
+  )
+    return;
   void executeQueryAction(lastExecutedPosition.value);
 };
 
@@ -502,11 +548,11 @@ const setupQueryEditor = () => {
   });
 
   // Submit request
-  queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-    const { position } = getAction(queryEditor!.getPosition()) ?? {};
-    if (position) {
-      executeQueryAction({ column: position.startColumn, lineNumber: position.startLineNumber });
-    }
+  queryEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, runCurrent);
+  bindTouchEditor(queryEditor, {
+    gutterClass: executionGutterClass,
+    runLine: line => executeQueryAction({ column: 1, lineNumber: line }),
+    runCurrent,
   });
 
   // Jump to the previous request
@@ -655,7 +701,8 @@ const showDisplayEditor = (content: unknown, format?: string) => {
   displayRef.value?.display(content, format);
 };
 
-const saveFileListener = ref<Function>();
+let disposed = false;
+let saveFileListener: (() => void) | undefined;
 
 const saveModelContent = async (
   validateFile: boolean,
@@ -663,11 +710,9 @@ const saveModelContent = async (
   displaySuccess: boolean,
 ) => {
   const model = queryEditor?.getModel();
-  if (!model) {
-    return;
-  }
+  if (!model || editorPanel !== activePanel.value) return;
   try {
-    await saveContent(undefined, model.getValue() || '', validateFile);
+    await saveContent(editorPanel, model.getValue() || '', validateFile);
     if (displaySuccess) {
       message.success(lang.t('dialogOps.fileSaveSuccess'), {
         duration: 1000,
@@ -685,20 +730,16 @@ const saveModelContent = async (
 
 const setupFileListener = async () => {
   // listen for saveFile event
-  saveFileListener.value = await listen('saveFile', async () => {
+  const off = await listen('saveFile', async () => {
     await saveModelContent(true, true, true);
   });
+  if (disposed) off();
+  else saveFileListener = off;
 };
 
 watch(defaultSnippet, () => {
   queryEditor?.getModel()?.setValue(activePanel.value.content ?? '');
 });
-
-const cleanupFileListener = async () => {
-  if (saveFileListener?.value) {
-    await saveFileListener.value();
-  }
-};
 
 const insertSampleQuery = (queryTemplate: string) => {
   if (!queryEditor) return;
@@ -707,7 +748,8 @@ const insertSampleQuery = (queryTemplate: string) => {
   if (!model) return;
 
   let query = queryTemplate;
-  const selectedIndex = activeSearchIndexOption.value?.[0]?.value;
+  const selectedIndex = (editorPanel.connection as SearchConnection | undefined)?.activeIndex
+    ?.index;
   if (selectedIndex) {
     query = queryTemplate.replace(/\{index\}/g, selectedIndex);
   }
@@ -739,7 +781,14 @@ const insertSampleQuery = (queryTemplate: string) => {
   queryEditor.revealLine(newLineNumber);
 };
 
+const runCurrent = () => {
+  const { position } = getAction(queryEditor!.getPosition()) ?? {};
+  if (position) {
+    executeQueryAction({ column: position.startColumn, lineNumber: position.startLineNumber });
+  }
+};
 defineExpose({
+  runCurrent,
   insertSampleQuery,
 });
 
@@ -756,17 +805,50 @@ type SavedQueryResult = {
  * discarded when the tab is closed or the app exits.
  */
 const restoreSavedResult = () => {
-  const saved = activePanel.value.queryResult as SavedQueryResult | undefined;
+  if (editorPanel !== activePanel.value) return;
+  if (editorPanel.running || editorPanel.queryError) {
+    resultError.value = editorPanel.queryError;
+    resultLoading.value = !!editorPanel.running;
+    showDisplayEditor('');
+    return;
+  }
+  const saved = editorPanel.queryResult as SavedQueryResult | undefined;
   if (!saved || saved.value === undefined) return;
   lastExecutedIndex.value = saved.index;
   lastExecutedPosition.value = saved.position ?? null;
   showDisplayEditor(saved.value, saved.format);
 };
 
+const targetKey = computed(() => {
+  const connection = editorPanel.connection as SearchConnection | undefined;
+  return JSON.stringify([
+    editorPanel.id,
+    connection?.id,
+    connection?.revision,
+    connection?.activeIndex?.index,
+  ]);
+});
+const captureScope = useQueryScope(editorPanel, targetKey, () => {
+  resultLoading.value = false;
+  resultError.value = undefined;
+  lastExecutedPosition.value = null;
+  lastExecutedIndex.value = undefined;
+  queryEditorSize.value = 1;
+});
+
+watch(
+  () => editorPanel.running,
+  running => {
+    if (!running && resultLoading.value) {
+      resultLoading.value = false;
+      restoreSavedResult();
+    }
+  },
+);
 onMounted(async () => {
   restoreSavedResult();
   setupQueryEditor();
-  await setupFileListener();
+  void setupFileListener();
   // Add document click listener for context menu
   document.addEventListener('click', handleDocumentClick);
 
@@ -782,17 +864,10 @@ onMounted(async () => {
   restoreSavedResult();
 });
 
-watch(
-  () => [activePanel.value.id, activePanel.value.editorType],
-  () => {
-    resultError.value = undefined;
-    restoreSavedResult();
-  },
-);
-
-onUnmounted(async () => {
+onUnmounted(() => {
+  disposed = true;
   actionMarks = undefined;
-  await cleanupFileListener();
+  saveFileListener?.();
   cleanupKeyboardShortcuts?.();
   // Remove document click listener
   document.removeEventListener('click', handleDocumentClick);

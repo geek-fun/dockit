@@ -2,7 +2,8 @@
 //!
 //! The refresh token is an opaque 30-day bearer credential rotated on every
 //! use. Storage lives with the frontend session (the persisted account
-//! store); this module owns only the rotation protocol: present the current
+//! store) on desktop. Mobile storage and rotation live in mobile_account.
+//! The desktop rotation protocol: present the current
 //! lease + device identity, receive the successor pair, and classify
 //! rejections so the frontend can drop dead leases.
 //!
@@ -12,9 +13,11 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+#[cfg(desktop)]
 use std::collections::VecDeque;
 use tauri::{AppHandle, Emitter, State};
 
+#[cfg(desktop)]
 use crate::common::console;
 use crate::device_identity;
 
@@ -22,14 +25,17 @@ pub const SESSION_REJECTED_ERROR_TYPE: &str = "SESSION_REJECTED";
 
 #[derive(Default)]
 pub struct SessionState {
+    #[cfg(desktop)]
     rotations: tokio::sync::Mutex<VecDeque<CachedRotation>>,
 }
 
+#[cfg(desktop)]
 struct CachedRotation {
     previous: String,
     session: RefreshedSession,
 }
 
+#[cfg(desktop)]
 const ROTATION_CACHE_LIMIT: usize = 64;
 
 pub fn session_rejected_error(message: &str) -> String {
@@ -68,58 +74,66 @@ pub async fn rotate_session(
         return Err("no stored refresh token".to_string());
     }
 
-    let mut rotations = state.rotations.lock().await;
-    if let Some(cached) = rotations
-        .iter()
-        .find(|entry| entry.previous == refresh_token)
+    #[cfg(mobile)]
     {
-        return Ok(cached.session.clone());
+        let _ = (state, device_payload);
+        crate::mobile_account::rotate(refresh_token).await
     }
-    let response = console::client()
-        .post(format!("{}/api/v1/auth/refresh", console::api_base_url()))
-        .json(&json!({ "refresh_token": refresh_token, "device": device_payload }))
-        .send()
-        .await
-        .map_err(|e| format!("network error: {e}"))?;
+    #[cfg(desktop)]
+    {
+        let mut rotations = state.rotations.lock().await;
+        if let Some(cached) = rotations
+            .iter()
+            .find(|entry| entry.previous == refresh_token)
+        {
+            return Ok(cached.session.clone());
+        }
+        let response = console::client()
+            .post(format!("{}/api/v1/auth/refresh", console::api_base_url()))
+            .json(&json!({ "refresh_token": refresh_token, "device": device_payload }))
+            .send()
+            .await
+            .map_err(|e| format!("network error: {e}"))?;
 
-    let status = response.status();
-    let raw: serde_json::Value = response
-        .json()
-        .await
-        .map_err(|e| format!("invalid refresh payload: {e}"))?;
+        let status = response.status();
+        let raw: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| format!("invalid refresh payload: {e}"))?;
 
-    let code = raw.get("code").and_then(|v| v.as_u64()).unwrap_or(0);
-    if is_server_rejected(status, code) {
-        let message = raw
-            .get("messages")
-            .and_then(|m| m.get(0))
-            .and_then(|m| m.as_str())
-            .unwrap_or("session refresh rejected")
-            .to_string();
-        return Err(session_rejected_error(&message));
-    }
+        let code = raw.get("code").and_then(|v| v.as_u64()).unwrap_or(0);
+        if is_server_rejected(status, code) {
+            let message = raw
+                .get("messages")
+                .and_then(|m| m.get(0))
+                .and_then(|m| m.as_str())
+                .unwrap_or("session refresh rejected")
+                .to_string();
+            return Err(session_rejected_error(&message));
+        }
 
-    let data = raw.get("data").cloned().unwrap_or(json!({}));
-    let mut session: RefreshedSession =
-        serde_json::from_value(data).map_err(|e| format!("invalid refresh result: {e}"))?;
-    if !status.is_success() {
-        return Err(format!("refresh endpoint returned HTTP {status}"));
+        let data = raw.get("data").cloned().unwrap_or(json!({}));
+        let mut session: RefreshedSession =
+            serde_json::from_value(data).map_err(|e| format!("invalid refresh result: {e}"))?;
+        if !status.is_success() {
+            return Err(format!("refresh endpoint returned HTTP {status}"));
+        }
+        session.previous_refresh_token = refresh_token.to_string();
+        if rotations.len() >= ROTATION_CACHE_LIMIT {
+            rotations.pop_front();
+        }
+        rotations.push_back(CachedRotation {
+            previous: refresh_token.to_string(),
+            session: session.clone(),
+        });
+        Ok(session)
     }
-    session.previous_refresh_token = refresh_token.to_string();
-    if rotations.len() >= ROTATION_CACHE_LIMIT {
-        rotations.pop_front();
-    }
-    rotations.push_back(CachedRotation {
-        previous: refresh_token.to_string(),
-        session: session.clone(),
-    });
-    Ok(session)
 }
 
 /// Deliberate server rejection (drop the lease) vs transient failure (keep
 /// it): auth statuses always reject; a success-status envelope with a
 /// non-success code rejects too; 5xx and unparsable bodies are transient.
-fn is_server_rejected(status: reqwest::StatusCode, envelope_code: u64) -> bool {
+pub(crate) fn is_server_rejected(status: reqwest::StatusCode, envelope_code: u64) -> bool {
     status == reqwest::StatusCode::UNAUTHORIZED
         || status == reqwest::StatusCode::FORBIDDEN
         || (status.is_success() && envelope_code != 2000)
@@ -151,6 +165,7 @@ pub async fn rotate_session_now(
     Ok(refreshed)
 }
 
+#[cfg(any(desktop, test))]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AvatarRefresh {
@@ -160,6 +175,7 @@ pub struct AvatarRefresh {
 }
 
 /// The console wraps payloads as `{code, data}` with 2000 meaning success.
+#[cfg(any(desktop, test))]
 fn parse_avatar_envelope(raw: serde_json::Value) -> Result<AvatarRefresh, String> {
     let code = raw.get("code").and_then(|v| v.as_u64()).unwrap_or(0);
     if code != 2000 {
@@ -182,6 +198,7 @@ fn parse_avatar_envelope(raw: serde_json::Value) -> Result<AvatarRefresh, String
 
 /// Fresh signed URL for the account avatar — the frontend renews it on the
 /// session schedule, so this stays cheap and stateless (no caching here).
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn refresh_avatar(token: String, user_id: String) -> Result<AvatarRefresh, String> {
     let token = token.trim();
@@ -218,19 +235,26 @@ pub async fn revoke_session(refresh_token: Option<String>) -> Result<(), String>
     if lease.is_empty() {
         return Ok(());
     }
-    let response = console::client()
-        .post(format!("{}/api/v1/auth/logout", console::api_base_url()))
-        .json(&json!({ "refresh_token": lease }))
-        .send()
-        .await
-        .map_err(|e| format!("network error: {e}"))?;
-    if !response.status().is_success() {
-        return Err(format!(
-            "logout endpoint returned HTTP {}",
-            response.status()
-        ));
+    #[cfg(mobile)]
+    {
+        crate::mobile_account::revoke(lease).await
     }
-    Ok(())
+    #[cfg(desktop)]
+    {
+        let response = console::client()
+            .post(format!("{}/api/v1/auth/logout", console::api_base_url()))
+            .json(&json!({ "refresh_token": lease }))
+            .send()
+            .await
+            .map_err(|e| format!("network error: {e}"))?;
+        if !response.status().is_success() {
+            return Err(format!(
+                "logout endpoint returned HTTP {}",
+                response.status()
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

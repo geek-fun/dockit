@@ -5,7 +5,7 @@ import { useChatAgent } from '@/composables';
 import type { ChatSession, ConfirmationRule } from '@/types/chat';
 
 const mockConfirm = vi.fn().mockResolvedValue(undefined);
-const mockSaveRule = vi.fn<(...args: [ConfirmationRule]) => Promise<void>>();
+const mockSaveRule = vi.fn<(..._args: [ConfirmationRule]) => Promise<void>>();
 const mockStore = vi.hoisted(() => ({
   clearSessionError: vi.fn(),
   setSessionError: vi.fn(),
@@ -163,6 +163,7 @@ describe('persistent tool confirmation', () => {
 
 it('refreshes resolved permissions on every retry instead of trusting the attachment snapshot', async () => {
   const { agent, config } = setup();
+  config.sessionStore.sessions.value[0].status = 'idle';
   (config.sessionStore.getOrCreateSession as Mock).mockResolvedValue('chat');
   const context = {
     databaseTypes: { example: 'ELASTICSEARCH' },
@@ -176,7 +177,7 @@ it('refreshes resolved permissions on every retry instead of trusting the attach
   };
   mockContext.mockResolvedValueOnce({
     readableConnectionIds: ['42'],
-    schema: '',
+    schema: 'orders-live-index',
     effectivePermissions: {
       example: { read: true, create: true, update: true, delete: true, manage: true },
     },
@@ -184,6 +185,7 @@ it('refreshes resolved permissions on every retry instead of trusting the attach
   await agent.sendMessage({ content: 'Retry the blocked index creation', context });
   expect(agent.error.value).toBeUndefined();
   const granted = mockRun.mock.calls[mockRun.mock.calls.length - 1][2];
+  expect(granted.systemPrompt).toContain('orders-live-index');
   expect(granted.connections.example.permissions.manage).toBe(true);
   expect(granted.systemPrompt).toContain('allowed actions: read, create, update, delete, manage');
   expect(granted.systemPrompt).toContain(
@@ -212,4 +214,34 @@ it('labels cancellation by the user separately from policy denial', async () => 
       requiresConfirmation: false,
     }),
   ]);
+});
+
+it('can cancel while tools are loading and ignores the delayed lookup', async () => {
+  const { agent, config } = setup();
+  config.sessionStore.sessions.value[0].status = 'idle';
+  (config.sessionStore.getOrCreateSession as Mock).mockResolvedValue('chat');
+  const progress = ref<{ phase: string }>();
+  mockStore.setSessionProgress.mockImplementation((_id, value) => {
+    progress.value = value;
+  });
+  mockStore.getSessionProgress.mockImplementation(() => progress.value);
+  (config.sessionStore.setSessionStatus as Mock).mockImplementation(() => {
+    progress.value = undefined;
+  });
+  let finish!: () => void;
+  const lookup = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  mockTools.mockImplementationOnce(async () => {
+    await lookup;
+    return { tools: [], metadata: {} };
+  });
+  mockRun.mockClear();
+  const pending = agent.sendMessage({ content: 'cancel this' });
+  await vi.waitFor(() => expect(agent.isLoading.value).toBe(true));
+  await agent.cancelSession();
+  expect(agent.isLoading.value).toBe(false);
+  finish();
+  await pending;
+  expect(mockRun).not.toHaveBeenCalled();
 });

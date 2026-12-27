@@ -51,6 +51,15 @@ Render localized workspace titles, optional actions, and the AI Assistant and Ta
 
 In Data Studio (when unlocked), switch `AppMainBar` into split mode so the leading track hosts the sidebar toggle, conversation search toggle, and back/forward history controls (`⌘[`/`⌘]` on macOS, `Alt+←`/`Alt+→` elsewhere), while the trailing track hosts the conversation title, pin indicator, stop action, and utility buttons. When the 232px conversation sidebar is open, it sits on `--chrome` seamlessly next to the navigation rail (hiding the rail's right divider and omitting the header bottom rule over the open sidebar track to avoid a `+` seam), while the conversation pane rounds its leading corners (8px) with a 1px left border. When collapsed, restore the rail divider and header baseline without shifting the sidebar toggle vertically (keep a permanent 1px bottom border that switches from `transparent` to `var(--workspace-divider)`). Ease the title and workspace tracks together over 320ms on open and 280ms on close (0ms under reduced motion). Animate the sidebar conversation search row with a `grid-template-rows` expansion (`220ms` open / `180ms` close) and separate the `Archived` section with whitespace rather than an extra divider rule.
 
+### Connection workspace
+
+- Use one title bar. On Connect, mount the tab strip in `AppMainBar` and keep its state in the same tabs root as the editor. Other modules own their titles. The navigation rail returns to the last selected panel, while the house opens saved connections. Each launch starts on Home.
+- Pin the house first and keep it outside the scrolling and sortable track. Keep the new query button reachable at either end of the scroll range. A new query starts empty, inherits only a verified target and asks for a location on first save. Opening a file remains a separate action.
+- Leave 24px of continuous desktop drag space and exclude controls from window dragging. Use manual keyboard activation, preserve the active editor on reorder and offer move actions without dragging. Show pending, unsaved and failed states with accessible text. Review dirty tabs together before closing a group.
+- Measure available space after native window controls, safe areas and utilities. Keep at least 520px for the primary column when docking a utility pane. Below 896px, open the pane over the workspace. Keep the editor, results and chat state when layout changes.
+- On touch devices use a 52px title bar with 44px targets. At a usable width of 790px or less or height of 520px or less, show Home, the current tab or open count, new query and the navigation menu. Use the tab list for selection, saving, moving and closing. Keep the layout stable when the software keyboard opens.
+- In compact touch layouts use a full page for multi-field edits, a sheet for short selections and a confirmation for a single decision. Keep Back and the main action within the safe area. Preserve one form instance across size changes. Back dismisses the top layer, protects changed drafts and returns focus to the originating control.
+
 ### Baseline dimensions
 
 | Element | Value | Source |
@@ -62,7 +71,7 @@ In Data Studio (when unlocked), switch `AppMainBar` into split mode so the leadi
 | Data Studio conversation sidebar | 232px wide on `--chrome` | `layout/index.vue`, `views/data-studio/index.vue` |
 | Utility pane | 420px default (shared 320–600px resize range for AI Assistant & Task Manager), 4px gap, 8px radius, 40px header | `layout/index.vue`, `app-utility-pane.vue` |
 | Editor toolbar | 36px (`--tool-bar-height`), controls 28px | `tool-bar.vue` |
-| Connect page tabs | ~32px triggers: `6px 16px 6px 10px` padding, 13px labels | `connect/index.vue` |
+| Connect title bar tabs | 32px desktop or 44px touch targets, 13px labels | `workspace/ConnectionStrip.vue` |
 | Connection cards | 240px columns, min-height 140px, 12px padding, 8px radius, 28px icon wrapper, 16px vendor logo | `connect-list.vue` |
 | Result tables | 28px headers, 12px cell text | `ui/table`, `ResultPanel` |
 | Standard buttons / inputs | 32px default; 24 / 28 / 36px via `xs` / `sm` / `lg` | `ui/button`, `ui/input` |

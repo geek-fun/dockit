@@ -1,35 +1,29 @@
 <template>
   <Tabs
-    :model-value="activePanel.name"
+    :model-value="String(activePanel.id)"
     class="connect-tab-container"
-    @update:model-value="value => handleTabChange(value as string, 'CHANGE')"
+    activation-mode="manual"
+    @update:model-value="value => setActivePanel(Number(value))"
   >
-    <TabsList class="tabs-list">
-      <div v-for="(panel, index) in panels" :key="panel.id" class="tab-trigger-wrapper">
-        <TabsTrigger
-          :value="panel.name"
-          :class="['tab-trigger', { 'tab-trigger-closable': index > 0 }]"
-        >
-          <component
-            :is="getDbIcon(panel.connection.type)"
-            v-if="panel.connection"
-            class="tab-trigger-icon"
-          />
-          <span class="tab-trigger-label" :title="panel.name">{{ panel.name }}</span>
-        </TabsTrigger>
-        <button
-          v-if="index > 0"
-          class="tab-close-btn ui-pressable"
-          @click.stop="handleTabChange(panel.name, 'CLOSE')"
-        >
-          <X class="w-3 h-3" />
-        </button>
-      </div>
-    </TabsList>
+    <Teleport v-if="visible" to="#workspace-tab-host" defer>
+      <ConnectionStrip
+        ref="strip"
+        :panels="panels"
+        :active="activePanel.id"
+        :creating="creating"
+        @create="launcher?.start()"
+        @select="setActivePanel"
+        @move="tabStore.movePanel"
+        @save="saveTab"
+        @close="(id, scope) => closing?.start(id, scope)"
+      />
+    </Teleport>
+    <QueryLauncher v-if="visible" ref="launcher" v-model:pending="creating" />
+    <CloseTabs v-if="visible" ref="closing" @closed="focusAfterClose" />
     <TabsContent
       v-for="panel in panels"
       :key="panel.id"
-      :value="panel.name"
+      :value="String(panel.id)"
       class="tab-pane-container"
     >
       <connect-list v-if="panel.id === 0" @tab-panel="tabPanelHandler" />
@@ -60,9 +54,12 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+import QueryLauncher from './components/query-launcher.vue';
+import CloseTabs from './components/close-tabs.vue';
 import { storeToRefs } from 'pinia';
-import { X } from '@lucide/vue';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { ConnectionStrip } from '@/components/workspace';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import {
   Connection,
   DatabaseType,
@@ -75,36 +72,59 @@ import ConnectList from './components/connect-list.vue';
 import EsEditor from '../editor/es-editor/index.vue';
 import DynamoEditor from '../editor/dynamo-editor/index.vue';
 import MongoEditor from '../editor/mongo-editor/index.vue';
-import { useLang } from '../../lang';
-import elasticsearchIcon from '../../assets/svg/elasticsearch.svg';
-import opensearchIcon from '../../assets/svg/db-opensearch.svg';
-import easysearchIcon from '../../assets/svg/easysearch.svg';
-import dynamoDBIcon from '../../assets/svg/dynamoDB.svg';
-import mongodbIcon from '../../assets/svg/mongodb.svg';
-import { CustomError, editorTypeFromConnectView, parseConnectRouteQuery } from '../../common';
-import { useDialogService, useMessageService, setupGlobalShortcuts } from '@/composables';
+
+import { editorTypeFromConnectView, parseConnectRouteQuery } from '../../common';
+import { useMessageService, setupGlobalShortcuts } from '@/composables';
 
 const route = useRoute();
-const dialog = useDialogService();
+const router = useRouter();
+
 const message = useMessageService();
-const lang = useLang();
 
 const tabStore = useTabStore();
 const connectionStore = useConnectionStore();
-const { establishPanel, closePanel, setActivePanel, checkFileExists } = tabStore;
+const { establishPanel, setActivePanel } = tabStore;
 const { selectIndex } = connectionStore;
 const { panels, activePanel } = storeToRefs(tabStore);
 
-const dbIcons: Record<string, any> = {
-  [DatabaseType.DYNAMODB]: dynamoDBIcon,
-  [DatabaseType.OPENSEARCH]: opensearchIcon,
-  [DatabaseType.EASYSEARCH]: easysearchIcon,
-  [DatabaseType.MONGODB]: mongodbIcon,
-  [DatabaseType.ELASTICSEARCH]: elasticsearchIcon,
+const visible = computed(() => route.name === 'Connect');
+const strip = ref<InstanceType<typeof ConnectionStrip>>();
+const launcher = ref<InstanceType<typeof QueryLauncher>>();
+const closing = ref<InstanceType<typeof CloseTabs>>();
+const creating = ref(false);
+const { t } = useI18n();
+const saveTab = async (id: number) => {
+  const panel = panels.value.find(p => p.id === id);
+  if (!panel || panel.saving) return;
+  try {
+    await tabStore.saveContent(panel, panel.content ?? '', true);
+    if (panels.value.includes(panel)) message.success(t('dialogOps.fileSaveSuccess'));
+  } catch (error) {
+    const failure = error as { status?: number; details?: string };
+    if (failure.status !== 404 && panels.value.includes(panel))
+      message.error(failure.details || String(error));
+  }
 };
-const getDbIcon = (dbType?: string) => dbIcons[dbType ?? ''] ?? elasticsearchIcon;
-
+const focusAfterClose = () => {
+  if (document.activeElement?.closest('[role=tabpanel]')) return;
+  if (!document.querySelector('[role=dialog][data-state=open]')) strip.value?.focusSelected();
+};
 const dbDataStore = useDbDataStore();
+watch(
+  () => [
+    activePanel.value,
+    activePanel.value.connection?.id,
+    activePanel.value.connection?.revision,
+    activePanel.value.activeTable,
+  ],
+  () => {
+    const panel = activePanel.value;
+    if (panel.connection?.type === DatabaseType.DYNAMODB)
+      dbDataStore.bindDynamoPanel(panel, panel.connection, panel.activeTable);
+    else dbDataStore.releaseDynamoPanel();
+  },
+  { immediate: true },
+);
 
 const esEditorRefs = new Map<number, InstanceType<typeof EsEditor>>();
 const dynamoEditorRefs = new Map<number, InstanceType<typeof DynamoEditor>>();
@@ -147,14 +167,15 @@ const handleExecuteMongoQuery = () => {
 
 const applyConnectQueryParams = async () => {
   const { index, view } = parseConnectRouteQuery(route.query);
-  const conn = activePanel.value.connection;
+  const panel = activePanel.value;
+  const conn = panel.connection;
   if (!conn || !isSearchConnection(conn)) return;
 
   if (index && index !== conn.activeIndex?.index) {
     await selectIndex(conn, index);
   }
   const editorType = editorTypeFromConnectView(view);
-  if (editorType) {
+  if (editorType && panel === activePanel.value && visible.value) {
     activePanel.value.editorType = editorType;
   }
 };
@@ -177,52 +198,21 @@ const tabPanelHandler = async ({
   connection: Connection;
 }) => {
   if (action === 'ADD_PANEL') {
-    await establishPanel(connection);
-  }
-};
-
-const handleTabChange = async (panelName: string, action: 'CHANGE' | 'CLOSE') => {
-  const panel = panels.value.find(panel => panel.name === panelName);
-  if (!panel) {
-    return;
-  }
-  if (action === 'CHANGE') {
-    setActivePanel(panel.id);
-  } else if (action === 'CLOSE') {
-    const isDynamo = panel.connection?.type === DatabaseType.DYNAMODB;
-    const exists = await checkFileExists(panel);
-    if (!exists) {
-      dialog.warning({
-        title: lang.t('file.saveFileBeforeClose.title'),
-        content: lang.t('file.saveFileBeforeClose.content'),
-        positiveText: lang.t('file.saveFileBeforeClose.positiveText'),
-        negativeText: lang.t('file.saveFileBeforeClose.negativeText'),
-        positiveVariant: 'default',
-        negativeVariant: 'destructive',
-        onPositiveClick: async () => {
-          try {
-            await closePanel(panel, true);
-            if (isDynamo) dbDataStore.resetDynamoData();
-            message.success(lang.t('dialogOps.fileSaveSuccess'));
-          } catch (err) {
-            message.error(
-              lang.t('dialogOps.fileSaveFailed') + `details: ${(err as CustomError).details}`,
-            );
-          }
-        },
-        onNegativeClick: async () => {
-          await closePanel(panel, false);
-          if (isDynamo) dbDataStore.resetDynamoData();
-        },
-      });
-    } else {
-      await closePanel(panel, true);
-      if (isDynamo) dbDataStore.resetDynamoData();
+    const source = activePanel.value;
+    try {
+      await establishPanel(
+        connection,
+        undefined,
+        undefined,
+        () => visible.value && activePanel.value === source,
+      );
+    } catch (error) {
+      message.error((error as { details?: string }).details || String(error));
     }
   }
 };
 
-onMounted(async () => {
+onMounted(() => {
   // Global shortcuts work when any editor tab is active (not the connect-list)
   cleanupGlobalShortcuts = setupGlobalShortcuts({
     shortcuts: [
@@ -233,21 +223,39 @@ onMounted(async () => {
         handler: handleToggleShortcutsDialog,
       },
     ],
-    isActive: () => activePanel.value.id !== 0,
+    isActive: () => visible.value && activePanel.value.id !== 0,
   });
-
-  if (route.params.filePath && route.params.filePath !== ':filePath') {
-    await establishPanel(route.params.filePath as string);
-  }
-
-  await applyConnectQueryParams();
 });
 
 watch(
-  () => route.query,
-  () => {
-    applyConnectQueryParams();
+  () => route.fullPath,
+  async pathAtStart => {
+    if (!visible.value) return;
+    try {
+      const path = route.params.filePath;
+      const source = activePanel.value;
+      if (typeof path === 'string' && path && path !== ':filePath')
+        await establishPanel(
+          path,
+          undefined,
+          undefined,
+          () => route.fullPath === pathAtStart && activePanel.value === source,
+        );
+      if (route.fullPath !== pathAtStart) return;
+      if (route.query.index || route.query.view) await applyConnectQueryParams();
+    } catch (err) {
+      message.error((err as { details?: string }).details || String(err));
+    } finally {
+      if (
+        route.fullPath === pathAtStart &&
+        (route.params.filePath || route.query.index || route.query.view)
+      ) {
+        const { index: _index, view: _view, ...query } = route.query;
+        await router.replace({ path: '/connect', query });
+      }
+    }
   },
+  { immediate: true },
 );
 
 onUnmounted(() => {
@@ -261,86 +269,6 @@ onUnmounted(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-}
-
-.tabs-list {
-  flex-shrink: 0;
-  width: 100%;
-  justify-content: flex-start;
-  background-color: hsl(var(--muted));
-  border-radius: 0;
-  height: auto;
-  padding: 0;
-  border-bottom: 1px solid hsl(var(--border));
-  --tabs-indicator-bg: hsl(var(--card));
-  --tabs-indicator-radius: 0px;
-  --tabs-indicator-shadow: none;
-}
-
-.tab-trigger-wrapper {
-  display: flex;
-  align-items: center;
-  position: relative;
-}
-
-.tab-trigger {
-  border-radius: 0;
-  padding: 6px 16px 6px 10px;
-  font-size: var(--font-size-body);
-  max-width: 280px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-/* Reserve room for the absolutely positioned close button (right: 4px, 20px wide). */
-.tab-trigger-closable {
-  padding-right: 28px;
-}
-
-.tab-trigger-icon {
-  flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  margin-right: 4px;
-  object-fit: contain;
-}
-
-/* Shrinks instead of sliding under the close button; keeps short titles centred. */
-.tab-trigger-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tab-trigger[data-state='active'] {
-  background-color: hsl(var(--card));
-}
-
-.tab-close-btn {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: var(--font-size-form);
-  line-height: 1;
-  padding: 2px 4px;
-  color: inherit;
-  opacity: 0.6;
-  transition: opacity 150ms ease-out;
-}
-
-.tab-close-btn:hover {
-  opacity: 1;
-}
-
-.tab-close-btn:focus-visible {
-  outline: 1px solid hsl(var(--ring));
-  opacity: 1;
 }
 
 .connect-tab-container :deep([role='tabpanel'][data-state='active']) {
@@ -357,10 +285,6 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tab-close-btn {
-    transition: none;
-  }
-
   .connect-tab-container :deep([role='tabpanel'][data-state='active']) {
     animation: none;
   }

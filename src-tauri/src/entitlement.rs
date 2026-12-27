@@ -357,6 +357,18 @@ pub(crate) fn gate_ssh_tunnel<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> R
 }
 
 async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, SubscriptionsError> {
+    #[cfg(mobile)]
+    let (url, token) = (
+        format!("{}/api/v1/entitlements", console::api_base_url()),
+        crate::mobile_account::access(token).await.map_err(|err| {
+            if err.contains(crate::session::SESSION_REJECTED_ERROR_TYPE) {
+                SubscriptionsError::Unauthorized
+            } else {
+                SubscriptionsError::Other("Device storage unavailable".into())
+            }
+        })?,
+    );
+    #[cfg(desktop)]
     let url = format!("{}/api/v1/subscriptions", console::api_base_url());
     let response = console::client()
         .get(url)
@@ -377,9 +389,7 @@ async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, Subscript
         .json()
         .await
         .map_err(|e| SubscriptionsError::Other(format!("invalid subscriptions payload: {e}")))?;
-    if cfg!(debug_assertions) {
-        eprintln!("[entitlement] GET /subscriptions response: {payload}");
-    }
+
     // geekfun API envelope: {code, messages, data} — unwrap before parsing
     let body = payload.get("data").unwrap_or(&payload);
     Ok(parse_subscriptions_payload(body, now_unix_ms()))

@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-8 pb-10">
+  <div class="provider-settings space-y-8 pb-10">
     <div class="space-y-2">
       <h2 class="text-2xl font-semibold tracking-tight">{{ $t('setting.ai.title') }}</h2>
       <p class="max-w-3xl text-sm text-muted-foreground">
@@ -32,7 +32,7 @@
         <div
           v-for="(provider, index) in configuredProviders"
           :key="provider.id"
-          class="flex flex-col gap-4 px-5 py-4 md:flex-row md:items-center md:justify-between"
+          class="provider-row flex flex-col gap-4 px-5 py-4 md:flex-row md:items-center md:justify-between"
           :class="{ 'border-t border-border/60': index > 0 }"
         >
           <div class="min-w-0 space-y-2">
@@ -300,7 +300,7 @@
     </section>
 
     <Dialog :open="providerDialogOpen" @update:open="handleProviderDialogOpenChange">
-      <DialogContent class="sm:max-w-[640px]">
+      <DialogContent surface="page" guard-changes :busy="providerBusy" class="sm:max-w-[640px]">
         <DialogHeader>
           <DialogTitle>{{ providerDialogTitle }}</DialogTitle>
           <DialogDescription>
@@ -308,7 +308,7 @@
           </DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-5">
+        <div class="space-y-5" :inert="providerBusy">
           <FormItem
             v-if="providerDialogMode === 'create'"
             :label="$t('setting.ai.providers.providerType')"
@@ -426,6 +426,7 @@
                           ? 'text-primary'
                           : 'text-muted-foreground hover:text-foreground'
                       "
+                      data-edit
                       @click="draftProvider.proxyMode = 'none'"
                     >
                       <span class="i-carbon-close-outline h-3.5 w-3.5" />
@@ -439,6 +440,7 @@
                           ? 'text-primary'
                           : 'text-muted-foreground hover:text-foreground'
                       "
+                      data-edit
                       @click="draftProvider.proxyMode = 'system'"
                     >
                       <span class="i-carbon-laptop h-3.5 w-3.5" />
@@ -452,6 +454,7 @@
                           ? 'text-primary'
                           : 'text-muted-foreground hover:text-foreground'
                       "
+                      data-edit
                       @click="draftProvider.proxyMode = 'manual'"
                     >
                       <span class="i-carbon-settings h-3.5 w-3.5" />
@@ -474,7 +477,7 @@
             <Button
               v-if="draftProvider"
               variant="ghost"
-              :disabled="dialogTestState === 'testing'"
+              :disabled="providerBusy"
               @click="testDraftProvider"
             >
               <span
@@ -492,12 +495,19 @@
             </span>
           </div>
           <div class="flex gap-2">
-            <Button variant="secondary" @click="closeProviderDialog">
+            <Button
+              data-task-cancel
+              variant="secondary"
+              :disabled="providerBusy"
+              @click="closeProviderDialog"
+            >
               {{ $t('dialogOps.cancel') }}
             </Button>
-            <Button :disabled="!draftProvider" @click="saveDraftProvider">
-              {{ $t('dialogOps.save') }}
-            </Button>
+            <TaskAction>
+              <Button :disabled="!draftProvider || providerBusy" @click="saveDraftProvider">
+                {{ $t('dialogOps.save') }}
+              </Button>
+            </TaskAction>
           </div>
         </DialogFooter>
       </DialogContent>
@@ -527,6 +537,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  TaskAction,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -1113,8 +1124,10 @@ const openEditProviderDialog = (providerId: string) => {
   providerDialogOpen.value = true;
 };
 
+const providerSaving = ref(false);
+const providerBusy = computed(() => providerSaving.value || dialogTestState.value === 'testing');
 const testDraftProvider = async () => {
-  if (!draftProvider.value) return;
+  if (!draftProvider.value || providerBusy.value) return;
   dialogTestState.value = 'testing';
   dialogTestError.value = null;
   const draft = draftProvider.value;
@@ -1125,16 +1138,21 @@ const testDraftProvider = async () => {
       ? (originalProvider?.apiKey?.trim() ?? '')
       : (draftApiKey ?? '');
 
-  const result = await chatBotApi.validateConfig({
-    provider: llmConnectionCheckProvider(draft),
-    apiKey: resolvedApiKey,
-    model: '',
-    httpProxy: draft.proxy?.trim() || undefined,
-    proxyMode: draft.proxyMode,
-    baseUrl: draft.baseUrl?.trim() || undefined,
-  });
-  dialogTestState.value = result.valid ? 'success' : 'failed';
-  dialogTestError.value = result.error ?? null;
+  try {
+    const result = await chatBotApi.validateConfig({
+      provider: llmConnectionCheckProvider(draft),
+      apiKey: resolvedApiKey,
+      model: '',
+      httpProxy: draft.proxy?.trim() || undefined,
+      proxyMode: draft.proxyMode,
+      baseUrl: draft.baseUrl?.trim() || undefined,
+    });
+    dialogTestState.value = result.valid ? 'success' : 'failed';
+    dialogTestError.value = result.error ?? null;
+  } catch {
+    dialogTestState.value = 'failed';
+    dialogTestError.value = lang.t('setting.ai.providers.testFailed');
+  }
 };
 
 const closeProviderDialog = () => {
@@ -1150,6 +1168,7 @@ const closeProviderDialog = () => {
 };
 
 const handleProviderDialogOpenChange = (openValue: boolean) => {
+  if (providerBusy.value) return;
   if (!openValue) {
     closeProviderDialog();
     return;
@@ -1158,7 +1177,7 @@ const handleProviderDialogOpenChange = (openValue: boolean) => {
 };
 
 const saveDraftProvider = async () => {
-  if (!draftProvider.value || !validateDraftProvider()) {
+  if (providerBusy.value || !draftProvider.value || !validateDraftProvider()) {
     return;
   }
 
@@ -1168,25 +1187,32 @@ const saveDraftProvider = async () => {
   const resolvedApiKey =
     draftApiKey === API_KEY_SENTINEL ? (originalProvider?.apiKey ?? '') : (draftApiKey ?? '');
 
-  await appStore.updateProviderConfig(draftProvider.value.id, {
-    label: draftProvider.value.label.trim() || providerPresets[draftProvider.value.kind].label,
-    authMode: draftProvider.value.authMode,
-    apiKey: resolvedApiKey,
-    baseUrl: normalizeBaseUrl(draftProvider.value.baseUrl ?? ''),
-    proxy: draftProvider.value.proxy?.trim() ?? '',
-    proxyMode: draftProvider.value.proxyMode ?? 'none',
-    contextWindowOverride: draftProvider.value.contextWindowOverride,
-    enabled: true,
-    connected:
-      draftProvider.value.kind === 'ollama' ||
-      draftProvider.value.kind === 'lm-studio' ||
-      draftProvider.value.kind === 'rapid-mlx'
-        ? draftProvider.value.connected
-        : false,
-  });
+  providerSaving.value = true;
+  try {
+    await appStore.updateProviderConfig(draftProvider.value.id, {
+      label: draftProvider.value.label.trim() || providerPresets[draftProvider.value.kind].label,
+      authMode: draftProvider.value.authMode,
+      apiKey: resolvedApiKey,
+      baseUrl: normalizeBaseUrl(draftProvider.value.baseUrl ?? ''),
+      proxy: draftProvider.value.proxy?.trim() ?? '',
+      proxyMode: draftProvider.value.proxyMode ?? 'none',
+      contextWindowOverride: draftProvider.value.contextWindowOverride,
+      enabled: true,
+      connected:
+        draftProvider.value.kind === 'ollama' ||
+        draftProvider.value.kind === 'lm-studio' ||
+        draftProvider.value.kind === 'rapid-mlx'
+          ? draftProvider.value.connected
+          : false,
+    });
 
-  closeProviderDialog();
-  message.success(lang.t('setting.ai.providers.message.saved'));
+    closeProviderDialog();
+    message.success(lang.t('setting.ai.providers.message.saved'));
+  } catch {
+    message.error(lang.t('dialogOps.actionFailed'));
+  } finally {
+    providerSaving.value = false;
+  }
 };
 
 const removeProvider = (providerId: string) => {
@@ -1316,5 +1342,27 @@ const providerBaseUrlPlaceholder = (kind: ProviderKind) => {
 }
 .textarea-input::placeholder {
   color: hsl(var(--muted-foreground));
+}
+
+.provider-settings {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+@container (max-width:680px) {
+  .provider-row {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px;
+    gap: 12px;
+  }
+  .provider-row button {
+    min-width: 0;
+    min-height: 36px;
+    height: auto;
+    white-space: normal;
+  }
+}
+:global(.touch-app .provider-settings .provider-row button) {
+  min-height: 44px;
 }
 </style>

@@ -2,12 +2,16 @@
   <div class="app-provider h-full w-full">
     <slot></slot>
     <AboutDialog ref="aboutDialog" />
-    <UpgradeDialog />
-    <DeviceReplaceDialog />
+    <MobileAccount v-if="isMobile" />
+    <UpgradeDialog v-else />
+    <DeviceReplaceDialog v-if="!isMobile" />
   </div>
 </template>
 
 <script lang="ts" setup>
+import MobileAccount from '@/mobile/MobileAccount.vue';
+import { restoreMobile } from '@/mobile/account';
+import { isMobile } from '@/mobile/platform';
 import { watch, onMounted, onUnmounted, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -100,6 +104,7 @@ const sessionLifecycle = createSessionLifecycle({
       avatar,
       resolveAvatarExpiresSec(avatar, payload.avatarExpiresAt ?? 0) ?? 0,
     );
+    if (isMobile) userStore.setRefreshToken(payload.token);
   },
   applyRotation: payload =>
     userStore.applySessionRefresh(
@@ -110,15 +115,18 @@ const sessionLifecycle = createSessionLifecycle({
   seed: payload => entitlementStore.seedFromHandoff(payload),
   hydrate: () => entitlementStore.hydrate(),
   refresh: () => entitlementStore.refreshEntitlement(true),
-  ensureFreshAvatar: () => ensureFreshAvatar(),
-  activate: force => deviceStore.ensureActivated(force),
+  ensureFreshAvatar: () => (isMobile ? Promise.resolve() : ensureFreshAvatar()),
+  // Mobile sign-in must not register a desktop activation or replace a desktop device.
+  activate: force => (isMobile ? Promise.resolve() : deviceStore.ensureActivated(force)),
   clearCache: () => entitlementStore.clearCachedEntitlement(),
   rotate: refreshToken => invoke('rotate_session_now', { refreshToken }),
   listenAuth: handler =>
-    listen('dockit://auth', event => handler(event.payload as Parameters<typeof handler>[0])),
+    isMobile
+      ? Promise.resolve(() => {})
+      : listen('dockit://auth', event => handler(event.payload as Parameters<typeof handler>[0])),
   listenRotation: handler =>
     listen('session-refreshed', event => handler(event.payload as Parameters<typeof handler>[0])),
-  consumeAuth: () => invoke('consume_pending_auth'),
+  consumeAuth: () => (isMobile ? restoreMobile() : invoke('consume_pending_auth')),
 });
 
 const handleSystemThemeChange = (event: MediaQueryListEvent | MediaQueryList) => {

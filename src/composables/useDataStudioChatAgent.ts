@@ -101,6 +101,10 @@ export const useDataStudioChatAgent = () => {
           sourceId: sessionSource.sourceId,
           connectionId: String(connection.id),
           dbType: sessionSource.databaseType,
+          database:
+            connection.type === 'MONGODB'
+              ? connection.activeDatabase || connection.database
+              : undefined,
           permissions:
             sessionSource.permissionsMode === 'custom' ? sessionSource.permissions : undefined,
         };

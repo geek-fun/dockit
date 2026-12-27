@@ -108,7 +108,12 @@ const removeRule = async () => {
     @update:open="emit('update:open', $event)"
   />
   <Dialog v-else :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="max-h-[85vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl">
+    <DialogContent
+      surface="page"
+      :busy="saving"
+      guard-changes
+      class="max-h-[85vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl"
+    >
       <DialogHeader>
         <DialogTitle>{{ t('dataStudio.agent.message.reviewPermissions') }}</DialogTitle>
         <DialogDescription>

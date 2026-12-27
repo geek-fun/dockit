@@ -1,6 +1,18 @@
 <template>
-  <Dialog v-model:open="showIndexModal">
-    <DialogContent class="sm:max-w-[800px]">
+  <Dialog
+    :open="showIndexModal"
+    @update:open="
+      value => {
+        if (!value && !createLoading) closeModal();
+      }
+    "
+  >
+    <DialogContent
+      surface="page"
+      :guard-changes="!isSuccess"
+      :busy="createLoading"
+      class="sm:max-w-[800px]"
+    >
       <DialogHeader>
         <DialogTitle>{{ $t('manage.index.newIndexForm.title') }}</DialogTitle>
       </DialogHeader>
@@ -19,7 +31,7 @@
         </AlertDescription>
       </Alert>
 
-      <Form v-if="isIdle" @submit.prevent="submitCreate">
+      <Form v-if="!isSuccess" :id="formId" :inert="createLoading" @submit.prevent="submitCreate">
         <div class="modal-content">
           <Grid :cols="8" :x-gap="10" :y-gap="10">
             <GridItem :span="8">
@@ -40,7 +52,7 @@
               </FormItem>
             </GridItem>
 
-            <GridItem :span="4">
+            <GridItem :span="compactTouch ? 8 : 4">
               <FormItem :label="$t('manage.index.newIndexForm.shards')">
                 <InputNumber
                   v-model="formData.shards"
@@ -49,7 +61,7 @@
               </FormItem>
             </GridItem>
 
-            <GridItem :span="4">
+            <GridItem :span="compactTouch ? 8 : 4">
               <FormItem :label="$t('manage.index.newIndexForm.replicas')">
                 <InputNumber
                   v-model="formData.replicas"
@@ -61,7 +73,7 @@
           <Collapse class="mt-4">
             <CollapseItem :title="$t('manage.index.newIndexForm.advanced')" name="Advanced">
               <Grid :cols="8" :x-gap="10" :y-gap="10">
-                <GridItem :span="4">
+                <GridItem :span="compactTouch ? 8 : 4">
                   <FormItem :label="$t('manage.index.newIndexForm.masterTimeout')">
                     <div class="flex items-center gap-2">
                       <InputNumber
@@ -76,7 +88,7 @@
                     </p>
                   </FormItem>
                 </GridItem>
-                <GridItem :span="4">
+                <GridItem :span="compactTouch ? 8 : 4">
                   <FormItem :label="$t('manage.index.newIndexForm.timeout')">
                     <div class="flex items-center gap-2">
                       <InputNumber v-model="formData.timeout" class="flex-1" placeholder="30" />
@@ -87,7 +99,7 @@
                     </p>
                   </FormItem>
                 </GridItem>
-                <GridItem :span="4">
+                <GridItem :span="compactTouch ? 8 : 4">
                   <FormItem :label="$t('manage.index.newIndexForm.waitForActiveShards')">
                     <InputNumber v-model="formData.wait_for_active_shards" placeholder="1" />
                     <p class="text-xs text-muted-foreground mt-1">
@@ -113,22 +125,36 @@
           </Collapse>
         </div>
         <DialogFooter>
-          <Button variant="outline" :disabled="createLoading" @click="closeModal">
+          <Button
+            type="button"
+            data-task-cancel
+            variant="outline"
+            :disabled="createLoading"
+            @click="closeModal"
+          >
             {{ isSuccess ? $t('dialogOps.close') : $t('dialogOps.cancel') }}
           </Button>
-          <Button
-            v-if="isError"
-            variant="destructive"
-            :disabled="createLoading"
-            @click="handleRetry"
-          >
-            <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.retry') }}
-          </Button>
-          <Button v-else-if="isIdle" type="submit" :disabled="!validationPassed || createLoading">
-            <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ $t('dialogOps.create') }}
-          </Button>
+          <TaskAction>
+            <Button
+              v-if="isError"
+              type="button"
+              variant="destructive"
+              :disabled="createLoading"
+              @click="handleRetry"
+            >
+              <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.retry') }}
+            </Button>
+            <Button
+              v-else-if="isIdle"
+              type="submit"
+              :form="formId"
+              :disabled="!validationPassed || createLoading"
+            >
+              <Loader2 v-if="createLoading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ $t('dialogOps.create') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </Form>
     </DialogContent>
@@ -136,7 +162,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { compactTouch } from '@/mobile/viewport';
+import { useId, ref, computed, watch } from 'vue';
 import { useForm } from 'vee-validate';
 import { toTypedSchema } from '@vee-validate/zod';
 import * as z from 'zod';
@@ -144,11 +171,17 @@ import { Loader2, X } from '@lucide/vue';
 import { jsonify, withLoadingDelay } from '../../../common';
 import { useClusterManageStore } from '../../../store';
 import { useLang } from '../../../lang';
-import { useFormValidation, useDialogResult, formatApiError } from '@/composables';
+import {
+  useFormValidation,
+  useDialogResult,
+  useMessageService,
+  formatApiError,
+} from '@/composables';
 import {
   Dialog,
   DialogContent,
   DialogFooter,
+  TaskAction,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -163,6 +196,8 @@ import { Collapse, CollapseItem } from '@/components/ui/collapse';
 const clusterManageStore = useClusterManageStore();
 const { createIndex, refreshStates } = clusterManageStore;
 
+const formId = useId();
+const notice = useMessageService();
 const lang = useLang();
 
 const showIndexModal = ref(false);
@@ -251,7 +286,10 @@ const toggleModal = () => {
   }
 };
 
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(closeTimer));
 const closeModal = () => {
+  clearTimeout(closeTimer);
   showIndexModal.value = false;
   formData.value = { ...defaultFormData };
   veeResetForm({ values: { ...defaultFormData } });
@@ -264,20 +302,21 @@ const handleRetry = () => {
   submitCreate(new MouseEvent('click'));
 };
 
-const submitCreate = async (event: MouseEvent) => {
+const submitCreate = async (event: Event) => {
   event.preventDefault();
+  if (createLoading.value || isSuccess.value) return;
   markSubmitted();
 
   const { valid } = await validate();
-  if (!valid) return;
+  if (!valid || createLoading.value || isSuccess.value || !showIndexModal.value) return;
 
   createLoading.value = true;
   reset();
   try {
     await withLoadingDelay(createIndex(formData.value));
     succeed();
-    await refreshStates();
-    setTimeout(() => closeModal(), 1500);
+    await refreshStates().catch(error => notice.warning(formatApiError(error)));
+    closeTimer = setTimeout(closeModal, 1500);
   } catch (err) {
     fail(formatApiError(err));
   } finally {

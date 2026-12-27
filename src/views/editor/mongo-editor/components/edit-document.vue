@@ -1,6 +1,12 @@
 <template>
   <Dialog :open="show" @update:open="handleOpenChange">
-    <DialogContent class="sm:max-w-[700px]" :show-close="false">
+    <DialogContent
+      surface="page"
+      :dirty="dirty"
+      :busy="loading"
+      class="sm:max-w-[700px]"
+      :show-close="false"
+    >
       <DialogHeader>
         <DialogTitle>{{ $t('editor.mongo.editDocumentTitle') }}</DialogTitle>
         <button
@@ -18,19 +24,22 @@
       <div ref="editorRef" class="document-editor" />
 
       <DialogFooter>
-        <Button variant="outline" :disabled="loading" @click="handleClose">
+        <Button data-task-cancel variant="outline" :disabled="loading" @click="handleClose">
           {{ $t('dialogOps.cancel') }}
         </Button>
-        <Button :disabled="loading" @click="handleSubmit">
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-          {{ $t('dialogOps.confirm') }}
-        </Button>
+        <TaskAction>
+          <Button :disabled="loading" @click="handleSubmit">
+            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+            {{ $t('dialogOps.confirm') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
 </template>
 
 <script setup lang="ts">
+import { TaskAction } from '@/components/ui/dialog';
 import { ref, watch, onUnmounted } from 'vue';
 import { X, Loader2 } from '@lucide/vue';
 import { storeToRefs } from 'pinia';
@@ -43,7 +52,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Editor, monaco } from '../../../../common/monaco';
+import { bindTouchEditor, Editor, monaco } from '../../../../common/monaco';
 import { useAppStore } from '../../../../store';
 import { useLang } from '../../../../lang';
 
@@ -65,6 +74,7 @@ const lang = useLang();
 
 const editorRef = ref<HTMLElement>();
 const loading = ref(false);
+const dirty = ref(false);
 const errorMessage = ref('');
 let editorInstance: Editor | null = null;
 
@@ -88,6 +98,11 @@ const initEditor = (retries = 0) => {
     minimap: { enabled: false },
     lineNumbers: 'on',
   });
+  dirty.value = false;
+  editorInstance.onDidChangeModelContent(() => {
+    dirty.value = editorInstance?.getValue() !== (props.initialValue || '{}');
+  });
+  bindTouchEditor(editorInstance);
 };
 
 const disposeEditor = () => {

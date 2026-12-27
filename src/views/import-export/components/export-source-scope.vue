@@ -12,7 +12,11 @@
       <div v-if="loadingStat.connecting" class="connecting-overlay">
         <Spinner class="h-5 w-5" />
         <span class="connecting-label">
-          {{ $t('connection.connecting', { name: inputData.selectedConnection }) }}
+          {{
+            $t('connection.connecting', {
+              name: connectionOptions.find(c => c.value === inputData.selectedConnection)?.label,
+            })
+          }}
         </span>
       </div>
       <Grid :cols="connection?.type === DatabaseType.MONGODB ? 3 : 2" :x-gap="16" :y-gap="16">
@@ -129,7 +133,9 @@ const loadingStat = ref({
 });
 
 const selectionSummary = computed(() => {
-  const conn = inputData.value.selectedConnection;
+  const conn = connectionOptions.value.find(
+    c => c.value === inputData.value.selectedConnection,
+  )?.label;
   const idx = inputData.value.selectedIndex;
   if (conn && idx) return `${conn} → ${idx}`;
   if (conn) return conn;
@@ -138,7 +144,17 @@ const selectionSummary = computed(() => {
 
 const connectionOptions = computed(() =>
   connections.value
-    .map(({ name }) => ({ label: name, value: name }))
+    .map(c => ({
+      label: [
+        c.name,
+        c.environmentLabel,
+        'region' in c && c.region,
+        connections.value.some(d => d.name === c.name && d.id !== c.id) && c.id,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      value: String(c.id),
+    }))
     .sort((a, b) => a.label.localeCompare(b.label)),
 );
 
@@ -179,7 +195,9 @@ const handleIndexOpen = async (isOpen: boolean) => {
       // fetchIndices hits the server and updates connectionStore.connections[] in-place by id.
       // connection.value (exportStore copy) is a separate object and is not mutated,
       // so look up the freshly updated entry from the connectionStore afterwards.
-      await fetchIndices(connection.value);
+      const selected = connection.value;
+      await fetchIndices(selected);
+      if (connection.value !== selected) return;
       const updatedCon =
         connections.value.find(c => c.id === connection.value?.id) ?? connection.value;
       const indices = (updatedCon as SearchConnection)?.indices ?? [];
@@ -231,13 +249,16 @@ const handleIndexOpen = async (isOpen: boolean) => {
   }
 };
 
+let selection = 0;
 const handleConnectionChange = async (value: string) => {
-  const con = connections.value.find(({ name }) => name === value);
+  const request = ++selection;
+  const con = connections.value.find(({ id }) => String(id) === value);
   if (!con) return;
   exportStore.detachActiveTask('export');
   loadingStat.value.connecting = true;
   try {
     const refreshed = await freshConnection(con);
+    if (request !== selection || !connections.value.includes(con)) return;
     setConnection(refreshed);
     inputData.value.selectedConnection = value;
     inputData.value.selectedIndex = '';
@@ -326,7 +347,7 @@ onMounted(async () => {
   // Always refresh the connections list first
   await fetchConnections();
   if (connection.value) {
-    inputData.value.selectedConnection = connection.value.name;
+    inputData.value.selectedConnection = String(connection.value.id);
     // Repopulate indexOptions from stored connection without resetting selectedIndex
     await handleIndexOpen(true);
     // Restore the previously selected index
@@ -338,7 +359,7 @@ onMounted(async () => {
 
 watch(connection, newConn => {
   if (newConn) {
-    inputData.value.selectedConnection = newConn.name;
+    inputData.value.selectedConnection = String(newConn.id);
   }
 });
 

@@ -1,6 +1,7 @@
 <template>
   <Dialog :open="showModal" @update:open="handleClose">
     <DialogContent
+      surface="page"
       class="upgrade-dialog w-[580px] max-w-[calc(100vw-64px)] p-0 gap-0 overflow-hidden"
     >
       <div class="upgrade-layout">
@@ -102,6 +103,7 @@
 </template>
 
 <script lang="ts" setup>
+import { openPlan } from '@/mobile/account';
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { open } from '@tauri-apps/plugin-shell';
 import { storeToRefs } from 'pinia';
@@ -194,7 +196,7 @@ const handleClose = (openState: boolean) => {
 };
 
 const handleUpgrade = async () => {
-  await open(UPGRADE_URL);
+  await openPlan(() => open(UPGRADE_URL));
 };
 
 const handleStartFree = async () => {

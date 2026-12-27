@@ -60,6 +60,10 @@ const getSidebarContext = (): ChatContextConfig => {
       [alias]: {
         connectionId: String(activeConnection.id),
         dbType: activeConnection.type,
+        database:
+          activeConnection.type === DatabaseType.MONGODB
+            ? activeConnection.activeDatabase || activeConnection.database
+            : undefined,
       },
     };
 
@@ -68,6 +72,11 @@ const getSidebarContext = (): ChatContextConfig => {
       context.activePanel = {
         connectionType: 'Elasticsearch',
         indexName: es.activeIndex?.index,
+        editorContent: activePanel.content,
+      };
+    } else if (activeConnection.type === DatabaseType.MONGODB) {
+      context.activePanel = {
+        connectionType: 'MongoDB',
         editorContent: activePanel.content,
       };
     } else if (activeConnection.type === DatabaseType.DYNAMODB) {

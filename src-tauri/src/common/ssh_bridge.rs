@@ -51,6 +51,15 @@ pub async fn resolve_ssh_in_place<R: Runtime>(
     config: &mut Value,
 ) -> Result<(), String> {
     if !ssh_tunnel_allowed(app) {
+        if (config.get("authType").is_some_and(|a| a == "aws")
+            || config.get("type").is_some_and(|v| v == "DYNAMODB"))
+            && config
+                .pointer("/sshTunnel/enabled")
+                .and_then(Value::as_bool)
+                == Some(true)
+        {
+            return Err("AWS connection requires the configured SSH tunnel. Restore tunnel access before connecting.".into());
+        }
         if let Some(obj) = config.as_object_mut() {
             obj.remove("sshTunnel");
         }

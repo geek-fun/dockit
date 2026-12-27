@@ -89,6 +89,7 @@ watch(
 
 <style scoped>
 .import-export-container {
+  container-type: inline-size;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -204,6 +205,27 @@ watch(
 @media (prefers-reduced-motion: reduce) {
   .segment-label {
     transition: none;
+  }
+}
+
+@container (max-width: 750px) {
+  .content-layout {
+    flex-direction: column;
+    overflow: auto;
+    gap: 16px;
+    padding: 12px;
+  }
+  .steps-column,
+  .steps-content,
+  .execution-container {
+    flex: none;
+    width: 100%;
+    padding: 0;
+    overflow: visible;
+    min-width: 0;
+  }
+  .segment-label {
+    min-height: 44px;
   }
 }
 </style>

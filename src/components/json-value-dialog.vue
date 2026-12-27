@@ -1,6 +1,6 @@
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[720px] max-h-[85vh] flex flex-col">
+    <DialogContent surface="page" class="sm:max-w-[720px] max-h-[85vh] flex flex-col">
       <DialogHeader>
         <DialogTitle>{{ title || $t('common.jsonViewer.title') }}</DialogTitle>
       </DialogHeader>

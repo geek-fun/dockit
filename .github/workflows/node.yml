@@ -24,6 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Check for signing files and credentials
+        run: bash scripts/check-credentials.sh
+
       - uses: actions/setup-node@v5
         with:
           node-version: 24.x

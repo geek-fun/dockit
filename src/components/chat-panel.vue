@@ -91,6 +91,13 @@
           <span aria-hidden="true" class="i-carbon-pause-filled shrink-0 h-3.5 w-3.5" />
           {{ t('dataStudio.agent.message.awaitingPermissionDecision') }}
         </p>
+        <p
+          v-if="currentChat?.outputTruncated"
+          role="status"
+          class="text-xs text-muted-foreground mb-2"
+        >
+          {{ t('dataStudio.contextIndicator.outputTruncated') }}
+        </p>
         <div v-if="stopReason && stopMessage" class="loop-stopped-banner" role="status">
           <div class="loop-stopped-banner__body">
             <span class="loop-stopped-banner__icon i-carbon-pause-filled" />
@@ -163,12 +170,16 @@
             </div>
 
             <button
+              type="button"
               class="send-button"
-              :class="{ 'send-button--blocked': modelVerified === false }"
-              :disabled="disabled || (!canSend && modelVerified !== false)"
-              @click="handleSend"
+              :class="{ 'send-button--blocked': !isLoading && modelVerified === false }"
+              :disabled="disabled || (!isLoading && !canSend && modelVerified !== false)"
+              :aria-label="
+                isLoading ? t('dataStudio.agent.stop') : t('dataStudio.agent.sendMessage')
+              "
+              @click="isLoading ? emit('stopLoop') : handleSend()"
             >
-              <Spinner v-if="isLoading" size="sm" />
+              <span v-if="isLoading" aria-hidden="true" class="i-carbon-stop-filled h-4 w-4" />
               <span v-else class="i-carbon-arrow-up h-4 w-4" />
             </button>
           </div>
@@ -190,6 +201,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDataStudioStore } from '@/store/dataStudioStore';
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
@@ -205,7 +217,6 @@ import ToolConfirmationCard from '@/views/data-studio/components/tool-confirmati
 import ModelPicker from './model-picker.vue';
 import ContextIndicator from './context-indicator.vue';
 import { ScrollArea } from './ui/scroll-area';
-import { Spinner } from './ui/spinner';
 import { useMessageService } from '@/composables';
 import {
   isNearBottom as checkIsNearBottom,
@@ -263,6 +274,11 @@ const props = withDefaults(
     disabled: false,
     disabledPlaceholder: undefined,
   },
+);
+
+const chatStore = useDataStudioStore();
+const currentChat = computed(() =>
+  chatStore.sessions.find(session => session.id === props.sessionId),
 );
 
 const emit = defineEmits<{
@@ -925,6 +941,7 @@ onBeforeUnmount(() => {
 }
 
 .chat-toolbar {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;

@@ -26,7 +26,7 @@
       />
       <header
         class="app-utility-pane-header px-2 flex shrink-0 gap-1 h-10 items-center"
-        data-tauri-drag-region
+        :data-tauri-drag-region="isMobile ? undefined : ''"
       >
         <Transition name="pane-title" mode="out-in">
           <h2
@@ -34,12 +34,12 @@
             :key="title"
             class="text-body font-semibold pl-2 min-w-0 select-none truncate"
             :title="title"
-            data-tauri-drag-region
+            :data-tauri-drag-region="isMobile ? undefined : ''"
           >
             {{ title }}
           </h2>
         </Transition>
-        <div class="flex-1 h-full min-w-2" data-tauri-drag-region />
+        <div class="flex-1 h-full min-w-2" :data-tauri-drag-region="isMobile ? undefined : ''" />
         <div id="app-pane-header-actions" class="flex shrink-0 gap-0.5 items-center" />
         <slot name="utilities" />
         <Button
@@ -62,6 +62,7 @@
 </template>
 
 <script setup lang="ts">
+import { isMobile } from '@/mobile/platform';
 import { useI18n } from 'vue-i18n';
 import { Button } from '@/components/ui/button';
 import { SplitPaneHandle } from '@/components/ui/split-pane';

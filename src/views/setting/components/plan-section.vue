@@ -63,18 +63,26 @@
               {{ $t('plan.section.refresh') }}
             </Button>
             <Button
-              v-if="userStore.isLoggedIn && !entitlementStore.isLocalUltimate"
+              v-if="!isMobile && userStore.isLoggedIn && !entitlementStore.isLocalUltimate"
               size="sm"
               @click="handleUpgrade"
             >
               {{ $t('plan.upgrade.cta') }}
+            </Button>
+            <Button
+              v-if="isMobile && userStore.isLoggedIn"
+              variant="outline"
+              size="sm"
+              @click="openAccount('manage')"
+            >
+              {{ $t('mobileAccount.manage') }}
             </Button>
             <template v-if="!userStore.isLoggedIn">
               <Button variant="outline" size="sm" @click="handleGeekfunLogin">
                 {{ $t('plan.section.loginLink') }}
               </Button>
               <Button size="sm" @click="handleStartFree">
-                {{ $t('plan.upgrade.startFree') }}
+                {{ $t(isMobile ? 'mobileAccount.register' : 'plan.upgrade.startFree') }}
               </Button>
             </template>
             <Button v-if="userStore.isLoggedIn" variant="outline" size="sm" @click="handleLogout">
@@ -82,6 +90,7 @@
             </Button>
           </div>
         </div>
+        <WorkspaceSync v-if="userStore.isLoggedIn" />
         <div class="compare-wrap">
           <div class="compare-grid">
             <div class="compare-head compare-cell">
@@ -113,6 +122,9 @@
 </template>
 
 <script lang="ts" setup>
+import { WorkspaceSync } from '@/sync';
+import { isMobile } from '@/mobile/platform';
+import { openAccount } from '@/mobile/account';
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
 import { Check, Loader2, RefreshCw, X } from '@lucide/vue';

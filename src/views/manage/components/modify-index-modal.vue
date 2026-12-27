@@ -1,11 +1,11 @@
 <template>
   <Dialog :open="props.show" @update:open="val => emit('update:show', val)">
-    <DialogContent class="max-w-[500px]">
+    <DialogContent surface="page" guard-changes :busy="loading" class="max-w-[500px]">
       <DialogHeader>
         <DialogTitle>{{ lang.t('manage.dynamo.modifyGsiTitle') }}</DialogTitle>
       </DialogHeader>
 
-      <Form @submit.prevent="handleSubmit">
+      <Form :id="formId" @submit.prevent="handleSubmit">
         <FormItem :label="lang.t('manage.dynamo.indexName')">
           <span class="text-sm">{{ props.indexName }}</span>
         </FormItem>
@@ -52,13 +52,21 @@
         </Alert>
 
         <DialogFooter class="mt-4">
-          <Button variant="outline" :disabled="loading" @click="handleCancel">
+          <Button
+            type="button"
+            data-task-cancel
+            variant="outline"
+            :disabled="loading"
+            @click="handleCancel"
+          >
             {{ lang.t('dialogOps.cancel') }}
           </Button>
-          <Button type="submit" :disabled="loading">
-            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-            {{ lang.t('dialogOps.confirm') }}
-          </Button>
+          <TaskAction>
+            <Button type="submit" :form="formId" :disabled="loading">
+              <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+              {{ lang.t('dialogOps.confirm') }}
+            </Button>
+          </TaskAction>
         </DialogFooter>
       </Form>
     </DialogContent>
@@ -66,7 +74,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue';
+import { useId, ref, watch, computed } from 'vue';
 import { X, Loader2 } from '@lucide/vue';
 import {
   Dialog,
@@ -74,6 +82,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  TaskAction,
 } from '@/components/ui/dialog';
 import { Form, FormItem } from '@/components/ui/form';
 import { InputNumber } from '@/components/ui/input-number';
@@ -88,6 +97,7 @@ import { dynamoApi } from '../../../datasources';
 import { useClusterManageStore, DynamoDBConnection, DatabaseType } from '../../../store';
 import { storeToRefs } from 'pinia';
 
+const formId = useId();
 const lang = useLang();
 const clusterManageStore = useClusterManageStore();
 const { connection } = storeToRefs(clusterManageStore);
@@ -151,6 +161,7 @@ const handleCancel = () => {
 };
 
 const handleSubmit = async () => {
+  if (loading.value) return;
   markSubmitted();
   if (!validate()) {
     return;

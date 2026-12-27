@@ -1,6 +1,6 @@
 <template>
   <Dialog v-model:open="isOpen">
-    <DialogContent class="shortcuts-dialog-content">
+    <DialogContent surface="page" class="shortcuts-dialog-content">
       <DialogHeader>
         <DialogTitle>{{ lang.t('shortcuts.title') }}</DialogTitle>
         <DialogDescription>{{ lang.t('shortcuts.description') }}</DialogDescription>

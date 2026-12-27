@@ -70,6 +70,72 @@ beforeEach(() => {
 });
 
 describe('dataStudioStore conversation lifecycle', () => {
+  it('scopes last-request metrics to the current model, turn and session', async () => {
+    const store = useDataStudioStore();
+    const usage = { input_tokens: 25, output_tokens: 8 };
+    store.sessions = [
+      makeSession({ model_id: 'first' }),
+      makeSession({ id: 's2', providerUsage: usage, outputTruncated: true }),
+    ];
+    store.setProviderUsage('s1', usage);
+    store.markOutputTruncated('s1');
+    await store.setSessionModelId('s1', 'first');
+    expect(store.sessions[0]).toMatchObject({ providerUsage: usage, outputTruncated: true });
+    await store.setSessionModelId('s1', 'second');
+    expect(store.sessions[0]).toMatchObject({ providerUsage: undefined, outputTruncated: false });
+    store.setProviderUsage('s1', usage);
+    store.markOutputTruncated('s1');
+    const message = { id: 'a', content: 'test', timestamp: 1, status: 'done' as const };
+    store.addMessage('s1', { ...message, role: 'assistant' });
+    expect(store.sessions[0].providerUsage).toEqual(usage);
+    store.addMessage('s1', { ...message, id: 'u', role: 'user' });
+    expect(store.sessions[0]).toMatchObject({ providerUsage: undefined, outputTruncated: false });
+    expect(store.sessions[1]).toMatchObject({ providerUsage: usage, outputTruncated: true });
+  });
+
+  it('dismisses a budget stop without changing active sessions', () => {
+    const store = useDataStudioStore();
+    store.sessions = [makeSession(), makeSession({ id: 's2', status: 'running' })];
+    store.setSessionStopped('s1', 'token_budget', 'limit');
+    store.clearSessionStop('s1');
+    store.clearSessionStop('s2');
+    expect(store.sessions[0]).toMatchObject({
+      status: 'idle',
+      stopReason: undefined,
+      stopMessage: undefined,
+    });
+    expect(store.sessions[1].status).toBe('running');
+  });
+
+  it('replaces retry progress with the final tool output', () => {
+    const store = useDataStudioStore();
+    store.sessions = [makeSession()];
+    store.addMessage('s1', {
+      id: 'assistant',
+      role: 'assistant',
+      status: 'streaming',
+      content: '',
+      timestamp: 1,
+      toolCalls: [
+        {
+          id: 'call',
+          toolName: 'read',
+          status: 'executing',
+          args: {},
+          riskLevel: 'safe',
+          requiresConfirmation: false,
+          retryProgress: 'retrying',
+        },
+      ],
+    });
+    store.updateToolCallStatus('s1', 'assistant', 'call', 'done', 'result');
+    expect(store.sessions[0].messages[0].toolCalls?.[0]).toMatchObject({
+      result: 'result',
+      retryProgress: undefined,
+      status: 'done',
+    });
+  });
+
   it('defaults sidebarOpen to true and supports toggling', () => {
     const store = useDataStudioStore();
     expect(store.sidebarOpen).toBe(true);

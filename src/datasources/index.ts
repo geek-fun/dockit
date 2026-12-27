@@ -8,3 +8,4 @@ export * from './authService';
 export * from './esDocsBrowse.ts';
 export * from './mongoApi.ts';
 export * from './agentApi';
+export * from './aws';

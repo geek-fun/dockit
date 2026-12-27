@@ -7,29 +7,34 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2.10", features = ["tray-icon"] }
+tauri = "2.10"
 tauri-plugin-store = "2.4.1"
 tauri-plugin-shell = "2.3.3"
 tauri-plugin-dialog = "2.6.0"
 tauri-plugin-fs = "2.4.4"
 tauri-plugin-os = "2.3.2"
 tauri-plugin-clipboard-manager = "2"
-tauri-plugin-window-state = "2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 
 tauri-plugin-deep-link = "2"
-tauri-plugin-system-info = { git = "https://github.com/HuakunShen/tauri-plugin-system-info", rev = "afb2b7fe50f337500937eb946c1204a728353b63" }
 url = "2"
 
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "system-proxy", "socks"] }
 tokio = { version = "1", features = ["full"] }
 log = "0.4.29"
 futures = "0.3.31"
+aws-types = "1.7"
+aws-credential-types = "1.3"
+aws-sigv4 = "1.6"
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 aws-config = { version = "1.8.16", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process", "sso"] }
 aws-sdk-dynamodb = { version = "1.111.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-cloudwatch = { version = "1.110.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
@@ -38,6 +43,7 @@ aws-sdk-sts = { version = "1.103.0", default-features = false, features = ["defa
 aws-sdk-ssooidc = { version = "1.100.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-sso = { version = "1.98.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 base64 = "0.23.1"
+ring = "0.17"
 mongodb = { version = "3.1", features = ["socks5-proxy"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
@@ -46,11 +52,13 @@ sha2 = "0.11"
 async-trait = "0.1"
 sqlparser = "0.64"
 # Use a release tag; Cargo.lock pins the resolved Git revision.
-data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", tag = "v0.3.2", features = ["net"] }
+data-studio-agent = { git = "https://github.com/geek-fun/data-studio-agent.git", tag = "v0.4.0", features = ["net"] }
 axum = "0.8"
 portpicker = "0.1.1"
 
 [dev-dependencies]
+aws-smithy-runtime-api = { version = "1", features = ["client"] }
+aws-smithy-types = "1"
 wiremock = "0.6"
 mockall = "0.15"
 tauri = { version = "2.10", features = ["test"] }
@@ -63,7 +71,14 @@ tempfile = "3"
 custom-protocol = ["tauri/custom-protocol"]
 
 [target."cfg(not(any(target_os = \"android\", target_os = \"ios\")))".dependencies]
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+tauri-plugin-system-info = { git = "https://github.com/HuakunShen/tauri-plugin-system-info", rev = "afb2b7fe50f337500937eb946c1204a728353b63" }
+tauri-plugin-window-state = "2"
+tauri = { version = "2.10", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2.10"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-process = "2"
+
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+tauri-plugin-mobile-account = { path = "plugins/mobile-account" }

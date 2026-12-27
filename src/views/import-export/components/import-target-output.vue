@@ -8,6 +8,12 @@
       <span class="step-badge">{{ $t('export.step') }} 01</span>
     </CardHeader>
     <CardContent>
+      <TargetBadge
+        v-if="importConnection"
+        class="mb-2"
+        :connection="importConnection"
+        :target="inputData.selectedIndex"
+      />
       <Grid :cols="importConnection?.type === DatabaseType.MONGODB ? 3 : 2" :x-gap="16" :y-gap="16">
         <GridItem>
           <div class="field-label">{{ $t('import.targetDatabase') }}</div>
@@ -76,6 +82,7 @@
 </template>
 
 <script setup lang="ts">
+import { TargetBadge } from '@/components/connection-safety';
 import { storeToRefs } from 'pinia';
 import { Card, CardHeader, CardContent } from '@/components/ui/card';
 import { Grid, GridItem } from '@/components/ui/grid';
@@ -123,7 +130,17 @@ const currentExistingIndices = ref<string[]>([]);
 
 const connectionOptions = computed(() =>
   connections.value
-    .map(({ name }) => ({ label: name, value: name }))
+    .map(c => ({
+      label: [
+        c.name,
+        c.environmentLabel,
+        'region' in c && c.region,
+        connections.value.some(d => d.name === c.name && d.id !== c.id) && c.id,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      value: String(c.id),
+    }))
     .sort((a, b) => a.label.localeCompare(b.label)),
 );
 
@@ -287,13 +304,16 @@ const updateIndexOptions = () => {
   }
 };
 
+let selection = 0;
 const handleConnectionChange = async (value: string) => {
-  const con = connections.value.find(({ name }) => name === value);
+  const request = ++selection;
+  const con = connections.value.find(({ id }) => String(id) === value);
   if (!con) return;
   importExportStore.detachActiveTask('import');
   loadingStat.value.connection = true;
   try {
     const refreshed = await freshConnection(con);
+    if (request !== selection || !connections.value.includes(con)) return;
     importExportStore.setImportConnection(refreshed);
     inputData.value.selectedConnection = value;
     inputData.value.selectedIndex = '';
@@ -331,7 +351,7 @@ onMounted(async () => {
   // Always refresh the connections list first
   await handleConnectionOpen();
   if (importConnection.value) {
-    inputData.value.selectedConnection = importConnection.value.name;
+    inputData.value.selectedConnection = String(importConnection.value.id);
     // Repopulate indexOptions from stored connection without resetting the selection
     await handleIndexOpen();
     // Restore the previously selected index
@@ -343,7 +363,7 @@ onMounted(async () => {
 
 watch(importConnection, newConn => {
   if (newConn) {
-    inputData.value.selectedConnection = newConn.name;
+    inputData.value.selectedConnection = String(newConn.id);
   }
 });
 

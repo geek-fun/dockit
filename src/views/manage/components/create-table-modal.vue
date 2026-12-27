@@ -1,6 +1,6 @@
 <template>
   <Dialog :open="props.show" @update:open="val => emit('update:show', val)">
-    <DialogContent class="max-w-[700px]">
+    <DialogContent surface="page" :guard-changes="!isSuccess" :busy="loading" class="max-w-[700px]">
       <DialogHeader>
         <DialogTitle>{{ lang.t('manage.dynamo.createTableTitle') }}</DialogTitle>
       </DialogHeader>
@@ -20,7 +20,7 @@
       </Alert>
 
       <div v-else class="wizard-container">
-        <div class="step-indicators flex items-center mb-6">
+        <div ref="stepHeader" class="step-indicators flex items-center mb-6" aria-live="polite">
           <template v-for="(step, index) in steps" :key="index">
             <div
               :class="[
@@ -60,7 +60,7 @@
           </template>
         </div>
 
-        <ScrollArea class="h-[45vh] pr-4">
+        <ScrollArea class="task-form-scroll h-[45vh] pr-4">
           <Form class="space-y-4">
             <template v-if="currentStep === 0">
               <FormItem
@@ -984,21 +984,23 @@
         >
           {{ lang.t('manage.dynamo.back') }}
         </Button>
-        <Button v-if="isError" variant="destructive" :disabled="loading" @click="handleRetry">
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-          {{ lang.t('dialogOps.retry') }}
-        </Button>
-        <Button
-          v-else-if="currentStep < steps.length - 1 && isIdle"
-          :disabled="loading || !canProceed"
-          @click="nextStep"
-        >
-          {{ lang.t('manage.dynamo.next') }}
-        </Button>
-        <Button v-else-if="isIdle" :disabled="loading || !canProceed" @click="handleConfirm">
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-          {{ lang.t('manage.dynamo.createTable') }}
-        </Button>
+        <TaskAction>
+          <Button v-if="isError" variant="destructive" :disabled="loading" @click="handleRetry">
+            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+            {{ lang.t('dialogOps.retry') }}
+          </Button>
+          <Button
+            v-else-if="currentStep < steps.length - 1 && isIdle"
+            :disabled="loading || !canProceed"
+            @click="nextStep"
+          >
+            {{ lang.t('manage.dynamo.next') }}
+          </Button>
+          <Button v-else-if="isIdle" :disabled="loading || !canProceed" @click="handleConfirm">
+            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+            {{ lang.t('manage.dynamo.createTable') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
@@ -1013,6 +1015,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  TaskAction,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1085,6 +1088,17 @@ const encryptionOptions = computed(() => [
 ]);
 
 const currentStep = ref(0);
+let closeTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(closeTimer));
+const stepHeader = ref<HTMLElement>();
+watch(
+  currentStep,
+  () => {
+    const el = stepHeader.value;
+    if (el?.closest('[data-mobile-surface="page"]')) el.scrollIntoView({ block: 'start' });
+  },
+  { flush: 'post' },
+);
 const loading = ref(false);
 const { message, isIdle, isSuccess, isError, succeed, fail, reset } = useDialogResult();
 const errors = reactive({
@@ -1152,6 +1166,7 @@ watch(
   () => props.show,
   newVal => {
     if (newVal) {
+      clearTimeout(closeTimer);
       currentStep.value = 0;
       reset();
       loading.value = false;
@@ -1333,6 +1348,7 @@ const handleRetry = async () => {
 };
 
 const handleConfirm = async () => {
+  if (loading.value || isSuccess.value) return;
   if (props.connection.type !== DatabaseType.DYNAMODB) return;
 
   validateTableName();
@@ -1425,9 +1441,9 @@ const handleConfirm = async () => {
 
     succeed();
 
-    setTimeout(() => {
+    emit('created', result.tableName);
+    closeTimer = setTimeout(() => {
       emit('update:show', false);
-      emit('created', result.tableName);
     }, SUCCESS_MESSAGE_DELAY);
   } catch (error: unknown) {
     const elapsed = Date.now() - startTime;
@@ -1444,6 +1460,34 @@ const handleConfirm = async () => {
 </script>
 
 <style scoped>
+[data-mobile-surface='page'] .task-form-scroll {
+  height: auto;
+  max-height: none;
+  padding-right: 0;
+}
+[data-mobile-surface='page'] .task-form-scroll :deep([data-radix-scroll-area-viewport] > div) {
+  display: block !important;
+}
+
+[data-mobile-surface='page'] .step-indicators {
+  margin-bottom: 16px;
+  gap: 6px;
+}
+[data-mobile-surface='page'] .step-indicator.active {
+  min-width: 0;
+  flex-shrink: 1;
+}
+[data-mobile-surface='page'] .step-indicator:not(.active) .step-label,
+[data-mobile-surface='page'] .step-indicators > .h-px {
+  display: none;
+}
+[data-mobile-surface='page'] .step-circle {
+  flex: none;
+}
+[data-mobile-surface='page'] .wizard-container {
+  max-width: 100%;
+}
+
 .wizard-container {
   min-height: 300px;
 }

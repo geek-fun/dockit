@@ -11,6 +11,7 @@
               class="sidebar-toggle-btn text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
               :aria-expanded="sidebarOpen"
               aria-controls="data-studio-sidebar"
+              :data-navigation-back="compactTouch && sidebarOpen ? '' : undefined"
               :aria-label="sidebarLabel"
               @click="dataStudioStore.toggleSidebar()"
             >
@@ -24,7 +25,7 @@
           <TooltipContent side="bottom">{{ sidebarLabel }}</TooltipContent>
         </Tooltip>
 
-        <div class="flex-1 h-full min-w-1" data-tauri-drag-region />
+        <div class="flex-1 h-full min-w-1" :data-tauri-drag-region="isMobile ? undefined : ''" />
 
         <div class="flex shrink-0 gap-0.5 items-center">
           <Tooltip>
@@ -46,50 +47,52 @@
             </TooltipTrigger>
             <TooltipContent side="bottom">{{ $t('dataStudio.history.search') }}</TooltipContent>
           </Tooltip>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                class="text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
-                :class="
-                  !canNavigateBack &&
-                  'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-muted-foreground'
-                "
-                :aria-label="$t('dataStudio.history.back')"
-                :aria-disabled="!canNavigateBack || undefined"
-                @click="goBack"
-              >
-                <span aria-hidden="true" class="i-lucide-chevron-left h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {{ $t('dataStudio.history.back') }} ({{ backShortcut }})
-            </TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                class="text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
-                :class="
-                  !canNavigateForward &&
-                  'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-muted-foreground'
-                "
-                :aria-label="$t('dataStudio.history.forward')"
-                :aria-disabled="!canNavigateForward || undefined"
-                @click="goForward"
-              >
-                <span aria-hidden="true" class="i-lucide-chevron-right h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {{ $t('dataStudio.history.forward') }} ({{ forwardShortcut }})
-            </TooltipContent>
-          </Tooltip>
+          <Teleport defer to="#studio-navigation" :disabled="!compactTouch">
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
+                  :class="
+                    !canNavigateBack &&
+                    'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-muted-foreground'
+                  "
+                  :aria-label="$t('dataStudio.history.back')"
+                  :aria-disabled="!canNavigateBack || undefined"
+                  @click="goBack"
+                >
+                  <span aria-hidden="true" class="i-lucide-chevron-left h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {{ $t('dataStudio.history.back') }} ({{ backShortcut }})
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="text-muted-foreground shrink-0 h-8 w-8 hover:text-foreground"
+                  :class="
+                    !canNavigateForward &&
+                    'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-muted-foreground'
+                  "
+                  :aria-label="$t('dataStudio.history.forward')"
+                  :aria-disabled="!canNavigateForward || undefined"
+                  @click="goForward"
+                >
+                  <span aria-hidden="true" class="i-lucide-chevron-right h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {{ $t('dataStudio.history.forward') }} ({{ forwardShortcut }})
+              </TooltipContent>
+            </Tooltip>
+          </Teleport>
         </div>
       </TooltipProvider>
     </Teleport>
@@ -99,7 +102,7 @@
         <div
           :key="activeSession?.id ?? '__new__'"
           class="top-header-title-wrap"
-          data-tauri-drag-region
+          :data-tauri-drag-region="isMobile ? undefined : ''"
         >
           <Transition name="pin-pop">
             <span
@@ -108,7 +111,11 @@
               class="i-lucide-pin h-3.5 w-3.5 shrink-0 text-muted-foreground"
             />
           </Transition>
-          <h1 class="top-header-title" :title="activeSessionTitle" data-tauri-drag-region>
+          <h1
+            class="top-header-title"
+            :title="activeSessionTitle"
+            :data-tauri-drag-region="isMobile ? undefined : ''"
+          >
             {{ activeSessionTitle }}
           </h1>
         </div>
@@ -149,10 +156,12 @@
         <aside
           id="data-studio-sidebar"
           class="data-studio-sidebar bg-chrome"
+          :class="{ drawer: compactTouch }"
           :aria-hidden="!sidebarOpen"
           :inert="!sidebarOpen || undefined"
           :aria-label="$t('dataStudio.history.sidebarLabel')"
         >
+          <div v-show="compactTouch" id="studio-navigation" class="studio-navigation" />
           <SessionHistoryPanel
             ref="historyPanel"
             :search-open="sidebarSearchOpen"
@@ -169,7 +178,14 @@
           />
         </aside>
 
-        <section class="data-studio-main bg-background">
+        <button
+          v-if="compactTouch && sidebarOpen"
+          type="button"
+          class="drawer-dismiss"
+          :aria-label="sidebarLabel"
+          @click="closeCompactHistory"
+        />
+        <section class="data-studio-main bg-background" :inert="compactTouch && sidebarOpen">
           <!-- Archived conversation banner -->
           <Transition
             name="banner-collapse"
@@ -471,6 +487,8 @@
 </template>
 
 <script setup lang="ts">
+import { compactTouch } from '@/mobile/viewport';
+import { isMobile } from '@/mobile/platform';
 import { isTauri } from '@tauri-apps/api/core';
 import { platform } from '@tauri-apps/plugin-os';
 import { ref, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue';
@@ -769,19 +787,29 @@ const reloadIfIdle = (sessionId: string) => {
   }
 };
 
+const closeCompactHistory = () => {
+  if (compactTouch.value && sidebarOpen.value) {
+    dataStudioStore.setSidebarOpen(false);
+  }
+};
+watch(compactTouch, closeCompactHistory, { immediate: true });
+
 const switchSession = (sessionId: string) => {
+  closeCompactHistory();
   dataStudioStore.setActiveSession(sessionId);
   reloadIfIdle(sessionId);
 };
 
 const goBack = () => {
   if (!canNavigateBack.value) return;
+  closeCompactHistory();
   const targetId = dataStudioStore.navigateBack();
   if (targetId !== undefined) reloadIfIdle(targetId);
 };
 
 const goForward = () => {
   if (!canNavigateForward.value) return;
+  closeCompactHistory();
   const targetId = dataStudioStore.navigateForward();
   if (targetId !== undefined) reloadIfIdle(targetId);
 };
@@ -853,6 +881,7 @@ const unarchiveActive = async () => {
 };
 
 const startNewSession = () => {
+  closeCompactHistory();
   dataStudioStore.setActiveSession('');
 };
 
@@ -954,6 +983,34 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   overflow: hidden;
+}
+
+.data-studio-sidebar.drawer {
+  flex-direction: column;
+  --conversation-sidebar-width: 100%;
+}
+.drawer .data-studio-history {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.studio-navigation {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding-inline: 8px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.studio-navigation button {
+  width: 44px;
+  height: 44px;
+}
+.drawer-dismiss {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  background: hsl(var(--foreground) / 0.15);
 }
 
 .data-studio-history {

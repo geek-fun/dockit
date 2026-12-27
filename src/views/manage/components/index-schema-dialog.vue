@@ -1,6 +1,6 @@
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[800px] h-[78vh] flex flex-col">
+    <DialogContent surface="page" class="sm:max-w-[800px] h-[78vh] flex flex-col">
       <DialogHeader>
         <DialogTitle>
           {{ $t('manage.schema.title') }}
@@ -28,10 +28,12 @@
       </div>
 
       <DialogFooter>
-        <Button size="sm" :disabled="!indexInfo" @click="handleCopy">
-          <span class="i-carbon-copy h-3.5 w-3.5 mr-1.5" />
-          {{ $t('manage.schema.copy') }}
-        </Button>
+        <TaskAction>
+          <Button size="sm" :disabled="!indexInfo" @click="handleCopy">
+            <span class="i-carbon-copy h-3.5 w-3.5 mr-1.5" />
+            {{ $t('manage.schema.copy') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
@@ -46,6 +48,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  TaskAction,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -241,5 +244,14 @@ onUnmounted(() => {
   border: 1px solid hsl(var(--border));
   border-radius: 0.375rem;
   overflow: hidden;
+}
+
+[data-mobile-surface='page'] .schema-editor {
+  min-height: 120px;
+}
+[data-mobile-surface='page'] .schema-body [role='tablist'] {
+  max-width: 100%;
+  overflow: auto;
+  flex-shrink: 0;
 }
 </style>

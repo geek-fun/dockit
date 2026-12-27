@@ -26,7 +26,10 @@ impl ConnectionResolver {
     /// { "id": 42, "type": "ELASTICSEARCH", "host": "...", "port": 9200,
     ///   "authType": "basic", "username": "...", "password": "...", ... }
     /// ```
-    pub fn resolve(app: &AppHandle, connection_id: &str) -> Result<Value, String> {
+    pub fn resolve<R: tauri::Runtime>(
+        app: &AppHandle<R>,
+        connection_id: &str,
+    ) -> Result<Value, String> {
         let store = app
             .store(".store.dat")
             .map_err(|e| format!("Failed to open store: {}", e))?;
@@ -37,13 +40,13 @@ impl ConnectionResolver {
             .and_then(|v| v.as_array().cloned())
             .ok_or_else(|| "No connections found in store".to_string())?;
 
-        let id: i64 = connection_id
-            .parse()
-            .map_err(|_| format!("Invalid connection_id: {}", connection_id))?;
-
         let connection = all_connections
             .into_iter()
-            .find(|c| c.get("id").and_then(|v| v.as_i64()) == Some(id))
+            .find(|c| match &c["id"] {
+                Value::String(s) => s == connection_id,
+                Value::Number(n) => n.to_string() == connection_id,
+                _ => false,
+            })
             .ok_or_else(|| {
                 format!(
                     "Connection '{}' not found in store. Save or reconnect the connection in DocKit before using it.",
@@ -64,6 +67,32 @@ fn normalize_config(connection: Value) -> Result<Value, String> {
         .ok_or_else(|| "Connection missing 'type' field".to_string())?
         .to_string();
 
+    let mut metadata = serde_json::Map::new();
+    for key in [
+        "name",
+        "environment",
+        "environmentLabel",
+        "readOnly",
+        "protectedMode",
+        "revision",
+    ] {
+        if let Some(value) = connection.get(key) {
+            metadata.insert(key.to_owned(), value.clone());
+        }
+    }
+    if let Some(id) = connection
+        .get("id")
+        .filter(|v| v.is_number() || v.is_string())
+    {
+        metadata.insert(
+            "connectionId".into(),
+            Value::String(
+                id.as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| id.to_string()),
+            ),
+        );
+    }
     let mut config = match db_type.as_str() {
         "ELASTICSEARCH" | "OPENSEARCH" | "EASYSEARCH" => normalize_es(connection),
         "DYNAMODB" => normalize_dynamo(connection)?,
@@ -75,6 +104,7 @@ fn normalize_config(connection: Value) -> Result<Value, String> {
     // force_port_forward_for) can scope DynamoDB-only behavior explicitly
     // instead of inferring it from the config shape.
     if let Some(obj) = config.as_object_mut() {
+        obj.extend(metadata);
         obj.insert("type".to_string(), Value::String(db_type));
     }
     Ok(config)
@@ -83,24 +113,38 @@ fn normalize_config(connection: Value) -> Result<Value, String> {
 fn normalize_es(conn: Value) -> Value {
     let mut config = serde_json::Map::new();
     if let Some(v) = conn.get("host").and_then(|v| v.as_str()) {
-        let trimmed = v.trim();
-        // Preserve URL scheme separately — sslCertVerification controls cert
-        // verification only, not http vs https. Host is stored bare for SSH.
-        if trimmed.starts_with("https://") {
-            config.insert("protocol".to_string(), Value::String("https".to_string()));
-        } else if trimmed.starts_with("http://") {
-            config.insert("protocol".to_string(), Value::String("http".to_string()));
+        let (scheme, host) = super::es::split_host(v);
+        if let Some(scheme) = scheme {
+            config.insert("protocol".into(), Value::String(scheme.into()));
         }
-        let clean = trimmed
-            .trim_start_matches("http://")
-            .trim_start_matches("https://");
-        config.insert("host".to_string(), Value::String(clean.to_string()));
+        config.insert(
+            "host".into(),
+            Value::String(if conn["authType"] == "aws" {
+                host.to_ascii_lowercase()
+            } else {
+                host.into()
+            }),
+        );
     }
     if let Some(v) = conn.get("port") {
         config.insert("port".to_string(), v.clone());
     }
     if let Some(v) = conn.get("authType").and_then(|v| v.as_str()) {
         config.insert("authType".to_string(), Value::String(v.to_string()));
+    }
+    if conn["authType"] == "aws" {
+        for key in [
+            "auth",
+            "region",
+            "awsService",
+            "collectionName",
+            "collectionId",
+            "targetIndex",
+        ] {
+            if let Some(value) = conn.get(key) {
+                config.insert(key.into(), value.clone());
+            }
+        }
     }
     if let Some(v) = conn.get("username").and_then(|v| v.as_str()) {
         config.insert("username".to_string(), Value::String(v.to_string()));
@@ -150,8 +194,21 @@ fn normalize_dynamo(conn: Value) -> Result<Value, String> {
         }
     }
 
+    if let Some(filter) = conn.get("tableFilter") {
+        config.insert("tableFilter".into(), filter.clone());
+    }
+    if config
+        .get("region")
+        .and_then(Value::as_str)
+        .is_none_or(str::is_empty)
+    {
+        if let Some(region) = conn.pointer("/auth/region").and_then(Value::as_str) {
+            config.insert("region".into(), Value::String(region.to_owned()));
+        }
+    }
     // DynamoDB auth is nested: { kind, accessKeyId, secretAccessKey, sessionToken, profileName }
     if let Some(auth) = conn.get("auth").and_then(|v| v.as_object()) {
+        config.insert("auth".into(), Value::Object(auth.clone()));
         if let Some(kind) = auth.get("kind").and_then(|v| v.as_str()) {
             config.insert("authKind".to_string(), Value::String(kind.to_string()));
             match kind {
@@ -206,6 +263,7 @@ fn normalize_mongo(conn: Value) -> Value {
 
     // MongoDB auth is nested: { kind, username, password, authSource, authMechanism, uri }
     if let Some(auth) = conn.get("auth").and_then(|v| v.as_object()) {
+        config.insert("auth".into(), Value::Object(auth.clone()));
         if let Some(kind) = auth.get("kind").and_then(|v| v.as_str()) {
             config.insert("authKind".to_string(), Value::String(kind.to_string()));
             match kind {

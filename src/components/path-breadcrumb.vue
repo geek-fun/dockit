@@ -1,7 +1,7 @@
 <template>
-  <div class="tool-bar-path-breadcrumb">
+  <div ref="container" class="tool-bar-path-breadcrumb" :class="{ touch: isMobile }">
     <template v-if="props.clickable && breadCrumbPath">
-      <template v-for="(path, index) in breadCrumbPath?.split('/')" :key="index">
+      <template v-for="(path, index) in segments" :key="index">
         <span v-if="index !== 0" class="breadcrumb-separator">/</span>
         <span
           class="breadcrumb-item clickable"
@@ -17,7 +17,7 @@
       </template>
     </template>
     <template v-else>
-      <template v-for="(path, index) in breadCrumbPath?.split('/')" :key="index">
+      <template v-for="(path, index) in segments" :key="index">
         <span v-if="index !== 0" class="breadcrumb-separator">/</span>
         <span class="breadcrumb-item">
           {{ path }}
@@ -28,6 +28,8 @@
 </template>
 
 <script setup lang="ts">
+import { computed, watch, ref } from 'vue';
+import { isMobile } from '@/mobile/platform';
 import { useFileStore } from '../store';
 import { storeToRefs } from 'pinia';
 import { CustomError } from '../common';
@@ -37,16 +39,25 @@ const fileStore = useFileStore();
 const { changeDirectory } = fileStore;
 const { breadCrumbPath } = storeToRefs(fileStore);
 
+const segments = computed(() => {
+  const parts = breadCrumbPath.value.split('/');
+  const start = parts.indexOf('.dockit');
+  return isMobile && start >= 0 ? parts.slice(start) : parts;
+});
+const container = ref<HTMLElement>();
+watch(
+  segments,
+  () => {
+    if (isMobile && container.value) container.value.scrollLeft = container.value.scrollWidth;
+  },
+  { flush: 'post' },
+);
 const props = defineProps({ clickable: { type: Boolean, default: true } });
 
 const message = useMessageService();
 
 const handleBreadcrumb = async (index: number) => {
-  const subPath = breadCrumbPath?.value
-    ?.split('/')
-    .splice(0, index + 1)
-    .join('/');
-
+  const subPath = segments.value.slice(0, index + 1).join('/') || '/';
   try {
     await changeDirectory(subPath);
   } catch (error) {
@@ -90,11 +101,21 @@ const handleBreadcrumb = async (index: number) => {
 
 .breadcrumb-separator {
   margin: 0 4px;
-  color: var(--foreground);
+  color: hsl(var(--foreground));
   opacity: 0.5;
 }
 
 .breadcrumb-icon {
   margin-right: 4px;
+}
+.touch .breadcrumb-item {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 4px;
+  justify-content: center;
+  font-size: var(--font-size-body);
+}
+.touch .breadcrumb-item:last-child {
+  font-weight: 600;
 }
 </style>

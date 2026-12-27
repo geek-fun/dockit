@@ -807,6 +807,8 @@ watch(searchText, () => {
 
 <style scoped>
 .docs-browser-body {
+  container-type: inline-size;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -877,5 +879,33 @@ watch(searchText, () => {
 
 .json-preview:hover {
   color: hsl(var(--primary));
+}
+
+@container (max-width:620px) {
+  .docs-search-row {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+  }
+  .docs-search-row > [role='combobox'] {
+    width: clamp(90px, 35%, 160px);
+  }
+  .docs-search-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .docs-search-actions button {
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+[data-mobile-surface='page'] .docs-browser-body {
+  flex: 1;
+  min-height: 200px;
+}
+:global(.touch-app .docs-search-row :is(button, input)) {
+  min-height: 44px;
 }
 </style>

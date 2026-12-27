@@ -102,7 +102,7 @@ export const formatQDSL = (
   });
 
   const bulkAction = searchTokens.find(
-    ({ path, position }) => path.includes('_bulk') && position.startLineNumber === startLineNumber,
+    ({ path, position }) => isNdjsonPath(path) && position.startLineNumber === startLineNumber,
   );
   if (!bulkAction) {
     return jsonify.string5(jsonify.parse5(content), null, 2);
@@ -115,13 +115,16 @@ const replaceTripleQuotes = (value: string) =>
   value
     .replace(/'''(.*?)'''/gs, (_, match) => jsonify.stringify(match))
     .replace(/"""(.*?)"""/gs, (_, match) => jsonify.stringify(match));
+const isNdjsonPath = (path: string): boolean =>
+  /(?:^|\/)(?:_bulk|_msearch(?:\/template)?)\/?(?:\?|$)/.test(path);
+
 const replaceComments = (value: string) =>
   value.replace(/((['"]).*?\2)|\/\/.*$/gm, (match, quoted) => (quoted ? match : '')).trim();
 
 export const transformQDSL = ({ path, qdsl }: Pick<SearchAction, 'path' | 'qdsl'>) => {
   try {
     const puredDsl = replaceTripleQuotes(replaceComments(qdsl));
-    const bulkAction = path.includes('_bulk');
+    const bulkAction = isNdjsonPath(path);
     if (bulkAction) {
       const bulkQdsl = puredDsl
         .split('\n')

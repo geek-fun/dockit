@@ -295,7 +295,9 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
   const isLoading = computed(
     () =>
       activeSession.value?.status === 'running' ||
-      activeSession.value?.status === 'waiting_confirmation',
+      activeSession.value?.status === 'waiting_confirmation' ||
+      (!!activeSession.value &&
+        dataStudioStore.getSessionProgress(activeSession.value.id)?.phase === 'preparing'),
   );
   const error = computed(
     () =>
@@ -307,9 +309,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
   let contextSettingsRequest = 0;
 
   const getSessionModelId = (sessionId: string | undefined): string | null | undefined =>
-    config.feature === 'dataStudio'
-      ? dataStudioStore.sessions?.find(session => session.id === sessionId)?.model_id
-      : undefined;
+    dataStudioStore.sessions?.find(session => session.id === sessionId)?.model_id;
 
   const isSessionOpen = (sessionId: string | undefined): boolean =>
     dataStudioStore.sessions?.find(session => session.id === sessionId)?.archived_at == null;
@@ -330,7 +330,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
       )
         return;
       lastSettings.value = {
-        provider: provider.apiCompatibility,
+        provider: provider.kind || provider.apiCompatibility,
         apiCompatibility: provider.apiCompatibility,
         model: model.label,
         apiKey: provider.apiKey ?? '',
@@ -381,7 +381,9 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
         Object.values(connections).every(connection =>
           aiContext.readableConnectionIds.includes(String(connection.connectionId)),
         );
-      const schema = canReadContext ? context?.schema : undefined;
+      const schema = [aiContext.schema, canReadContext ? context?.schema : undefined]
+        .filter(Boolean)
+        .join('\n');
 
       const base = buildSystemPrompt({
         schema,
@@ -419,7 +421,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
       });
 
       const settings: Record<string, unknown> = {
-        provider: provider.apiCompatibility,
+        provider: provider.kind || provider.apiCompatibility,
         apiCompatibility: provider.apiCompatibility,
         model: model.label,
         apiKey: provider.apiKey ?? '',
@@ -474,7 +476,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
 
     const sessionId = await config.sessionStore.getOrCreateSession();
     const rawSession = dataStudioStore.sessions?.find(s => s.id === sessionId);
-    if (!isSessionOpen(sessionId)) return;
+    if (!isSessionOpen(sessionId) || isLoading.value) return;
 
     dataStudioStore.clearSessionError(sessionId);
     config.sessionStore.clearSessionStop?.(sessionId);
@@ -633,9 +635,16 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
   const cancelSession = async () => {
     const session = activeSession.value;
     if (!session) return;
-    await invokeCancelAgentLoop(session.id).catch(() => undefined);
-    config.sessionStore.setSessionStatus(session.id, 'idle');
-    dataStudioStore.clearSessionError(session.id);
+    config.sessionStore.clearSessionStop?.(session.id);
+    if (!isLoading.value) return;
+    if (dataStudioStore.getSessionProgress(session.id)?.phase === 'preparing') {
+      config.sessionStore.setSessionStatus(session.id, 'idle');
+    }
+    try {
+      await invokeCancelAgentLoop(session.id);
+    } catch (error) {
+      dataStudioStore.setSessionError(session.id, String(error));
+    }
   };
 
   const clearChat = async () => {

@@ -4,7 +4,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onUnmounted } from 'vue';
+import { ref, watch, onUnmounted, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import MarkdownIt from 'markdown-it';
 import taskLists from 'markdown-it-task-lists';
@@ -110,8 +110,28 @@ const handleActionClick = (e: MouseEvent) => {
       navigator.clipboard.writeText(decoded);
       message.success(t('aside.chatBotCodeCopied'));
     } else if (action === 'insert') {
+      const panel = tabStore.activePanel;
+      if (
+        !panel.id ||
+        !document.querySelector('.workspace-strip') ||
+        ['DYNAMO_EDITOR_UI', 'DYNAMO_EDITOR_CREATE_ITEM', 'ES_EDITOR_BROWSE'].includes(
+          panel.editorType ?? '',
+        )
+      ) {
+        message.warning(t('workspace.noEditor'));
+        return;
+      }
       tabStore.setPendingInsertQuery(decoded);
-      message.success(t('aside.chatBotCodeInserted'));
+      const token = tabStore.pendingInsertToken;
+      void nextTick(() => {
+        if (token !== tabStore.pendingInsertToken) return;
+        if (!tabStore.pendingInsertQuery && tabStore.activePanel === panel)
+          message.success(t('aside.chatBotCodeInserted'));
+        else {
+          tabStore.clearPendingInsertQuery();
+          message.warning(t('workspace.noEditor'));
+        }
+      });
     }
   } catch (_e) {
     // decode failed

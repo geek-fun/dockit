@@ -120,10 +120,10 @@
               @click="handleManage"
             >
               <span class="i-carbon-launch mr-2 h-3.5 w-3.5" />
-              {{ $t('plan.nav.manage') }}
+              {{ $t(isMobile ? 'mobileAccount.manage' : 'plan.nav.manage') }}
             </Button>
             <Button
-              v-if="!entitlementStore.isLocalUltimate"
+              v-if="!isMobile && !entitlementStore.isLocalUltimate"
               size="sm"
               class="w-full user-upgrade-cta"
               :disabled="isBusy"
@@ -147,7 +147,7 @@
 
         <div v-else class="user-panel-actions">
           <Button size="sm" class="w-full" @click="handleStartFree">
-            {{ $t('plan.upgrade.startFree') }}
+            {{ $t(isMobile ? 'mobileAccount.register' : 'plan.upgrade.startFree') }}
           </Button>
           <Button variant="outline" size="sm" class="w-full" @click="handleLogin">
             {{ $t('plan.section.loginLink') }}
@@ -159,6 +159,7 @@
 </template>
 
 <script lang="ts" setup>
+import { isMobile } from '@/mobile/platform';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';

@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { cloneDeep, omit } from 'lodash';
+import { cloneDeep } from 'lodash';
 import { DynamoDBConnection, findTable, useConnectionStore } from './connectionStore.ts';
 import { DynamoIndexOrTableOption } from './tabStore.ts';
 import { dynamoApi } from '../datasources';
@@ -11,12 +11,16 @@ const resetPagination = {
   showSizePicker: true,
 };
 
+type FilterItem = { key: string; value: string; value2?: string; type?: string; operator: string };
+
 type DynamoInput = {
   tableName: string;
   index?: string;
   partitionKey?: string;
   sortKey?: string;
-  filters?: Array<{ key: string; value: string; operator: string }>;
+  sortOperator?: string;
+  sortEnd?: string;
+  filters?: FilterItem[];
 };
 
 type DynamoColumn = {
@@ -29,7 +33,9 @@ type UiQueryFormState = {
   index: string | null;
   partitionKey: string | null;
   sortKey: string | null;
-  formFilterItems: Array<{ key: string; value: string; operator: string }>;
+  sortOperator?: string;
+  sortEnd?: string;
+  formFilterItems: FilterItem[];
   selectedIndexOrTable?: DynamoIndexOrTableOption;
 };
 
@@ -37,6 +43,7 @@ const defaultUiQueryForm: UiQueryFormState = {
   index: null,
   partitionKey: null,
   sortKey: null,
+  sortOperator: '=',
   formFilterItems: [],
   selectedIndexOrTable: undefined,
 };
@@ -68,96 +75,157 @@ const dropDeletedRows = (
   };
 };
 
-export const useDbDataStore = defineStore('dbDataStore', {
-  state: (): {
-    dynamoData: {
-      connection: DynamoDBConnection;
-      uiQueryForm: UiQueryFormState;
-      queryData: {
-        showResultPanel: boolean;
-        columns: Array<DynamoColumn>;
-        data: Array<Record<string, unknown>> | undefined;
-        attributeTypes?: Record<string, string>[];
-        pagination: {
-          page: number;
-          pageSize: number;
-          pageCount: number;
-          showSizePicker: boolean;
-        };
-        queryInput?: DynamoInput;
-        queryBody: string;
-        lastEvaluatedKeys: Array<Record<string, any>>;
-      };
-      partiqlData: {
-        showResultPanel: boolean;
-        errorMessage: string | null;
-        columns: Array<DynamoColumn>;
-        data: Array<Record<string, unknown>>;
-        attributeTypes?: Record<string, string>[];
-        count: number;
-        nextToken: string | null;
-        lastExecutedStatement: string | null;
-      };
+type DynamoData = {
+  connection: DynamoDBConnection;
+  uiQueryForm: UiQueryFormState;
+  queryData: {
+    errorMessage?: string | null;
+    stats?: { returned: number; evaluated: number; capacity?: number | null };
+    requestId?: number;
+    running?: boolean;
+    showResultPanel: boolean;
+    columns: Array<DynamoColumn>;
+    data: Array<Record<string, unknown>> | undefined;
+    attributeTypes?: Record<string, string>[];
+    pagination: {
+      page: number;
+      pageSize: number;
+      pageCount: number;
+      showSizePicker: boolean;
     };
-  } => ({
-    dynamoData: {
-      connection: {} as DynamoDBConnection,
-      uiQueryForm: cloneDeep(defaultUiQueryForm),
-      queryData: {
-        showResultPanel: false,
-        columns: [],
-        data: undefined,
-        pagination: cloneDeep(resetPagination),
-        queryInput: undefined,
-        queryBody: '',
-        lastEvaluatedKeys: [],
-      },
-      partiqlData: {
-        showResultPanel: false,
-        errorMessage: null,
-        columns: [],
-        data: [],
-        count: 0,
-        nextToken: null,
-        lastExecutedStatement: null,
-      },
-    },
-  }),
-  persist: {
-    // Persist only the query form (user's last selection) — NOT result data.
-    // Result panels must start empty on each visit; persisting queryData /
-    // partiqlData would resurrect stale rows the user never queried this
-    // session (e.g. after a failed connection or a table switch).
-    pick: ['dynamoData.uiQueryForm'],
-  },
+    queryInput?: DynamoInput;
+    queryBody: string;
+    lastEvaluatedKeys: Array<Record<string, any>>;
+  };
+  partiqlData: {
+    requestId?: number;
+    running?: boolean;
+    showResultPanel: boolean;
+    errorMessage: string | null;
+    columns: Array<DynamoColumn>;
+    data: Array<Record<string, unknown>>;
+    attributeTypes?: Record<string, string>[];
+    count: number;
+    nextToken: string | null;
+    lastExecutedStatement: string | null;
+    target?: string;
+  };
+};
 
+const targetKey = (connection: DynamoDBConnection, table?: string) =>
+  JSON.stringify([connection.id, connection.revision, table]);
+const freshDynamoData = (): DynamoData => ({
+  connection: {} as DynamoDBConnection,
+  uiQueryForm: cloneDeep(defaultUiQueryForm),
+  queryData: {
+    showResultPanel: false,
+    columns: [],
+    data: undefined,
+    pagination: cloneDeep(resetPagination),
+    queryInput: undefined,
+    queryBody: '',
+    lastEvaluatedKeys: [],
+  },
+  partiqlData: {
+    showResultPanel: false,
+    errorMessage: null,
+    columns: [],
+    data: [],
+    count: 0,
+    nextToken: null,
+    lastExecutedStatement: null,
+  },
+});
+
+const describeFailure = (error: unknown): string => {
+  if (error && typeof error === 'object' && 'details' in error && error.details)
+    return String(error.details);
+  return error instanceof Error ? error.message : String(error);
+};
+
+type Binding = { key: string; data: DynamoData };
+type Panel = { id?: number; running?: boolean };
+const panelData = new WeakMap<Panel, Binding>();
+const bindings = new WeakMap<object, Panel>();
+
+// Pending work belongs to one target on one tab, even when another tab is showing.
+const requestOwner = (store: object, data: DynamoData) => {
+  const panel = bindings.get(store);
+  const current = () => !panel || panelData.get(panel)?.data === data;
+  const syncRunning = () => {
+    if (!panel || !current()) return;
+    const running = Boolean(data.partiqlData.running || data.queryData.running);
+    panel.running = running;
+  };
+  return { current, syncRunning };
+};
+
+export const useDbDataStore = defineStore('dbDataStore', {
+  state: () => ({ dynamoData: freshDynamoData() }),
   actions: {
+    bindDynamoPanel(panel: Panel, connection: DynamoDBConnection, table?: string) {
+      const key = targetKey(connection, table);
+      const saved = panelData.get(panel);
+      if (bindings.get(this) === panel && saved?.key === key && saved.data === this.dynamoData)
+        return;
+      this.dynamoData = saved?.key === key ? saved.data : freshDynamoData();
+      bindings.set(this, panel);
+      panelData.set(panel, { key, data: this.dynamoData });
+      requestOwner(this, this.dynamoData).syncRunning();
+    },
+    releaseDynamoPanel() {
+      if (!bindings.delete(this)) return;
+      this.dynamoData = freshDynamoData();
+    },
     async getDynamoData(
       connection: DynamoDBConnection,
       queryInput: DynamoInput,
       requestedPage?: { page: number; pageSize: number },
     ): Promise<void> {
-      this.dynamoData.connection = connection;
-
       const { getDynamoIndexOrTableOption, queryTable } = useConnectionStore();
-
-      const { tableName } = queryInput;
-      const { partitionKey, sortKey } = queryInput;
-      const indices = getDynamoIndexOrTableOption(connection, tableName);
-      const { partitionKeyName, sortKeyName, label, value } = indices.find(
+      const { tableName, partitionKey, sortKey, sortOperator, sortEnd } = queryInput;
+      const selected = getDynamoIndexOrTableOption(connection, tableName).find(
         item => item.label === queryInput.index,
-      ) as DynamoIndexOrTableOption;
-
+      );
+      if (!selected) throw new Error('Select a table or index for this connection');
+      const { partitionKeyName, partitionKeyType, sortKeyName, sortKeyType, label, value } =
+        selected;
+      if (sortKey && (!partitionKey || !sortKeyName))
+        throw new Error('Sort conditions require a partition key');
       const queryParams = {
         tableName,
         indexName: label.startsWith('Table - ') ? null : (value ?? null),
-        partitionKey: { name: partitionKeyName, value: partitionKey },
-        sortKey: sortKeyName && sortKey ? { name: sortKeyName, value: sortKey } : undefined,
-        filters: queryInput.filters?.filter(f => f.key && f.operator),
+        partitionKey: { name: partitionKeyName, type: partitionKeyType, value: partitionKey },
+        sortKey:
+          sortKeyName && sortKey
+            ? {
+                name: sortKeyName,
+                type: sortKeyType,
+                operator: sortOperator ?? '=',
+                value: sortKey,
+                value2: sortOperator === 'between' ? sortEnd : undefined,
+              }
+            : undefined,
+        filters: queryInput.filters?.map(({ key, operator, type, value, value2 }) =>
+          ['attribute_exists', 'attribute_not_exists'].includes(operator)
+            ? { key, operator }
+            : {
+                key,
+                operator,
+                type: type === 'auto' ? undefined : type,
+                value,
+                value2: operator === 'between' ? value2 : undefined,
+              },
+        ),
       };
-
-      const queryStr = JSON.stringify(omit(queryParams, ['limit', 'exclusiveStartKey']));
-
+      const queryStr = JSON.stringify([
+        connection.id,
+        connection.revision,
+        connection.region,
+        connection.endpointUrl,
+        queryParams,
+      ]);
+      this.dynamoData.connection = connection;
       if (this.dynamoData.queryData.queryBody !== queryStr) {
         this.dynamoData.queryData = {
           showResultPanel: false,
@@ -171,67 +239,91 @@ export const useDbDataStore = defineStore('dbDataStore', {
       }
 
       const queryData = this.dynamoData.queryData;
+      const requestId = (queryData.requestId ?? 0) + 1;
+      queryData.requestId = requestId;
       const { page, pageSize } = requestedPage ?? queryData.pagination;
       const cursors = pageSize === queryData.pagination.pageSize ? queryData.lastEvaluatedKeys : [];
-      const data = await queryTable(connection, {
-        ...queryParams,
-        limit: pageSize,
-        exclusiveStartKey: cursors[page - 1],
-      });
-      if (queryData !== this.dynamoData.queryData) return;
-
-      const columnsSet = new Set<string>();
-      data.items.forEach(item => {
-        Object.keys(item).forEach(key => {
-          columnsSet.add(key);
-        });
-      });
-
-      const columnsData = data.items.map(item => {
-        const row: Record<string, unknown> = {};
-        columnsSet.forEach(key => {
-          row[key] = item[key];
-        });
-        return row;
-      });
-
-      const primaryColumn = {
-        title: 'Primary Key',
-        key: 'primaryKey',
-        children: [
-          {
-            title: `${partitionKeyName}(PK)`,
-            key: `${partitionKeyName}`,
-            ellipsis: { tooltip: false },
-          },
-          sortKeyName
-            ? { title: `${sortKeyName}(SK)`, key: `${sortKeyName}`, ellipsis: { tooltip: false } }
-            : undefined,
-        ].filter(Boolean) as Array<{
-          title: string;
-          key: string;
-          ellipsis?: { tooltip: boolean };
-        }>,
-      };
-      const columns: Array<DynamoColumn> = Array.from(columnsSet)
-        .filter(column => column !== partitionKeyName && column !== sortKeyName)
-        .map(column => ({ title: column, key: column, ellipsis: { tooltip: true } }));
-      columns.unshift(primaryColumn);
-
-      const nextCursors = cursors.slice(0, page);
-      if (data.last_evaluated_key) nextCursors[page] = data.last_evaluated_key;
-      queryData.columns = columns;
-      queryData.data = columnsData;
-      queryData.attributeTypes = data.attribute_types;
-      queryData.lastEvaluatedKeys = nextCursors;
-      queryData.pagination = {
-        ...queryData.pagination,
-        page,
-        pageSize,
-        pageCount: Math.max(1, nextCursors.length),
-      };
-      queryData.queryInput = queryInput;
+      const target = this.dynamoData;
+      const owner = requestOwner(this, target);
+      const current = () =>
+        owner.current() && target.queryData === queryData && queryData.requestId === requestId;
+      queryData.running = true;
       queryData.showResultPanel = true;
+      queryData.errorMessage = null;
+      owner.syncRunning();
+      try {
+        const data = await queryTable(connection, {
+          ...queryParams,
+          limit: pageSize,
+          exclusiveStartKey: cursors[page - 1],
+        });
+        if (!current()) return;
+
+        const columnsSet = new Set<string>();
+        data.items.forEach(item => {
+          Object.keys(item).forEach(key => {
+            columnsSet.add(key);
+          });
+        });
+
+        const columnsData = data.items.map(item => {
+          const row: Record<string, unknown> = {};
+          columnsSet.forEach(key => {
+            row[key] = item[key];
+          });
+          return row;
+        });
+
+        const primaryColumn = {
+          title: 'Primary Key',
+          key: 'primaryKey',
+          children: [
+            {
+              title: `${partitionKeyName}(PK)`,
+              key: `${partitionKeyName}`,
+              ellipsis: { tooltip: false },
+            },
+            sortKeyName
+              ? { title: `${sortKeyName}(SK)`, key: `${sortKeyName}`, ellipsis: { tooltip: false } }
+              : undefined,
+          ].filter(Boolean) as Array<{
+            title: string;
+            key: string;
+            ellipsis?: { tooltip: boolean };
+          }>,
+        };
+        const columns: Array<DynamoColumn> = Array.from(columnsSet)
+          .filter(column => column !== partitionKeyName && column !== sortKeyName)
+          .map(column => ({ title: column, key: column, ellipsis: { tooltip: true } }));
+        columns.unshift(primaryColumn);
+
+        const nextCursors = cursors.slice(0, page);
+        if (data.last_evaluated_key) nextCursors[page] = data.last_evaluated_key;
+        queryData.columns = columns;
+        queryData.data = columnsData;
+        queryData.attributeTypes = data.attribute_types;
+        queryData.stats = {
+          returned: data.count,
+          evaluated: data.scanned_count,
+          capacity: data.consumed_capacity,
+        };
+        queryData.lastEvaluatedKeys = nextCursors;
+        queryData.pagination = {
+          ...queryData.pagination,
+          page,
+          pageSize,
+          pageCount: Math.max(1, nextCursors.length),
+        };
+        queryData.queryInput = cloneDeep(queryInput);
+      } catch (error) {
+        if (current() && !requestedPage) queryData.errorMessage = describeFailure(error);
+        throw error;
+      } finally {
+        if (current()) {
+          queryData.running = false;
+          owner.syncRunning();
+        }
+      }
     },
 
     async changePage(page: number) {
@@ -251,29 +343,9 @@ export const useDbDataStore = defineStore('dbDataStore', {
       }
     },
 
-    resetDynamoData() {
-      this.dynamoData = {
-        connection: {} as DynamoDBConnection,
-        uiQueryForm: cloneDeep(defaultUiQueryForm),
-        queryData: {
-          showResultPanel: false,
-          columns: [],
-          data: undefined,
-          pagination: cloneDeep(resetPagination),
-          queryInput: undefined,
-          queryBody: '',
-          lastEvaluatedKeys: [],
-        },
-        partiqlData: {
-          showResultPanel: false,
-          errorMessage: null,
-          columns: [],
-          data: [],
-          count: 0,
-          nextToken: null,
-          lastExecutedStatement: null,
-        },
-      };
+    resetUiResults() {
+      this.dynamoData.queryData = freshDynamoData().queryData;
+      requestOwner(this, this.dynamoData).syncRunning();
     },
 
     resetUiQueryForm() {
@@ -289,29 +361,42 @@ export const useDbDataStore = defineStore('dbDataStore', {
     async deleteItem(connection: DynamoDBConnection, tableName: string, keys: DynamoKey[]) {
       const { deleteItem } = useConnectionStore();
 
+      const current = this.dynamoData;
+      const owner = requestOwner(this, current);
+      const visualRows = current.queryData.data;
+      const sqlRows = current.partiqlData.data;
+      const target = targetKey(connection, tableName);
       await deleteItem(connection, tableName, keys);
+      if (!owner.current()) return;
 
-      // Remove item from queryData cache (UI editor mode)
-      if (this.dynamoData.queryData.data && this.dynamoData.queryData.data.length > 0) {
+      // The two modes can show different tables, even on the same tab.
+      if (
+        visualRows?.length &&
+        current.queryData.data === visualRows &&
+        targetKey(current.connection, current.queryData.queryInput?.tableName) === target
+      ) {
         const kept = dropDeletedRows(
-          this.dynamoData.queryData.data,
-          this.dynamoData.queryData.attributeTypes,
+          current.queryData.data,
+          current.queryData.attributeTypes,
           keys,
         );
-        this.dynamoData.queryData.data = kept.rows;
-        if (kept.types) this.dynamoData.queryData.attributeTypes = kept.types;
+        current.queryData.data = kept.rows;
+        if (kept.types) current.queryData.attributeTypes = kept.types;
       }
 
-      // Remove item from partiqlData cache (SQL editor mode)
-      if (this.dynamoData.partiqlData.data && this.dynamoData.partiqlData.data.length > 0) {
+      if (
+        sqlRows.length &&
+        current.partiqlData.data === sqlRows &&
+        current.partiqlData.target === target
+      ) {
         const kept = dropDeletedRows(
-          this.dynamoData.partiqlData.data,
-          this.dynamoData.partiqlData.attributeTypes,
+          current.partiqlData.data,
+          current.partiqlData.attributeTypes,
           keys,
         );
-        this.dynamoData.partiqlData.data = kept.rows;
-        if (kept.types) this.dynamoData.partiqlData.attributeTypes = kept.types;
-        this.dynamoData.partiqlData.count = kept.rows.length;
+        current.partiqlData.data = kept.rows;
+        if (kept.types) current.partiqlData.attributeTypes = kept.types;
+        current.partiqlData.count = kept.rows.length;
       }
     },
 
@@ -324,18 +409,26 @@ export const useDbDataStore = defineStore('dbDataStore', {
     ): Promise<void> {
       const isPageChange = options?.mode === 'replace';
       const isLoadingMore = !!options?.nextToken && !isPageChange;
-      const current = this.dynamoData.partiqlData;
+      const target = this.dynamoData;
+      const owner = requestOwner(this, target);
+      const current = target.partiqlData;
+      const requestId = (current.requestId = (current.requestId ?? 0) + 1);
 
+      const valid = () =>
+        owner.current() && current === target.partiqlData && current.requestId === requestId;
+      current.running = true;
+      owner.syncRunning();
       // Reset state for new execution (not for pagination)
       if (!isLoadingMore && !isPageChange) {
-        this.dynamoData.partiqlData.errorMessage = null;
-        this.dynamoData.partiqlData.columns = [];
-        this.dynamoData.partiqlData.data = [];
-        this.dynamoData.partiqlData.attributeTypes = [];
-        this.dynamoData.partiqlData.count = 0;
-        this.dynamoData.partiqlData.nextToken = null;
-        this.dynamoData.partiqlData.lastExecutedStatement = statement;
-        this.dynamoData.partiqlData.showResultPanel = true;
+        current.errorMessage = null;
+        current.columns = [];
+        current.data = [];
+        current.attributeTypes = [];
+        current.count = 0;
+        current.nextToken = null;
+        current.lastExecutedStatement = statement;
+        current.target = targetKey(connection, tableName);
+        current.showResultPanel = true;
       }
 
       try {
@@ -343,7 +436,7 @@ export const useDbDataStore = defineStore('dbDataStore', {
           statement,
           nextToken: options?.nextToken,
         });
-        if (current !== this.dynamoData.partiqlData) return;
+        if (!valid()) return;
 
         // Build columns structure with partition key and sort key info
         const columnsSet = new Set<string>();
@@ -404,10 +497,10 @@ export const useDbDataStore = defineStore('dbDataStore', {
           // Append results for pagination
           // Merge new columns if there are any new fields
           const existingColumnKeys = new Set(
-            this.dynamoData.partiqlData.columns.filter(col => !col.children).map(col => col.key),
+            current.columns.filter(col => !col.children).map(col => col.key),
           );
           const existingChildKeys = new Set(
-            this.dynamoData.partiqlData.columns
+            current.columns
               .filter(col => col.children)
               .flatMap(col => col.children?.map(child => child.key) || []),
           );
@@ -421,49 +514,41 @@ export const useDbDataStore = defineStore('dbDataStore', {
           });
 
           if (newColumns.length > 0) {
-            this.dynamoData.partiqlData.columns = [
-              ...this.dynamoData.partiqlData.columns,
-              ...newColumns,
-            ];
+            current.columns = [...current.columns, ...newColumns];
           }
 
-          this.dynamoData.partiqlData.attributeTypes = [
-            ...(this.dynamoData.partiqlData.attributeTypes ??
-              this.dynamoData.partiqlData.data.map(() => ({}))),
+          current.attributeTypes = [
+            ...(current.attributeTypes ?? current.data.map(() => ({}))),
             ...(result.attribute_types ?? result.items.map(() => ({}))),
           ];
-          this.dynamoData.partiqlData.data = [...this.dynamoData.partiqlData.data, ...columnsData];
-          this.dynamoData.partiqlData.count = this.dynamoData.partiqlData.count + result.count;
-          this.dynamoData.partiqlData.nextToken = result.next_token;
+          current.data = [...current.data, ...columnsData];
+          current.count = current.count + result.count;
+          current.nextToken = result.next_token;
         } else {
           // Set new results
-          this.dynamoData.partiqlData.columns = columns;
-          this.dynamoData.partiqlData.data = columnsData;
-          this.dynamoData.partiqlData.attributeTypes = result.attribute_types;
-          this.dynamoData.partiqlData.count = result.count;
-          this.dynamoData.partiqlData.nextToken = result.next_token;
+          current.columns = columns;
+          current.data = columnsData;
+          current.attributeTypes = result.attribute_types;
+          current.count = result.count;
+          current.nextToken = result.next_token;
         }
 
         // Clear any previous error on success
-        this.dynamoData.partiqlData.errorMessage = null;
-      } catch (error: any) {
-        if (current === this.dynamoData.partiqlData && !isPageChange) {
-          current.errorMessage = error.details || error.message || String(error);
+        current.errorMessage = null;
+      } catch (error) {
+        if (valid() && !isPageChange) current.errorMessage = describeFailure(error);
+        throw error;
+      } finally {
+        if (valid()) {
+          current.running = false;
+          owner.syncRunning();
         }
-        throw error; // Re-throw for UI error handling
       }
     },
 
     resetPartiqlData() {
-      this.dynamoData.partiqlData = {
-        showResultPanel: false,
-        errorMessage: null,
-        columns: [],
-        data: [],
-        count: 0,
-        nextToken: null,
-        lastExecutedStatement: null,
-      };
+      this.dynamoData.partiqlData = freshDynamoData().partiqlData;
+      requestOwner(this, this.dynamoData).syncRunning();
     },
   },
 });

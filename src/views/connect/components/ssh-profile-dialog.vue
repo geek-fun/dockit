@@ -1,6 +1,12 @@
 <template>
   <Dialog :open="visible" @update:open="onOpenChange">
-    <DialogContent class="sm:max-w-[520px]" :show-close="false">
+    <DialogContent
+      surface="page"
+      :dirty="draftChanged"
+      :busy="saving || testing"
+      class="sm:max-w-[520px]"
+      :show-close="false"
+    >
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           {{ editingId ? $t('connection.ssh.editProfile') : $t('connection.ssh.createProfile') }}
@@ -156,15 +162,18 @@
         <Button variant="outline" :disabled="testing" @click="onTest">
           {{ testing ? $t('connection.ssh.testing') : $t('connection.ssh.testConnection') }}
         </Button>
-        <Button @click="onSave">
-          {{ editingId ? $t('dialogOps.save') : $t('dialogOps.create') }}
-        </Button>
+        <TaskAction>
+          <Button :disabled="saving || testing" @click="onSave">
+            {{ editingId ? $t('dialogOps.save') : $t('dialogOps.create') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
 </template>
 
 <script setup lang="ts">
+import { TaskAction, useTaskDraft } from '@/components/ui/dialog';
 import SshHostTrust from '@/components/ssh/ssh-host-trust.vue';
 import { ref, reactive } from 'vue';
 import { X, Eye, EyeOff, Folder } from '@lucide/vue';
@@ -345,7 +354,11 @@ async function onTest() {
   }
 }
 
+const saving = ref(false);
+const emit = defineEmits<{ created: [id: string] }>();
 async function onSave() {
+  if (testing.value || saving.value || !validate()) return;
+  saving.value = true;
   const profile: SshProfile = {
     id: editingId.value ?? '',
     name: form.name,
@@ -362,9 +375,20 @@ async function onSave() {
     keepaliveIntervalSecs: form.keepaliveIntervalSecs,
     exposeLan: form.exposeLan,
   };
-  await sshStore.saveProfile(profile);
-  close();
+  try {
+    const saved = await sshStore.saveProfile(profile);
+    if (!editingId.value) emit('created', saved.id);
+    close();
+  } catch (error) {
+    testResult.value = { success: false, message: String(error) };
+  } finally {
+    saving.value = false;
+  }
 }
 
+const draftChanged = useTaskDraft(
+  () => visible.value,
+  () => form,
+);
 defineExpose({ show });
 </script>

@@ -1,26 +1,49 @@
 <template>
-  <Dialog v-model:open="showModal">
-    <DialogContent class="sm:max-w-[600px]">
+  <Dialog
+    :open="showModal"
+    @update:open="
+      value => {
+        if (!value && !saveLoading) closeModal();
+      }
+    "
+  >
+    <DialogContent
+      surface="sheet"
+      :busy="saveLoading"
+      :show-close="!saveLoading"
+      class="sm:max-w-[600px]"
+    >
       <DialogHeader>
         <DialogTitle>{{ modalTitle }}</DialogTitle>
       </DialogHeader>
       <div class="modal-content">
-        <Form @submit.prevent="submitNewFile">
-          <FormItem :label="$t('file.name')" required>
+        <Form :id="formId" @submit.prevent="submitNewFile">
+          <FormItem
+            :label="$t('file.name')"
+            required
+            :error="
+              failure ||
+              (formData.path && !validationPassed ? $t('workspace.invalidName') : undefined)
+            "
+          >
             <Input
               v-model="formData.path"
+              :disabled="saveLoading"
               autocapitalize="off"
               autocomplete="off"
               :spellcheck="false"
               autocorrect="off"
               :placeholder="$t('file.name')"
+              @update:model-value="failure = ''"
             />
           </FormItem>
         </Form>
       </div>
       <DialogFooter>
-        <Button variant="outline" @click="closeModal">{{ $t('dialogOps.cancel') }}</Button>
-        <Button type="submit" :disabled="!validationPassed || saveLoading">
+        <Button variant="outline" :disabled="saveLoading" @click="closeModal">
+          {{ $t('dialogOps.cancel') }}
+        </Button>
+        <Button type="submit" :form="formId" :disabled="!validationPassed || saveLoading">
           <Loader2 v-if="saveLoading" class="mr-2 h-4 w-4 animate-spin" />
           {{ $t('dialogOps.confirm') }}
         </Button>
@@ -30,13 +53,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, useId } from 'vue';
 import { Loader2 } from '@lucide/vue';
-import { useMessageService } from '@/composables';
 import { cloneDeep } from 'lodash';
 import { useLang } from '../../../lang';
-import { ContextMenuAction, ToolBarAction, useFileStore } from '../../../store';
-import { CustomError } from '../../../common';
+import { validWorkspaceName, ContextMenuAction, ToolBarAction, useFileStore } from '../../../store';
 import { PathInfo } from '../../../datasources';
 import {
   Dialog,
@@ -61,7 +82,9 @@ const selectedFileRef = ref<PathInfo>();
 const defaultFormData = { path: '' };
 const formData = ref<{ path: string }>(cloneDeep(defaultFormData));
 
-const message = useMessageService();
+const formId = useId();
+const failure = ref('');
+const command = ref<ContextMenuAction>();
 
 const cleanUp = () => {
   formData.value = cloneDeep(defaultFormData);
@@ -71,6 +94,8 @@ const cleanUp = () => {
 const openModal = (action: ContextMenuAction, selectedFile?: PathInfo) => {
   cleanUp();
   selectedFileRef.value = selectedFile;
+  command.value = action;
+  failure.value = '';
   if (action === ContextMenuAction.CONTEXT_MENU_ACTION_NEW_FOLDER) {
     modalTitle.value = lang.t('file.newFolder');
   } else if (action === ContextMenuAction.CONTEXT_MENU_ACTION_NEW_FILE) {
@@ -87,46 +112,31 @@ const closeModal = () => {
   showModal.value = false;
 };
 
-const validationPassed = computed(() => {
-  return formData.value.path.trim().length > 0;
-});
+const validationPassed = computed(() => validWorkspaceName(formData.value.path));
 
-const submitNewFile = async (event: MouseEvent) => {
-  event.preventDefault();
-  if (!validationPassed.value) {
-    message.error(lang.t('file.newFileFailed'), {
-      closable: true,
-      keepAliveOnHover: true,
-      duration: 3600,
-    });
-    return;
-  }
-
+const submitNewFile = async () => {
+  if (!validationPassed.value || saveLoading.value) return;
+  const name = formData.value.path.trim();
   try {
     saveLoading.value = true;
-    if (modalTitle.value === lang.t('file.newFile')) {
-      await createFileOrFolder(ToolBarAction.ADD_DOCUMENT, formData.value.path);
-    } else if (modalTitle.value === lang.t('file.newFolder')) {
-      await createFileOrFolder(ToolBarAction.ADD_FOLDER, formData.value.path);
-    } else if (modalTitle.value === lang.t('file.rename')) {
-      const folderPath = selectedFileRef.value?.path.substring(
-        0,
-        selectedFileRef.value?.path.lastIndexOf('/'),
-      );
-      await renameFileOrFolder(
-        selectedFileRef.value?.path ?? '',
-        `${folderPath}/${formData.value.path}`,
-      );
+    failure.value = '';
+    if (command.value === ContextMenuAction.CONTEXT_MENU_ACTION_NEW_FILE) {
+      await createFileOrFolder(ToolBarAction.ADD_DOCUMENT, name);
+    } else if (command.value === ContextMenuAction.CONTEXT_MENU_ACTION_NEW_FOLDER) {
+      await createFileOrFolder(ToolBarAction.ADD_FOLDER, name);
+    } else if (
+      command.value === ContextMenuAction.CONTEXT_MENU_ACTION_RENAME &&
+      selectedFileRef.value
+    ) {
+      const old = selectedFileRef.value.path;
+      const folder = old.slice(0, Math.max(old.lastIndexOf('/'), old.lastIndexOf('\\')) + 1);
+      await renameFileOrFolder(old, folder + name);
     }
+    closeModal();
   } catch (e) {
-    message.error(`status: ${(e as CustomError).status}, details: ${(e as CustomError).details}`, {
-      closable: true,
-      keepAliveOnHover: true,
-      duration: 3600,
-    });
+    failure.value = e instanceof Error ? e.message : String(e);
   } finally {
     saveLoading.value = false;
-    closeModal();
   }
 };
 

@@ -1,6 +1,12 @@
 <template>
   <Dialog :open="showModal" @update:open="handleOpenChange">
-    <DialogContent class="sm:max-w-[900px]" :show-close="false">
+    <DialogContent
+      surface="page"
+      :dirty="isMobile && changes.length > 0"
+      :busy="loading || busy"
+      class="sm:max-w-[900px]"
+      :show-close="false"
+    >
       <DialogHeader>
         <DialogTitle>{{ $t('editor.dynamo.editItemTitle') }}</DialogTitle>
         <button
@@ -21,6 +27,7 @@
             <Grid
               v-for="(keyEntry, index) in editForm.keys"
               :key="`key-${index}`"
+              class="edit-grid"
               :cols="24"
               :x-gap="12"
             >
@@ -61,7 +68,13 @@
             <span class="text-sm font-medium text-muted-foreground">
               {{ $t('editor.dynamo.editableAttributes') }}
             </span>
-            <Button variant="ghost" size="icon" class="h-6 w-6" @click="addAttribute">
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-6 w-6"
+              :aria-label="$t('editor.dynamo.addAttribute')"
+              @click="addAttribute"
+            >
               <span class="i-carbon-add h-4 w-4" />
             </Button>
           </div>
@@ -69,6 +82,7 @@
             <Grid
               v-for="(attrEntry, index) in editForm.attributes"
               :key="`attr-${index}`"
+              class="edit-grid"
               :cols="24"
               :x-gap="12"
             >
@@ -165,7 +179,18 @@
                 </FormItem>
               </GridItem>
               <GridItem :span="2">
-                <Button variant="ghost" size="icon" @click="removeAttribute(index)">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  :aria-label="
+                    $t('editor.dynamo.removeNamedAttribute', {
+                      name:
+                        attrEntry.key ||
+                        $t('editor.dynamo.unnamedAttribute', { number: index + 1 }),
+                    })
+                  "
+                  @click="removeAttribute(index)"
+                >
                   <span class="i-carbon-trash-can h-4 w-4" />
                 </Button>
               </GridItem>
@@ -182,18 +207,40 @@
         @apply="handleStructuredApply"
       />
 
+      <div
+        v-if="changes.length"
+        class="border rounded-md p-2 space-y-1 max-h-40 overflow-auto text-xs"
+        tabindex="0"
+      >
+        <p class="font-medium">{{ $t('connection.safety.review') }} · {{ target }}</p>
+        <div
+          v-for="change in changes"
+          :key="change.name"
+          class="grid grid-cols-3 gap-2 font-mono break-all"
+        >
+          <span>{{ change.name }}</span>
+          <del class="text-destructive">{{ change.before }}</del>
+          <span class="text-primary">→ {{ change.after }}</span>
+        </div>
+      </div>
       <DialogFooter>
-        <Button variant="outline" @click="handleClose">{{ $t('dialogOps.cancel') }}</Button>
-        <Button :disabled="loading" @click="handleSubmit">
-          <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
-          {{ $t('dialogOps.confirm') }}
+        <Button data-task-cancel variant="outline" @click="handleClose">
+          {{ $t('dialogOps.cancel') }}
         </Button>
+        <TaskAction>
+          <Button :disabled="loading || busy" @click="handleSubmit">
+            <Loader2 v-if="loading || busy" class="mr-2 h-4 w-4 animate-spin" />
+            {{ $t('dialogOps.confirm') }}
+          </Button>
+        </TaskAction>
       </DialogFooter>
     </DialogContent>
   </Dialog>
 </template>
 
 <script setup lang="ts">
+import { nextTick } from 'vue';
+import { isMobile } from '@/mobile/platform';
 import { X, Loader2 } from '@lucide/vue';
 import { useLang } from '../../../../lang';
 import { useMessageService } from '@/composables';
@@ -212,6 +259,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  TaskAction,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -241,6 +289,8 @@ type AttributeItem = {
 
 const props = defineProps<{
   show: boolean;
+  busy?: boolean;
+  target?: string;
   item: Record<string, unknown> | null;
   attributeTypes?: Record<string, string>;
   partitionKeyName: string;
@@ -251,7 +301,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:show', value: boolean): void;
-  (e: 'submit', keys: AttributeItem[], attributes: AttributeItem[], removed: string[]): void;
+  (
+    e: 'submit',
+    keys: AttributeItem[],
+    attributes: AttributeItem[],
+    removed: string[],
+    expected: AttributeItem[],
+  ): void;
 }>();
 
 const showModal = computed({
@@ -404,8 +460,32 @@ const validateForm = (): boolean => {
   return isValid;
 };
 
+const changes = computed(() => {
+  const original = originalAttributes.value;
+  const current = editForm.value.attributes;
+  const names = [
+    ...new Set([
+      ...changedDynamoAttributes(current, original).map(attr => attr.key),
+      ...removedDynamoAttributes(current, original),
+    ]),
+  ];
+  const describe = (item?: AttributeItem) => (item ? item.type + ' · ' + String(item.value) : '∅');
+  return names.map(name => ({
+    name,
+    before: describe(original.find(a => a.key === name)),
+    after: describe(current.find(a => a.key === name)),
+  }));
+});
+
 const handleSubmit = async () => {
+  if (props.busy || loading.value) return;
   if (!validateForm()) {
+    await nextTick();
+    document
+      .querySelector<HTMLElement>(
+        '[data-mobile-surface="page"] .edit-form [aria-invalid="true"]:not(:disabled)',
+      )
+      ?.focus();
     return;
   }
 
@@ -417,7 +497,13 @@ const handleSubmit = async () => {
   }
   loading.value = true;
   try {
-    emit('submit', editForm.value.keys, attributes, removed);
+    emit(
+      'submit',
+      editForm.value.keys,
+      attributes,
+      removed,
+      originalAttributes.value.filter(a => changes.value.some(c => c.name === a.key)),
+    );
   } finally {
     loading.value = false;
   }
@@ -447,5 +533,25 @@ const handleSubmit = async () => {
   flex: 1;
   min-height: 0;
   max-height: 100%;
+}
+
+:global(.touch-app [data-mobile-surface='page'] .edit-form) {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+:global(.touch-app [data-mobile-surface='page'] .editable-attributes-scroll) {
+  flex: none;
+  max-height: none;
+}
+:global(.touch-app [data-mobile-surface='page'] .edit-grid) {
+  grid-template-columns: minmax(0, 1fr) !important;
+  row-gap: 8px !important;
+  padding-block: 12px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+:global(.touch-app [data-mobile-surface='page'] .edit-grid > *) {
+  grid-column: auto !important;
+  min-width: 0;
 }
 </style>

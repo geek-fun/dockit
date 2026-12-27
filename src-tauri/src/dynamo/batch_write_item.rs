@@ -11,6 +11,54 @@ pub struct BatchWriteInput<'a> {
     pub items: &'a Vec<Value>,
 }
 
+/// BatchWriteItem has no condition expressions. Append must use conditional puts.
+pub(crate) async fn append_items(
+    client: &Client,
+    table: &str,
+    partition_key: &str,
+    items: &[Value],
+) -> Result<ApiResponse, String> {
+    use super::create_item::{create_item, CreateItemInput};
+    use serde_json::json;
+    if items.len() > 25 {
+        return Err("Append at most 25 items per request".into());
+    }
+    for item in items {
+        let attributes = convert_attributes(item.get("attributes"), "")?;
+        if !attributes.iter().any(|(k, _)| k == partition_key) {
+            return Err("Missing partition key attribute".into());
+        }
+    }
+    let mut inserted = 0;
+    let mut skipped = 0;
+    for (index, item) in items.iter().enumerate() {
+        let payload = json!({"attributes":item["attributes"],"skipExisting":true,"partitionKey":partition_key});
+        let result = create_item(
+            client,
+            CreateItemInput {
+                table_name: table,
+                payload: &payload,
+            },
+        )
+        .await?;
+        if result.status != 200 {
+            return Ok(ApiResponse{status:result.status,message:format!("Append stopped at item {}. {inserted} inserted, {skipped} existing. {} Check the target before retrying.",index+1,result.message),data:None});
+        }
+        if result.data.is_some_and(|v| v["skipped"] == true) {
+            skipped += 1;
+        } else {
+            inserted += 1;
+        }
+    }
+    Ok(ApiResponse {
+        status: 200,
+        message: "Append complete".into(),
+        data: Some(
+            json!({"inserted":inserted,"skipped":skipped,"errors":[],"error_count":0,"unprocessed_count":0,"unprocessed_items":[]}),
+        ),
+    })
+}
+
 pub async fn batch_write_item(
     client: &Client,
     input: BatchWriteInput<'_>,
@@ -117,12 +165,11 @@ pub async fn batch_write_item(
                     let error_code = e.code().unwrap_or("UnknownError");
                     let error_message = e.message().unwrap_or("Unknown error occurred");
 
-                    total_errors.push(serde_json::json!({
-                        "error": error_code,
-                        "message": error_message,
-                        "batch_size": chunk.len()
-                    }));
-                    total_skipped += chunk.len() - chunk_skipped;
+                    return Ok(ApiResponse {
+                        status: e.raw_response().map_or(502,|r|r.status().as_u16() as _),
+                        message:format!("BatchWriteItem failed [{error_code}] {error_message}. {total_inserted} confirmed. Check the remaining items before retrying."),
+                        data:None
+                    });
                 }
             }
         }
@@ -180,6 +227,63 @@ mod tests {
         crate::common::dynamo::create_dynamo_client(&config, None)
             .await
             .expect("client creation should succeed")
+    }
+
+    #[tokio::test]
+    async fn append_prevalidates_every_row_and_stops_on_non_conflict_errors() {
+        use serde_json::json;
+        use wiremock::{matchers::body_partial_json, Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        let client = make_mock_client(&server).await;
+        let item = |id| json!({"attributes":[{"key":"id","value":id,"type":"S"}]});
+        let items = vec![item("new"), item("old")];
+        assert!(append_items(&client, "orders", "id", &vec![item("1"); 26])
+            .await
+            .is_err());
+        assert!(append_items(
+            &client,
+            "orders",
+            "id",
+            &[item("new"), json!({"attributes":[]})]
+        )
+        .await
+        .is_err());
+        assert!(server.received_requests().await.unwrap().is_empty());
+        for (id, code, body) in [
+            ("new", 200, json!({})),
+            (
+                "old",
+                400,
+                json!({"__type":"ConditionalCheckFailedException"}),
+            ),
+            ("bad", 400, json!({"__type":"ValidationException"})),
+        ] {
+            Mock::given(body_partial_json(json!({
+                "Item":{"id":{"S":id}},"ConditionExpression":"attribute_not_exists(#pk)",
+                "ExpressionAttributeNames":{"#pk":"id"}
+            })))
+            .respond_with(ResponseTemplate::new(code).set_body_json(body))
+            .mount(&server)
+            .await;
+        }
+        let result = append_items(&client, "orders", "id", &items)
+            .await
+            .unwrap()
+            .data
+            .unwrap();
+        assert_eq!(result["inserted"], 1);
+        assert_eq!(result["skipped"], 1);
+        let result = append_items(
+            &client,
+            "orders",
+            "id",
+            &[item("new"), item("bad"), item("old")],
+        )
+        .await
+        .unwrap();
+        assert!(result.message.contains("item 2. 1 inserted"));
+        assert!(result.data.is_none());
+        assert_eq!(server.received_requests().await.unwrap().len(), 4);
     }
 
     #[tokio::test]

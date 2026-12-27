@@ -73,3 +73,5 @@ export {
   getPartiqlStatementDecorations,
   partiqlExecutionGutterClass,
 };
+
+export { bindTouchEditor } from './touchEditor';

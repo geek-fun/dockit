@@ -200,6 +200,7 @@ fn clear_agent_session_messages_inner(
     session_id: &str,
 ) -> Result<(), String> {
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    ensure_session_open_inner(&tx, session_id)?;
     tx.execute(
         "DELETE FROM tool_result_store WHERE tool_call_id IN (SELECT id FROM agent_tool_calls WHERE session_id = ?1)",
         rusqlite::params![session_id],
@@ -211,10 +212,15 @@ fn clear_agent_session_messages_inner(
     )
     .map_err(|e| format!("Failed to clear messages: {}", e))?;
     tx.execute(
-        "UPDATE agent_sessions SET status = 'idle', updated_at = ?1, title = CASE WHEN title_customized = 0 THEN '' ELSE title END WHERE id = ?2",
-        rusqlite::params![now_ms(), session_id],
+        "UPDATE agent_sessions SET status = 'idle', title = CASE WHEN title_customized = 0 THEN '' ELSE title END WHERE id = ?1 AND archived_at IS NULL",
+        [session_id],
     )
     .map_err(|e| format!("Failed to reset session status: {}", e))?;
+    tx.execute(
+        "UPDATE agent_sessions SET updated_at=?1 WHERE id=?2",
+        rusqlite::params![now_ms(), session_id],
+    )
+    .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -292,14 +298,14 @@ fn set_session_archived_inner(
     now: i64,
 ) -> Result<Option<i64>, String> {
     if archived {
-        conn.execute(
-            "UPDATE agent_sessions SET archived_at = ?1, pinned_at = NULL,
+        conn.query_row(
+            "UPDATE agent_sessions SET archived_at = COALESCE(archived_at, ?1), pinned_at = NULL,
                 status = CASE WHEN status IN ('running', 'waiting_confirmation') THEN 'idle' ELSE status END
-                WHERE id = ?2",
+                WHERE id = ?2 RETURNING archived_at",
             rusqlite::params![now, session_id],
+            |row| row.get(0),
         )
-        .map_err(|e| format!("Failed to archive session: {}", e))?;
-        Ok(Some(now))
+        .map_err(|e| format!("Failed to archive session: {}", e))
     } else {
         conn.execute(
             "UPDATE agent_sessions SET archived_at = NULL WHERE id = ?1",
@@ -1188,18 +1194,17 @@ mod history_tests {
         assert_eq!(messages[1].id, "result-completed");
     }
 
-    fn setup_v2_conn() -> rusqlite::Connection {
+    fn setup_session_conn() -> rusqlite::Connection {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         let db = AgentDb(Arc::new(Mutex::new(conn)));
-        data_studio_agent::storage::db::migrate(&db).unwrap();
-        crate::db::ensure_query_history(&db).unwrap();
+        crate::db::initialize_agent_db(&db).unwrap();
         Arc::try_unwrap(db.0).unwrap().into_inner().unwrap()
     }
 
     #[test]
     fn session_run_requires_an_existing_unarchived_conversation() {
-        let conn = setup_v2_conn();
+        let conn = setup_session_conn();
         conn.execute(
             "INSERT INTO agent_sessions (id, title, status, created_at, updated_at)
              VALUES ('s1', '', 'running', 1000, 2000)",
@@ -1227,7 +1232,7 @@ mod history_tests {
 
     #[test]
     fn metadata_and_lifecycle_mutations_preserve_updated_at() {
-        let conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         conn.execute(
             "INSERT INTO agent_sessions (id, title, status, created_at, updated_at, sources, permissions_mode) VALUES ('s1', '', 'idle', 1000, 2000, '[]', 'Ask')",
             [],
@@ -1251,6 +1256,14 @@ mod history_tests {
         rename_agent_session_inner(&conn, "s1", "Should not overwrite", false).unwrap();
         let archived_at = set_session_archived_inner(&conn, "s1", true, 6000).unwrap();
         assert_eq!(archived_at, Some(6000));
+        assert_eq!(
+            set_session_archived_inner(&conn, "s1", true, 7000).unwrap(),
+            Some(6000)
+        );
+        assert_eq!(
+            clear_agent_session_messages_inner(&mut conn, "s1").unwrap_err(),
+            "session_unavailable"
+        );
 
         let sessions = load_agent_sessions_inner(&conn).unwrap();
         assert_eq!(sessions.len(), 1);
@@ -1275,7 +1288,7 @@ mod history_tests {
 
     #[test]
     fn rename_rejects_empty_custom_title_and_caps_length() {
-        let conn = setup_v2_conn();
+        let conn = setup_session_conn();
         let s = create_agent_session_inner(&conn, "".into(), None, None, None, None).unwrap();
         assert!(rename_agent_session_inner(&conn, &s.id, "   \n\t  ", true).is_err());
 
@@ -1288,7 +1301,7 @@ mod history_tests {
 
     #[test]
     fn clear_messages_resets_auto_title_and_preserves_custom_title() {
-        let mut conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         let auto_s =
             create_agent_session_inner(&conn, "Auto derived".into(), None, None, None, Some(false))
                 .unwrap();
@@ -1310,7 +1323,7 @@ mod history_tests {
 
     #[test]
     fn purge_expired_archived_sessions_cascades_and_respects_retention_zero() {
-        let mut conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         let now = 100 * MS_PER_DAY;
 
         // Expired archived (archived 31 days ago)
@@ -1394,7 +1407,7 @@ mod history_tests {
 
     #[test]
     fn export_and_import_support_v2_and_legacy_v1_payloads() {
-        let mut conn = setup_v2_conn();
+        let mut conn = setup_session_conn();
         let created = create_agent_session_inner(
             &conn,
             "Cluster debug".into(),

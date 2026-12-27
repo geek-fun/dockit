@@ -74,6 +74,14 @@ const createMockModel = (lines: string[]): Mocked<any> => {
 };
 
 describe('Unit test for transformQDSL', () => {
+  it.each(['_msearch', '/orders/_msearch', '/orders/_msearch/template'])(
+    'retains the NDJSON boundaries for %s',
+    path => {
+      const result = transformQDSL({ path, qdsl: '{}\n{size: 1}' });
+      expect(result).toBe('{}\n{"size":1}\n');
+    },
+  );
+
   it('should transform QDSL string to JSON when given qdsl is valid', () => {
     const input = {
       path: '/test',

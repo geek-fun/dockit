@@ -1,3 +1,4 @@
+import { isMobile } from '@/mobile/platform';
 import { defineStore } from 'pinia';
 
 export const useUserStore = defineStore('user', {
@@ -70,16 +71,18 @@ export const useUserStore = defineStore('user', {
       this.avatarExpiresAt = avatarExpiresAt;
     },
   },
-  persist: {
-    pick: [
-      'accessToken',
-      'refreshToken',
-      'userId',
-      'avatar',
-      'avatarExpiresAt',
-      'username',
-      'email',
-    ],
-    storage: localStorage,
-  },
+  persist: isMobile
+    ? false
+    : {
+        pick: [
+          'accessToken',
+          'refreshToken',
+          'userId',
+          'avatar',
+          'avatarExpiresAt',
+          'username',
+          'email',
+        ],
+        storage: localStorage,
+      },
 });

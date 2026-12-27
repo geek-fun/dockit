@@ -1,5 +1,11 @@
 <template>
-  <SplitPane v-model:size="editorSize" direction="vertical" class="partiql-editor">
+  <SplitPane
+    v-model:size="editorSize"
+    editor
+    :running="loadingRef"
+    direction="vertical"
+    class="partiql-editor"
+  >
     <template #1>
       <div class="editor-container">
         <div id="partiql-editor" ref="editorRef" class="monaco-editor-container" />
@@ -55,7 +61,7 @@
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" class="w-36">
-                <DropdownMenuItem @click="handleEdit(row)">
+                <DropdownMenuItem v-if="canChange(row)" @click="handleEdit(row)">
                   <span class="i-carbon-edit h-3.5 w-3.5 mr-2" />
                   {{ $t('editor.dynamo.editItem') }}
                 </DropdownMenuItem>
@@ -67,8 +73,9 @@
                   <span class="i-carbon-csv h-3.5 w-3.5 mr-2" />
                   {{ $t('editor.copyCsv') }}
                 </DropdownMenuItem>
-                <DropdownMenuSeparator />
+                <DropdownMenuSeparator v-if="canChange(row)" />
                 <DropdownMenuItem
+                  v-if="canChange(row)"
                   class="text-destructive focus:text-destructive"
                   @click="handleDeleteClick(row)"
                 >
@@ -101,6 +108,8 @@
   <edit-item
     v-model:show="showEditModal"
     :item="editingItem"
+    :target="[activeConnection?.name, activePanel?.activeTable].filter(Boolean).join(' · ')"
+    :busy="loadingRef"
     :attribute-types="editingAttributeTypes"
     :partition-key-name="partitionKeyName"
     :partition-key-type="partitionKeyType"
@@ -122,6 +131,7 @@ import { storeToRefs } from 'pinia';
 import { SplitPane } from '@/components/ui/split-pane';
 import { CustomError, jsonify } from '../../../../common';
 import {
+  bindTouchEditor,
   clearPartiqlValidation,
   createDebouncedValidator,
   Editor,
@@ -164,6 +174,7 @@ import DeleteConfirmModal from './delete-confirm-modal.vue';
 import { usePartiqlPagination } from '../composables';
 import {
   buildDynamoKeys,
+  editablePartiqlTable,
   describeSchemaError,
   flattenDynamoColumns,
   formatDynamoCell,
@@ -201,7 +212,11 @@ let editor: Editor | null = null;
 let cleanupKeyboardShortcuts: (() => void) | null = null;
 const editorRef = ref<HTMLElement>();
 const editorSize = ref(partiqlData.value.showResultPanel ? 0.5 : 1);
-const loadingRef = ref(false);
+const editing = ref(false);
+const loadingRef = computed(() => editing.value || !!partiqlData.value.running);
+watch(partiqlData, data => {
+  editorSize.value = data.showResultPanel ? 0.5 : 1;
+});
 const {
   pagination,
   nextPage: handleNextPage,
@@ -214,6 +229,7 @@ const {
   return statement ? executePartiqlStatement(statement, token, 'replace') : false;
 });
 
+const editorPanel = activePanel.value;
 useEditorInsertCode(() => editor);
 
 // Gutter decorations state
@@ -345,11 +361,25 @@ const executePartiqlStatement = async (
   nextToken?: string | null,
   mode: 'append' | 'replace' = 'append',
 ): Promise<boolean> => {
+  if (editorPanel !== activePanel.value || partiqlData.value.running) return false;
   if (!activeConnection.value) {
     message.error(lang.t('editor.establishedRequired'), {
       closable: true,
       keepAliveOnHover: true,
     });
+    return false;
+  }
+
+  const tableName = (() => {
+    const match =
+      statement.match(/FROM\s+"([^"]+)"/i) ??
+      statement.match(/INTO\s+"([^"]+)"/i) ??
+      statement.match(/UPDATE\s+"([^"]+)"/i) ??
+      statement.match(/DELETE\s+FROM\s+"([^"]+)"/i);
+    return editablePartiqlTable(statement) ?? match?.[1] ?? activePanel.value?.activeTable;
+  })();
+  if (!tableName) {
+    message.error(lang.t('dialogOps.noActiveTable'));
     return false;
   }
 
@@ -362,32 +392,21 @@ const executePartiqlStatement = async (
     partiqlRunId.value += 1;
   }
 
-  loadingRef.value = true;
   loadingBar.start();
 
-  const tableName = (() => {
-    const match =
-      statement.match(/FROM\s+"([^"]+)"/i) ??
-      statement.match(/INTO\s+"([^"]+)"/i) ??
-      statement.match(/UPDATE\s+"([^"]+)"/i) ??
-      statement.match(/DELETE\s+FROM\s+"([^"]+)"/i);
-    return match?.[1] ?? activePanel.value?.activeTable;
-  })();
-  if (!tableName) {
-    message.error(lang.t('dialogOps.noActiveTable'));
-    loadingRef.value = false;
-    loadingBar.finish();
-    return false;
-  }
-
+  const panel = activePanel.value;
+  const target = partiqlData.value;
   try {
-    await dbDataStore.executePartiqlStatement(
-      activeConnection.value as DynamoDBConnection,
-      tableName,
-      statement,
-      { nextToken, mode },
-    );
+    const connection = activeConnection.value as DynamoDBConnection;
+    await dbDataStore.executePartiqlStatement(connection, tableName, statement, {
+      nextToken,
+      mode,
+    });
 
+    if (activePanel.value !== panel || target !== partiqlData.value) {
+      loadingBar.finish();
+      return true;
+    }
     if (isFreshQuery) {
       historyStore.addEntry({
         databaseType: DatabaseType.DYNAMODB,
@@ -403,6 +422,7 @@ const executePartiqlStatement = async (
     return true;
   } catch (err) {
     loadingBar.error();
+    if (activePanel.value !== panel || target !== partiqlData.value) return false;
     const reason = describeSchemaError(err);
     message.error(
       mode === 'replace' ? lang.t('editor.result.loadPageFailed', { reason }) : `Error: ${reason}`,
@@ -412,8 +432,6 @@ const executePartiqlStatement = async (
       },
     );
     return false;
-  } finally {
-    loadingRef.value = false;
   }
 };
 
@@ -636,6 +654,15 @@ const showEditModal = ref(false);
 const editingItem = ref<Record<string, unknown> | null>(null);
 const editingAttributeTypes = ref<Record<string, string>>({});
 
+const canChange = (row: Record<string, unknown>): boolean =>
+  !activeConnection.value?.readOnly &&
+  !!partitionKeyName.value &&
+  !!activePanel.value?.activeTable &&
+  editablePartiqlTable(partiqlData.value.lastExecutedStatement) ===
+    activePanel.value?.activeTable &&
+  Object.prototype.hasOwnProperty.call(row, partitionKeyName.value) &&
+  (!sortKeyName.value || Object.prototype.hasOwnProperty.call(row, sortKeyName.value));
+
 const handleEdit = async (row: Record<string, unknown>) => {
   editingItem.value = row;
   editingAttributeTypes.value =
@@ -646,6 +673,22 @@ const handleEdit = async (row: Record<string, unknown>) => {
 // Delete state
 const showDeleteModal = ref(false);
 const deletingKeys = ref<DynamoKey[]>([]);
+
+watch(
+  [
+    () => activePanel.value,
+    () => activePanel.value?.activeTable,
+    () => activeConnection.value?.revision,
+    () => activeConnection.value?.id,
+    () => partiqlData.value.data,
+  ],
+  () => {
+    showDeleteModal.value = false;
+    showEditModal.value = false;
+    editingItem.value = null;
+    deletingKeys.value = [];
+  },
+);
 
 const handleDeleteClick = (row: Record<string, unknown>) => {
   deletingKeys.value = buildDynamoKeys(
@@ -690,14 +733,22 @@ const handleEditSubmit = async (
   keys: AttributeItem[],
   attributes: AttributeItem[],
   removed: string[],
+  expected: AttributeItem[],
 ) => {
-  if (!activeConnection.value) return;
+  if (
+    !showEditModal.value ||
+    !activeConnection.value ||
+    !editingItem.value ||
+    !canChange(editingItem.value)
+  )
+    return;
   const tableName = activePanel.value?.activeTable;
   if (!tableName) return;
 
   try {
-    loadingRef.value = true;
+    editing.value = true;
     loadingBar.start();
+    const snapshot = partiqlData.value;
     const { updateItem } = useConnectionStore();
     await updateItem(
       activeConnection.value as DynamoDBConnection,
@@ -705,11 +756,19 @@ const handleEditSubmit = async (
       keys,
       attributes,
       removed,
+      expected,
     );
+    if (snapshot !== partiqlData.value || tableName !== activePanel.value?.activeTable) {
+      loadingBar.finish();
+      return;
+    }
     message.success(lang.t('editor.dynamo.updateItemSuccess'));
     showEditModal.value = false;
     // Refresh results by re-executing the last statement
-    if (partiqlData.value.lastExecutedStatement) {
+    if (
+      partiqlData.value.lastExecutedStatement &&
+      /^\s*select\b/i.test(partiqlData.value.lastExecutedStatement)
+    ) {
       await executePartiqlStatement(partiqlData.value.lastExecutedStatement);
     }
     loadingBar.finish();
@@ -722,7 +781,7 @@ const handleEditSubmit = async (
       duration: 3600,
     });
   } finally {
-    loadingRef.value = false;
+    editing.value = false;
   }
 };
 
@@ -732,10 +791,10 @@ const saveModelContent = async (
   displaySuccess: boolean,
 ) => {
   const model = editor?.getModel();
-  if (!model) return;
+  if (!model || editorPanel !== activePanel.value) return;
 
   try {
-    await saveContent(undefined, model.getValue() || '', validateFile);
+    await saveContent(editorPanel, model.getValue() || '', validateFile);
     if (displaySuccess) {
       message.success(lang.t('dialogOps.fileSaveSuccess'), { duration: 1000 });
     }
@@ -833,8 +892,14 @@ const setupEditor = () => {
   });
 
   // Submit/execute query (Ctrl+Enter or Cmd+Enter)
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+  const runCurrent = () => {
     executeQuery();
+  };
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, runCurrent);
+  bindTouchEditor(editor, {
+    gutterClass: partiqlExecutionGutterClass,
+    runLine: line => executeStatementAtLine(line),
+    runCurrent,
   });
 
   // Toggle Fold: platform-specific (Ctrl+Shift+L on Windows/Linux, Cmd+Alt+L on macOS)
@@ -968,29 +1033,27 @@ watch(activeConnection, newConnection => {
 });
 
 // File save listener
-const saveFileListener = ref<Function>();
+let disposed = false;
+const saveFileListener = ref<() => void>();
 
 const setupFileListener = async () => {
-  saveFileListener.value = await listen('saveFile', async () => {
+  const unlisten = await listen('saveFile', async () => {
     await saveModelContent(true, true, true);
   });
-};
-
-const cleanupFileListener = async () => {
-  if (saveFileListener.value) {
-    await saveFileListener.value();
-  }
+  if (disposed) unlisten();
+  else saveFileListener.value = unlisten;
 };
 
 onMounted(async () => {
   setupEditor();
-  await setupFileListener();
+  void setupFileListener();
   // Add document click listener for context menu
   document.addEventListener('click', handleDocumentClick);
 });
 
-onUnmounted(async () => {
-  await cleanupFileListener();
+onUnmounted(() => {
+  disposed = true;
+  saveFileListener.value?.();
   // Remove document click listener
   document.removeEventListener('click', handleDocumentClick);
   // Clean up DOM keyboard shortcut listeners

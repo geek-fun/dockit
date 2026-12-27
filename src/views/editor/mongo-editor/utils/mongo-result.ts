@@ -138,3 +138,31 @@ export const deriveMongoColumns = (
   }
   return columns;
 };
+
+// The native executor returns only the final statement's result. An unknown
+// accessor must not make a row editable against the toolbar selection.
+export const mongoResultTarget = (code: string) => {
+  let offset = 0;
+  let depth = 0;
+  let last = '';
+  const accept = (end: number) => {
+    const statement = code.slice(offset, end).trim();
+    if (statement.startsWith('db')) last = statement;
+    offset = end + 1;
+  };
+  // Quoted strings can contain separators and even complete example queries.
+  const tokens = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|[()[\]{};\n]/gs;
+  Array.from(code.matchAll(tokens)).forEach(match => {
+    const token = match[0];
+    if (token.length !== 1) return;
+    if ('([{'.includes(token)) depth++;
+    else if (')]}'.includes(token)) depth = Math.max(0, depth - 1);
+    else if (depth === 0) accept(match.index!);
+  });
+  accept(code.length);
+  const accessor = last.match(
+    /^db(?:\.([^\s.(]+)|\.getCollection\(\s*(["'])([^"')]+)\2\s*\)|\[\s*(["'])([^"'\]]+)\4\s*\])\.(\w+)\s*\(/,
+  );
+  if (!accessor) return;
+  return { collection: accessor[1] ?? accessor[3] ?? accessor[5], operation: accessor[6] };
+};

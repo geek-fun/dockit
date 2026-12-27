@@ -256,3 +256,239 @@ it('matches numeric cache rows when the delete key is an exact string', async ()
   expect(store.dynamoData.queryData.data).toEqual([]);
   expect(store.dynamoData.queryData.attributeTypes).toEqual([]);
 });
+
+it('uses GSI key types and removes stale operands when an operator changes', async () => {
+  vi.mocked(useConnectionStore).mockReturnValueOnce({
+    queryTable,
+    getDynamoIndexOrTableOption: () => [
+      {
+        label: 'GSI - events',
+        value: 'events',
+        partitionKeyName: 'pk',
+        partitionKeyType: 'N',
+        sortKeyName: 'sk',
+        sortKeyType: 'B',
+      },
+    ],
+  } as unknown as ReturnType<typeof useConnectionStore>);
+  queryTable.mockResolvedValueOnce({
+    items: [],
+    scanned_count: 5,
+    count: 0,
+    consumed_capacity: 1.5,
+  });
+  const store = useDbDataStore();
+  await store.getDynamoData(connection, {
+    tableName: 'qa',
+    index: 'GSI - events',
+    partitionKey: '9007199254740993',
+    sortKey: 'YQ==',
+    sortEnd: 'eg==',
+    sortOperator: 'between',
+    filters: [{ key: 'tag', operator: 'attribute_exists', value: 'old', value2: 'old' }],
+  });
+  expect(queryTable).toHaveBeenCalledWith(
+    connection,
+    expect.objectContaining({
+      indexName: 'events',
+      partitionKey: { name: 'pk', value: '9007199254740993', type: 'N' },
+      sortKey: { name: 'sk', type: 'B', value: 'YQ==', operator: 'between', value2: 'eg==' },
+      filters: [{ key: 'tag', operator: 'attribute_exists' }],
+    }),
+  );
+  expect(store.dynamoData.queryData.stats).toEqual({ evaluated: 5, returned: 0, capacity: 1.5 });
+});
+
+it('discards late responses even when both identities queried the same table', async () => {
+  let finish: (_value: unknown) => void = () => undefined;
+  queryTable
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce({ items: [{ id: 'B' }], count: 1 });
+  const store = useDbDataStore();
+  const query = { tableName: 'qa', index: 'Table - qa' };
+  const initial = store.getDynamoData(connection, query);
+  await store.getDynamoData({ ...connection, id: 2 }, query);
+  finish({ items: [{ id: 'A' }], count: 1 });
+  await initial;
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 'B' }]);
+});
+
+it('isolates form inputs and result rows per tab and discards them for a changed identity', () => {
+  const store = useDbDataStore();
+  const first = {},
+    second = {};
+  store.bindDynamoPanel(first, connection, 'qa');
+  store.dynamoData.uiQueryForm.partitionKey = 'customer A';
+  store.dynamoData.queryData.data = [{ id: 1 }];
+  store.bindDynamoPanel(second, connection, 'qa');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBeNull();
+  expect(store.dynamoData.queryData.data).toBeUndefined();
+  store.dynamoData.uiQueryForm.partitionKey = 'customer B';
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBe('customer A');
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 1 }]);
+  store.bindDynamoPanel(first, { ...connection, revision: 'new' }, 'qa');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBeNull();
+  expect(store.dynamoData.queryData.data).toBeUndefined();
+});
+
+it('returns late PartiQL rows to the original tab and keeps progress local', async () => {
+  const store = useDbDataStore();
+  const first = { running: false },
+    second = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValueOnce({
+    items: [{ id: 'original' }],
+    count: 1,
+    next_token: null,
+  });
+  const run = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  expect(first.running).toBe(true);
+  store.bindDynamoPanel(second, connection, 'qa');
+  expect(second.running).toBe(false);
+  await run;
+  expect(first.running).toBe(false);
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  expect(store.dynamoData.partiqlData.data).toEqual([]);
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 'original' }]);
+  expect(dynamoApi.executeStatement).toHaveBeenCalledTimes(1);
+});
+
+it('isolates pending query errors across tabs while preserving the original draft', async () => {
+  const store = useDbDataStore();
+  const first = { running: false },
+    second = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  store.dynamoData.uiQueryForm.partitionKey = 'first';
+  (dynamoApi.executeStatement as Mock).mockRejectedValueOnce(new Error('Execution failed'));
+  const run = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  store.bindDynamoPanel(second, connection, 'qa');
+  await expect(run).rejects.toThrow('Execution failed');
+  expect(store.dynamoData.partiqlData.errorMessage).toBeNull();
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.partiqlData.errorMessage).toBe('Execution failed');
+  expect(store.dynamoData.uiQueryForm.partitionKey).toBe('first');
+  expect(first.running).toBe(false);
+});
+
+it('keeps Query UI and PartiQL independent on background completion and reset', async () => {
+  const store = useDbDataStore();
+  const first = { running: false },
+    second = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  store.dynamoData.partiqlData.lastExecutedStatement = 'SELECT * FROM qa';
+  queryTable.mockResolvedValueOnce({ items: [{ id: 'row' }], count: 1 });
+  const run = store.getDynamoData(connection, { tableName: 'qa', index: 'Table - qa' });
+  expect(first.running).toBe(true);
+  store.bindDynamoPanel(second, connection, 'qa');
+  await run;
+  expect(store.dynamoData.queryData.data).toBeUndefined();
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 'row' }]);
+  store.resetUiResults();
+  expect(store.dynamoData.partiqlData.lastExecutedStatement).toBe('SELECT * FROM qa');
+  expect(first.running).toBe(false);
+});
+
+it('ignores completions after a target changes or the user closes the result', async () => {
+  const store = useDbDataStore();
+  const first = { running: false };
+  store.bindDynamoPanel(first, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValue({ items: [{ id: 'old' }], count: 1 });
+  const run = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  store.bindDynamoPanel(first, connection, 'next');
+  await run;
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  const retry = store.executePartiqlStatement(connection, 'next', 'SELECT * FROM next');
+  store.resetPartiqlData();
+  await retry;
+  expect(first.running).toBe(false);
+  expect(store.dynamoData.partiqlData.data).toEqual([]);
+});
+
+it('a superseded failure cannot end a newer PartiQL request or replace its result', async () => {
+  const store = useDbDataStore();
+  const tab = { running: false };
+  store.bindDynamoPanel(tab, connection, 'qa');
+  let finish!: (_result: unknown) => void;
+  (dynamoApi.executeStatement as Mock)
+    .mockRejectedValueOnce(new Error('Old query'))
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
+  const first = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  const second = store.executePartiqlStatement(connection, 'qa', 'SELECT id FROM qa');
+  await expect(first).rejects.toThrow('Old query');
+  expect(tab.running).toBe(true);
+  expect(store.dynamoData.partiqlData.errorMessage).toBeNull();
+  finish({ items: [{ id: 'current' }], count: 1 });
+  await second;
+  expect(tab.running).toBe(false);
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 'current' }]);
+});
+
+it('releases the active selection without losing a retained panel or reusing data for a new instance', async () => {
+  const store = useDbDataStore();
+  const first = { id: 7 };
+  store.bindDynamoPanel(first, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValueOnce({
+    items: [{ id: 'saved' }],
+    count: 1,
+  });
+  const pending = store.executePartiqlStatement(connection, 'qa', 'SELECT * FROM qa');
+  store.releaseDynamoPanel();
+  await pending;
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  store.bindDynamoPanel({ id: 7 }, connection, 'qa');
+  expect(store.dynamoData.partiqlData.showResultPanel).toBe(false);
+  store.bindDynamoPanel(first, connection, 'qa');
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 'saved' }]);
+});
+
+it('keeps matching keys from another table when a visual query deletes a row', async () => {
+  const store = useDbDataStore();
+  store.bindDynamoPanel({}, connection, 'qa');
+  (dynamoApi.executeStatement as Mock).mockResolvedValueOnce({
+    items: [{ id: 1, note: 'other' }],
+    attribute_types: [{ id: 'N', note: 'S' }],
+    count: 1,
+    next_token: null,
+  });
+  await store.executePartiqlStatement(connection, 'other', 'SELECT * FROM "other"');
+  queryTable.mockResolvedValueOnce({ items: [{ id: 1 }], count: 1 });
+  await store.getDynamoData(connection, { tableName: 'qa', index: 'Table - qa' });
+  await store.deleteItem(connection, 'qa', [{ key: 'id', value: '1', type: 'N' }]);
+  expect(store.dynamoData.queryData.data).toEqual([]);
+  expect(store.dynamoData.partiqlData.data).toEqual([{ id: 1, note: 'other' }]);
+  expect(store.dynamoData.partiqlData.count).toBe(1);
+  expect(store.dynamoData.partiqlData.attributeTypes).toEqual([{ id: 'N', note: 'S' }]);
+});
+
+it('does not remove a newer result when a delete completes after the result was refreshed', async () => {
+  const store = useDbDataStore();
+  store.bindDynamoPanel({}, connection, 'qa');
+  let finish!: () => void;
+  deleteItem.mockImplementationOnce(
+    () =>
+      new Promise<void>(resolve => {
+        finish = resolve;
+      }),
+  );
+  queryTable
+    .mockResolvedValueOnce({ items: [{ id: 1 }], count: 1 })
+    .mockResolvedValueOnce({ items: [{ id: 1, note: 'new' }], count: 1 });
+  await store.getDynamoData(connection, { tableName: 'qa', index: 'Table - qa' });
+  const removal = store.deleteItem(connection, 'qa', [{ key: 'id', value: '1', type: 'N' }]);
+  await store.refreshDynamoData();
+  finish();
+  await removal;
+  expect(store.dynamoData.queryData.data).toEqual([{ id: 1, note: 'new' }]);
+});

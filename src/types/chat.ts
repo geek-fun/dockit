@@ -50,6 +50,7 @@ export type ConnectionEntry = {
   sourceId?: string;
   connectionId: string;
   dbType: string;
+  database?: string;
   permissions?: ChatPermissions;
 };
 

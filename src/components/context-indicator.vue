@@ -62,6 +62,13 @@
             <dt>{{ t('dataStudio.contextIndicator.labelStatus') }}</dt>
             <dd>{{ statusText }}</dd>
           </div>
+          <div v-if="currentChat?.providerUsage" class="context-indicator__usage">
+            <dt>{{ t('dataStudio.contextIndicator.lastRequest') }}</dt>
+            <dd>
+              {{ formatTokens(currentChat.providerUsage.input_tokens) }} /
+              {{ formatTokens(currentChat.providerUsage.output_tokens) }}
+            </dd>
+          </div>
         </dl>
 
         <footer v-if="!readOnly" class="context-indicator__popover-footer">
@@ -88,6 +95,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDataStudioStore } from '@/store/dataStudioStore';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -105,6 +113,11 @@ const props = defineProps<{
   settings: unknown | null;
   readOnly?: boolean;
 }>();
+
+const chatStore = useDataStudioStore();
+const currentChat = computed(() =>
+  chatStore.sessions.find(session => session.id === props.sessionId),
+);
 
 const emit = defineEmits<{ compacted: [usage: ContextUsage] }>();
 
@@ -395,6 +408,18 @@ defineExpose({ refresh });
   font-size: var(--font-size-dense);
 }
 
+@container chat-panel (max-width: 520px) {
+  .context-indicator {
+    position: static;
+  }
+
+  .context-indicator__popover {
+    left: 0;
+    right: auto;
+    max-width: 100%;
+  }
+}
+
 .context-indicator__popover-header {
   display: flex;
   justify-content: space-between;
@@ -421,6 +446,10 @@ defineExpose({ refresh });
   grid-template-columns: 1fr 1fr;
   gap: 8px 12px;
   margin: 0 0 12px;
+}
+
+.context-indicator__usage {
+  grid-column: 1 / -1;
 }
 
 .context-indicator__grid div {

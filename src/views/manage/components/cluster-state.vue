@@ -517,12 +517,12 @@
                         <DropdownMenuContent>
                           <DropdownMenuItem
                             :disabled="row.status !== 'open'"
-                            @click="openDocsBrowser(row.index)"
+                            @click="openIndexEditor(row.index, 'browse')"
                           >
                             <span class="i-carbon-table h-4 w-4 mr-2" />
                             {{ lang.t('manage.index.actions.viewDocs') }}
                           </DropdownMenuItem>
-                          <DropdownMenuItem @click="openQueryForIndex(row.index)">
+                          <DropdownMenuItem @click="openIndexEditor(row.index, 'query')">
                             <span class="i-carbon-code h-4 w-4 mr-2" />
                             {{ lang.t('manage.index.actions.openQuery') }}
                           </DropdownMenuItem>
@@ -765,7 +765,7 @@
           }
         "
       >
-        <DialogContent class="shard-modal-content">
+        <DialogContent surface="page" class="shard-modal-content">
           <DialogHeader>
             <DialogTitle class="shard-modal-title">
               <span>{{ shardDetailState?.indexName }}</span>
@@ -963,9 +963,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import IndexSchemaDialog from './index-schema-dialog.vue';
-import { useRouter } from 'vue-router';
-import { useConnectionStore, useTabStore } from '../../../store';
-import { esSampleQueries } from '../../../common/monaco';
+import { useManageQuery } from './query-navigation';
 import { jsonify } from '../../../common';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 
@@ -1056,9 +1054,7 @@ const aliasDialogRef = ref();
 const templateDialogRef = ref();
 const switchAliasDialogRef = ref();
 
-const router = useRouter();
-const tabStore = useTabStore();
-const connectionStore = useConnectionStore();
+const openEditor = useManageQuery();
 
 const schemaDialogOpen = ref(false);
 const selectedIndexName = ref('');
@@ -1068,36 +1064,8 @@ const searchConnection = computed(() => {
   return conn && isSearchConnection(conn) ? conn : undefined;
 });
 
-const openDocsBrowser = async (indexName: string) => {
-  if (!searchConnection.value) return;
-  try {
-    await tabStore.establishPanel(searchConnection.value);
-    await connectionStore.selectIndex(searchConnection.value, indexName);
-    tabStore.activePanel.editorType = 'ES_EDITOR_BROWSE';
-    router.push({ path: '/connect', query: { index: indexName, view: 'browse' } });
-  } catch (err) {
-    message.error(
-      err instanceof CustomError ? err.details : err instanceof Error ? err.message : String(err),
-      { closable: true, keepAliveOnHover: true },
-    );
-  }
-};
-
-const openQueryForIndex = async (indexName: string) => {
-  if (!searchConnection.value) return;
-  try {
-    await tabStore.establishPanel(searchConnection.value);
-    const query = esSampleQueries.search.replaceAll('{index}', indexName);
-    tabStore.activePanel.content = query;
-    tabStore.activePanel.editorType = 'ES_EDITOR_QUERY';
-    await connectionStore.selectIndex(searchConnection.value, indexName);
-    router.push({ path: '/connect', query: { index: indexName, view: 'query' } });
-  } catch (err) {
-    message.error(
-      err instanceof CustomError ? err.details : err instanceof Error ? err.message : String(err),
-      { closable: true, keepAliveOnHover: true },
-    );
-  }
+const openIndexEditor = (index: string, view: 'query' | 'browse') => {
+  if (searchConnection.value) void openEditor({ connection: searchConnection.value, index, view });
 };
 
 const openSchemaDialog = (indexName: string) => {

@@ -161,6 +161,20 @@ fn read_trimmed(path: &str) -> Option<String> {
         .filter(|raw| !raw.is_empty())
 }
 
+#[cfg(mobile)]
+fn detect_hostname() -> Option<String> {
+    Some(CURRENT_PLATFORM.to_string())
+}
+
+#[cfg(mobile)]
+fn collect_identity() -> RawIdentity {
+    RawIdentity {
+        primary: None,
+        secondary: Vec::new(),
+        is_virtual: false,
+    }
+}
+
 fn hostname() -> String {
     let detected = detect_hostname();
     detected.unwrap_or_else(|| "Unknown".to_string())
@@ -194,7 +208,9 @@ fn detect_hostname() -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-pub const CURRENT_PLATFORM: &str = if cfg!(target_os = "macos") {
+pub const CURRENT_PLATFORM: &str = if cfg!(mobile) {
+    std::env::consts::OS
+} else if cfg!(target_os = "macos") {
     "macos"
 } else if cfg!(target_os = "windows") {
     "windows"

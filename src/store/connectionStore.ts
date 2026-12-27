@@ -1,17 +1,14 @@
+import { awsIdentityKey } from '../datasources/aws';
 import type { AiPermissions } from '@/common';
 import { getAiPolicy, saveAiPermissions } from '@/common';
+import { cloneDeep, isEqual, pick } from 'lodash';
 import { defineStore } from 'pinia';
 import { createTaskQueue } from './persistence';
-import {
-  buildAuthHeader,
-  buildURL,
-  CustomError,
-  pureObject,
-  CONNECTION_SCHEMA_VERSION,
-} from '../common';
+import { buildURL, CustomError, pureObject, CONNECTION_SCHEMA_VERSION } from '../common';
 import { lang } from '../lang';
 import { SearchAction, transformToCurl, configureDynamicOptions } from '../common/monaco';
 import {
+  type AwsAuth,
   AttributeDefinition,
   DynamoAttributeItem,
   dynamoApi,
@@ -89,6 +86,7 @@ export type SshConfigHostEntry = {
 export type TransportLayerConfig = { type: 'ssh' } & SshTunnelConfig;
 
 type ElasticSearchIndex = {
+  alias?: boolean;
   health: string;
   status: string;
   index: string;
@@ -125,7 +123,11 @@ export const extractFieldsFromMapping = (
 
 export type DynamoTableFilter =
   | { kind: 'all' }
-  | { kind: 'explicit'; tableNames: string[] }
+  | {
+      kind: 'explicit';
+      tableNames: string[];
+      manual?: Array<{ table: string; pk: string; pkType: string; sk: string; skType: string }>;
+    }
   | { kind: 'exclude'; tableNames: string[] }
   | { kind: 'regex'; pattern: string };
 
@@ -147,6 +149,23 @@ export type DynamoTableSummary = {
   attributeDefinitions?: Array<AttributeDefinition>;
   indices?: Array<DynamoIndex>;
   creationDateTime?: string;
+};
+
+const scopedTable = (connection: DynamoDBConnection, name: string): DynamoTableSummary => {
+  const filter = connection.tableFilter;
+  const keys = filter?.kind === 'explicit' && filter.manual?.find(k => k.table === name);
+  if (!keys || !keys.pk) return { name };
+  const partitionKey = { name: keys.pk, type: 'HASH', valueType: keys.pkType };
+  const sortKey = keys.sk ? { name: keys.sk, type: 'RANGE', valueType: keys.skType } : undefined;
+  return {
+    name,
+    partitionKey,
+    sortKey,
+    keySchema: [partitionKey, ...(sortKey ? [sortKey] : [])].map(k => ({
+      attributeName: k.name,
+      keyType: k.type,
+    })),
+  };
 };
 
 export const findTable = (
@@ -189,27 +208,18 @@ export const applyTableFilter = (
   return [...allTables];
 };
 
-export type DynamoDBAuth =
-  | { kind: 'accessKey'; accessKeyId: string; secretAccessKey: string }
-  | { kind: 'profile'; profileName: string }
-  | {
-      kind: 'sso';
-      accessKeyId: string;
-      secretAccessKey: string;
-      sessionToken: string;
-      region: string;
-      expirationTimestamp?: number;
-    }
-  | {
-      kind: 'assumeRole';
-      accessKeyId: string;
-      secretAccessKey: string;
-      sessionToken: string;
-      region: string;
-      expirationTimestamp?: number;
-    };
+export type DynamoDBAuth = AwsAuth;
 
-export type DynamoDBConnection = {
+export type ConnectionSafety = {
+  readOnly?: boolean;
+  protectedMode?: boolean;
+  environment?: 'development' | 'test' | 'staging' | 'production';
+  environmentLabel?: string;
+  revision?: string;
+  discoveryWarnings?: string[];
+};
+
+export type DynamoDBConnection = ConnectionSafety & {
   id?: number | string;
   name: string;
   type: DatabaseType.DYNAMODB;
@@ -226,13 +236,19 @@ export type DynamoDBConnection = {
 };
 
 // Shared base for HTTP-API-compatible search engines
-export type SearchConnectionBase = {
+export type SearchConnectionBase = ConnectionSafety & {
   id?: number;
   name: string;
   indices: Array<ElasticSearchIndex>;
   host: string;
   port: number;
-  authType?: 'basic' | 'apiKey';
+  authType?: 'basic' | 'apiKey' | 'aws';
+  auth?: AwsAuth;
+  region?: string;
+  awsService?: 'es' | 'aoss';
+  collectionName?: string;
+  collectionId?: string;
+  targetIndex?: string;
   username?: string;
   sslCertVerification: boolean;
   password?: string;
@@ -292,7 +308,7 @@ export type MongoDBAuth =
     }
   | { kind: 'uri'; uri: string };
 
-export type MongoDBConnection = {
+export type MongoDBConnection = ConnectionSafety & {
   id?: number | string;
   name: string;
   type: DatabaseType.MONGODB;
@@ -326,6 +342,96 @@ export type Connection =
   | DynamoDBConnection
   | MongoDBConnection;
 
+export const connectionAuth = (connection: Connection) =>
+  connection.type === DatabaseType.DYNAMODB ||
+  (connection.type === DatabaseType.OPENSEARCH && connection.authType === 'aws')
+    ? connection.auth
+    : undefined;
+
+export type AwsUpdate = { id: string; role: string } | { expirationTimestamp?: number };
+export const updateAwsConnection = (
+  connection: Connection,
+  key: string,
+  update: AwsUpdate,
+): Connection => {
+  const auth = connectionAuth(connection);
+  if (!auth || awsIdentityKey(auth) !== key || ('id' in update && auth.principalId))
+    return connection;
+  const fields = 'id' in update ? { principalId: update.id, principalRole: update.role } : update;
+  return { ...connection, auth: { ...auth, ...fields } } as Connection;
+};
+
+const normalizeAwsExpiry = (connection: Connection) => {
+  const auth = connectionAuth(connection);
+  if (
+    auth?.kind !== 'sso' ||
+    !auth.expirationTimestamp ||
+    auth.expirationTimestamp < 100_000_000_000
+  )
+    return {};
+  return { auth: { ...auth, expirationTimestamp: Math.floor(auth.expirationTimestamp / 1000) } };
+};
+
+const connectionTarget = (c: Connection) =>
+  pick(c, [
+    'type',
+    'host',
+    'port',
+    'endpointUrl',
+    'authType',
+    'username',
+    'password',
+    'apiKey',
+    'region',
+    'awsService',
+    'collectionId',
+    'collectionName',
+    'targetIndex',
+    'tableFilter',
+    'sshTunnel',
+    'sslCertVerification',
+    'uri',
+    'url',
+    'environment',
+    'environmentLabel',
+    'readOnly',
+    'protectedMode',
+    'auth',
+  ]);
+
+const secureConnection = async (connection: Connection, verify = false): Promise<Connection> => {
+  const auth = connectionAuth(connection);
+  if (
+    !auth ||
+    (connection.type === DatabaseType.DYNAMODB &&
+      connection.endpointUrl &&
+      auth.accessKeyId === 'dummy' &&
+      auth.secretAccessKey === 'dummy' &&
+      !auth.sessionToken)
+  )
+    return connection;
+  const { protectAwsAuth, awsApi } = await import('../datasources/aws');
+  const cloud =
+    connection.type === DatabaseType.OPENSEARCH ||
+    (connection.type === DatabaseType.DYNAMODB && !connection.endpointUrl);
+  const caller =
+    verify && cloud && 'region' in connection
+      ? await awsApi.verify(auth, connection.region ?? '')
+      : undefined;
+  const saved = await protectAwsAuth(auth);
+  return {
+    ...connection,
+    auth: caller ? { ...saved, principalId: caller.id, principalRole: caller.role } : saved,
+  } as Connection;
+};
+
+const retireIdentity = async (previous: Connection | undefined, remaining: Connection[]) => {
+  const id = previous && connectionAuth(previous)?.identityId;
+  if (!id || remaining.some(c => connectionAuth(c)?.identityId === id)) return;
+  const { forgetAwsAuth } = await import('../datasources');
+  await forgetAwsAuth(id);
+};
+
 export const isSearchConnection = (
   connection: Connection | undefined | null,
 ): connection is SearchConnection =>
@@ -356,24 +462,23 @@ const globalPathActions = [
   '_plugins',
 ];
 
+export const resolveSearchIndex = (
+  index: string | undefined,
+  path: string | undefined,
+  connection: SearchConnection,
+): string | undefined => {
+  if (index) return index;
+  if (globalPathActions.includes(path?.split('/')[0] ?? '')) return undefined;
+  return connection.activeIndex?.index;
+};
+
 const buildPath = (
   index: string | undefined,
   path: string | undefined,
   connection: SearchConnection,
 ) => {
-  // return user specified path if exists
-  if (index) return `/${index}/${path}`;
-
-  // ignore default path if it is a global path action
-  const pathAction = path?.split('/')[0] ?? '';
-  if (globalPathActions.includes(pathAction)) {
-    return `/${path}`;
-  }
-
-  // attach index name to path if it is not a global path action
-  const selectedIndex = connection?.activeIndex?.index;
-
-  return selectedIndex ? `/${selectedIndex}/${path}` : `/${path}`;
+  const target = resolveSearchIndex(index, path, connection);
+  return target ? `/${target}/${path}` : `/${path}`;
 };
 
 const getIndexInfo = (keySchema: KeySchema[]) => {
@@ -603,6 +708,66 @@ export const buildTransportLayers = (
   return [{ type: 'ssh', ...config, useSystemProxy: sshTunnel.useSystemProxy ?? false }];
 };
 
+export const optionalMetadataDenied = (error: unknown): boolean =>
+  error instanceof CustomError &&
+  [403, 404, 405].includes(error.status) &&
+  !/signature|expired|invalidclienttoken|invalid security token/i.test(
+    error.details || error.message,
+  );
+
+export const discoverAwsIndices = async (connection: SearchConnection, probe = false) => {
+  const client = loadHttpClient(connection);
+  const target = connection.targetIndex;
+  if (target) {
+    if (probe) await client.get('/' + encodeURIComponent(target) + '/_search', 'size=0');
+    return {
+      indices: [{ index: target }] as ElasticSearchIndex[],
+      discoveryWarnings: [] as string[],
+    };
+  }
+  const results = await Promise.allSettled(
+    ['indices', 'aliases'].map(path =>
+      client.get<Record<string, string>[]>('/_cat/' + path, 'format=json'),
+    ),
+  );
+  const warnings: string[] = [];
+  const unique = new Map<string, ElasticSearchIndex>();
+  for (const [i, result] of results.entries()) {
+    if (result.status === 'rejected') {
+      if (!optionalMetadataDenied(result.reason)) throw result.reason;
+      warnings.push(
+        (i ? '/_cat/aliases' : '/_cat/indices') +
+          ' · ' +
+          (result.reason.details || result.reason.message),
+      );
+      continue;
+    }
+    if (!Array.isArray(result.value))
+      throw new CustomError(502, 'Unexpected OpenSearch resource list');
+    for (const record of result.value) {
+      const name = i ? record.alias : record.index;
+      if (name && !unique.has(name))
+        unique.set(name, {
+          ...record,
+          index: name,
+          alias: !!i,
+          docs: { count: Number(record['docs.count']), deleted: Number(record['docs.deleted']) },
+          store: { size: record['store.size'] },
+        } as ElasticSearchIndex);
+    }
+  }
+  if (results.every(r => r.status === 'rejected'))
+    throw new CustomError(
+      403,
+      warnings.join(' · ') + ' · ' + lang.global.t('connection.awsManual'),
+    );
+  return {
+    indices: Array.from(unique.values()).sort((a, b) => a.index.localeCompare(b.index)),
+    discoveryWarnings: warnings,
+  };
+};
+
+const indexRequests = new WeakMap<object, number>();
 const persistConnectionChange = createTaskQueue();
 
 export type ConnectionSortKey = 'name' | 'type' | 'dateCreated';
@@ -615,6 +780,7 @@ export const useConnectionStore = defineStore('connectionStore', {
   // component.
   state: (): {
     connections: Connection[];
+    credentialError: string;
     migrationNotice: { consolidatedCount: number; originalCount: number } | null;
     listFilter: string;
     listSortKey: ConnectionSortKey;
@@ -622,6 +788,7 @@ export const useConnectionStore = defineStore('connectionStore', {
   } => {
     return {
       connections: [],
+      credentialError: '',
       migrationNotice: null,
       listFilter: '',
       listSortKey: 'name',
@@ -639,10 +806,15 @@ export const useConnectionStore = defineStore('connectionStore', {
         if (!table?.keySchema) return [];
 
         const { partitionKeyName, sortKeyName } = getIndexInfo(table.keySchema);
+        const keyType = (name?: string) =>
+          table.attributeDefinitions?.find(def => def.attributeName === name)?.attributeType ??
+          [table.partitionKey, table.sortKey].find(key => key?.name === name)?.valueType;
         const tableScanOption = partitionKeyName && {
           label: `Table - ${tableName}`,
           value: tableName,
           partitionKeyName,
+          partitionKeyType: keyType(partitionKeyName),
+          sortKeyType: keyType(sortKeyName),
           sortKeyName,
         };
 
@@ -653,6 +825,8 @@ export const useConnectionStore = defineStore('connectionStore', {
               label: `${index.type} - ${index.name}`,
               value: index.name,
               partitionKeyName: pkName,
+              partitionKeyType: keyType(pkName),
+              sortKeyType: keyType(skName),
               sortKeyName: skName,
             };
           }) || [];
@@ -664,61 +838,111 @@ export const useConnectionStore = defineStore('connectionStore', {
     },
   },
   actions: {
-    async fetchConnections() {
-      try {
-        const fetchedConnections = (await storeApi.get('connections', [])) as Connection[];
-        const normalized = fetchedConnections.map(connection => ({
-          ...connection,
-          type: connection.type?.toUpperCase() ?? DatabaseType.ELASTICSEARCH,
-        })) as Connection[];
-
-        const storedVersion = (await storeApi.get<number>('schemaVersion', 1)) ?? 1;
-
-        if (storedVersion < CONNECTION_SCHEMA_VERSION) {
-          let migrated = normalized;
-          let consolidatedCount = 0;
-          let originalCount = 0;
-
-          try {
-            await storeApi.set('connections_v1_backup', pureObject(normalized));
-            if (storedVersion < 5) {
-              await storeApi.set('connections_v4_backup', pureObject(normalized));
-            }
-          } catch {
-            // Backup creation failed - continue without backup
-          }
-
-          try {
-            const result = migrateConnections(normalized, storedVersion);
-            migrated = result.migrated;
-            consolidatedCount = result.consolidatedCount;
-            originalCount = result.originalCount;
-
-            await storeApi.set('connections', pureObject(migrated));
-            await storeApi.set('schemaVersion', CONNECTION_SCHEMA_VERSION);
-
-            if (originalCount > 0 && consolidatedCount < originalCount) {
-              this.migrationNotice = { consolidatedCount, originalCount };
-            }
-          } catch {
-            // Migration failed - use normalized connections, schemaVersion not updated
-            migrated = normalized;
-          }
-
-          this.connections = migrated;
-
-          try {
-            await storeApi.delete('connections_v1_backup');
-            await storeApi.delete('connections_v4_backup');
-          } catch {
-            // Cleanup failed - backups remain but app works
-          }
-        } else {
-          this.connections = normalized;
+    clearCredentialError() {
+      this.credentialError = '';
+    },
+    updateAwsSession(key: string, expirationTimestamp?: number) {
+      this.connections = this.connections.map(c =>
+        updateAwsConnection(c, key, { expirationTimestamp }),
+      );
+    },
+    async pinAwsPrincipal(key: string, principal: { id: string; role: string }) {
+      await persistConnectionChange(async () => {
+        const pin = (c: Connection) => updateAwsConnection(c, key, principal);
+        try {
+          // Update the saved references only. Live tab state can contain unsaved edits.
+          const saved = await storeApi.get<Connection[]>('connections', []);
+          const pinned = saved.map(pin);
+          if (pinned.some((c, i) => c !== saved[i])) await storeApi.set('connections', pinned);
+          this.connections = this.connections.map(pin);
+        } catch (error) {
+          this.credentialError = String(error);
         }
-      } catch {
-        this.connections = [];
-      }
+      });
+    },
+    async fetchConnections() {
+      return persistConnectionChange(async () => {
+        try {
+          const fetchedConnections = (await storeApi.get('connections', [])) as Connection[];
+          const normalized = fetchedConnections.map(connection => ({
+            ...connection,
+            ...normalizeAwsExpiry(connection),
+            type: connection.type?.toUpperCase() ?? DatabaseType.ELASTICSEARCH,
+          })) as Connection[];
+
+          const storedVersion = (await storeApi.get<number>('schemaVersion', 1)) ?? 1;
+
+          if (storedVersion < CONNECTION_SCHEMA_VERSION) {
+            let migrated = normalized;
+            let consolidatedCount = 0;
+            let originalCount = 0;
+
+            try {
+              await storeApi.set('connections_v1_backup', pureObject(normalized));
+              if (storedVersion < 5) {
+                await storeApi.set('connections_v4_backup', pureObject(normalized));
+              }
+            } catch {
+              // Backup creation failed - continue without backup
+            }
+
+            try {
+              const result = migrateConnections(normalized, storedVersion);
+              migrated = result.migrated;
+              consolidatedCount = result.consolidatedCount;
+              originalCount = result.originalCount;
+
+              await storeApi.set('connections', pureObject(migrated));
+              await storeApi.set('schemaVersion', CONNECTION_SCHEMA_VERSION);
+
+              if (originalCount > 0 && consolidatedCount < originalCount) {
+                this.migrationNotice = { consolidatedCount, originalCount };
+              }
+            } catch {
+              // Migration failed - use normalized connections, schemaVersion not updated
+              migrated = normalized;
+            }
+
+            this.connections = migrated;
+
+            try {
+              await storeApi.delete('connections_v1_backup');
+              await storeApi.delete('connections_v4_backup');
+            } catch {
+              // Cleanup failed - backups remain but app works
+            }
+          } else {
+            this.connections = normalized;
+          }
+          const protectedConnections: Connection[] = [];
+          let changed = normalized.some(
+            (c, i) =>
+              connectionAuth(c)?.expirationTimestamp !==
+              connectionAuth(fetchedConnections[i])?.expirationTimestamp,
+          );
+          try {
+            for (const connection of this.connections) {
+              const auth = connectionAuth(connection);
+              const protectedConnection =
+                auth?.accessKeyId && auth.secretAccessKey
+                  ? await secureConnection(connection)
+                  : connection;
+              protectedConnections.push(protectedConnection);
+              changed ||= protectedConnection !== connection;
+            }
+            if (changed) {
+              await storeApi.set('connections', pureObject(protectedConnections));
+              this.connections = protectedConnections;
+            }
+          } catch (error) {
+            this.credentialError = String(error);
+            for (const c of protectedConnections)
+              await retireIdentity(c, this.connections).catch(() => undefined);
+          }
+        } catch {
+          this.connections = [];
+        }
+      });
     },
     dismissMigrationNotice() {
       this.migrationNotice = null;
@@ -730,15 +954,18 @@ export const useConnectionStore = defineStore('connectionStore', {
 
       const allTables = await dynamoApi.listTables(connection);
 
+      if (!this.connections.includes(connection)) return [];
       const visible = applyTableFilter(allTables, connection.tableFilter);
       const existingTablesByName = new Map(
         (connection.tables ?? []).map(table => [table.name, table]),
       );
-      connection.tables = visible.map(name => existingTablesByName.get(name) ?? { name });
+      connection.tables = visible.map(
+        name => existingTablesByName.get(name) ?? scopedTable(connection, name),
+      );
 
       const tabStore = useTabStore();
       if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
 
       return connection.tables;
@@ -748,29 +975,26 @@ export const useConnectionStore = defineStore('connectionStore', {
         MongoDBConnection | undefined;
       if (!connection) throw new Error('no connection established');
 
-      const activeDatabase = con.activeDatabase || connection.activeDatabase;
-      const targetConnection =
-        activeDatabase && activeDatabase !== connection.activeDatabase
-          ? { ...connection, activeDatabase }
-          : connection;
-
+      const { activeDatabase, revision } = con;
+      if (revision !== connection.revision)
+        throw new CustomError(409, 'Reopen the updated connection.');
+      const panel = useTabStore().activePanel;
       const { mongoApi } = await import('../datasources');
-      const result = await mongoApi.testConnection(targetConnection);
-      if (result.error) {
-        throw new CustomError(400, result.message);
+      const result = await mongoApi.testConnection({ ...connection, activeDatabase });
+      if (result.error) throw new CustomError(400, result.message);
+      const collections = result.collections?.map(name => ({ name })) ?? [];
+      if (this.connections.includes(connection) && connection.revision === revision) {
+        if (connection.activeDatabase === activeDatabase) connection.collections = collections;
+        const target = panel?.connection;
+        if (
+          target?.type === DatabaseType.MONGODB &&
+          target.id === connection.id &&
+          target.revision === revision &&
+          target.activeDatabase === activeDatabase
+        )
+          target.collections = collections;
       }
-
-      if (activeDatabase) {
-        connection.activeDatabase = activeDatabase;
-      }
-      connection.collections = result.collections?.map(name => ({ name })) ?? [];
-
-      const tabStore = useTabStore();
-      if (String(tabStore.activePanel?.connection?.id) === String(connection.id)) {
-        tabStore.activePanel.connection = connection;
-      }
-
-      return connection.collections;
+      return collections;
     },
     async fetchDatabases(con: MongoDBConnection) {
       const connection = this.connections.find(({ id }) => String(id) === String(con.id)) as
@@ -779,28 +1003,28 @@ export const useConnectionStore = defineStore('connectionStore', {
         throw new CustomError(400, 'no connection established');
       }
 
+      const { revision } = con;
+      if (revision !== connection.revision)
+        throw new CustomError(409, 'Reopen the updated connection.');
+      const panel = useTabStore().activePanel;
       const { mongoApi } = await import('../datasources');
       const result = await mongoApi.listDatabases(connection);
-      if (result.error) {
-        throw new CustomError(400, result.error || 'Failed to list databases');
+      if (result.error) throw new CustomError(400, result.error || 'Failed to list databases');
+      const databases = result.databases ?? [];
+      if (this.connections.includes(connection) && connection.revision === revision) {
+        connection.databases = databases;
+        const target = panel?.connection;
+        if (
+          target?.type === DatabaseType.MONGODB &&
+          target.id === connection.id &&
+          target.revision === revision
+        )
+          target.databases = databases;
       }
-
-      connection.databases = result.databases ?? [];
-
-      const tabStore = useTabStore();
-      if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
-      }
-
-      return connection.databases;
+      return databases;
     },
     async freshConnection(con: Connection, tableName?: string) {
       if (con.type === DatabaseType.DYNAMODB) {
-        const ddbCon = con as DynamoDBConnection;
-        const allTables = await dynamoApi.listTables(ddbCon);
-
-        const visible = applyTableFilter(allTables, con.tableFilter);
-
         if (tableName) {
           const tableInfo = await dynamoApi.describeTable(con, tableName);
           const summary: DynamoTableSummary = {
@@ -822,9 +1046,10 @@ export const useConnectionStore = defineStore('connectionStore', {
           } as DynamoDBConnection;
         }
 
+        const visible = applyTableFilter(await dynamoApi.listTables(con), con.tableFilter);
         return {
           ...con,
-          tables: visible.map(name => ({ name })),
+          tables: visible.map(name => scopedTable(con, name)),
         } as DynamoDBConnection;
       } else if (
         con.type === DatabaseType.ELASTICSEARCH ||
@@ -832,6 +1057,16 @@ export const useConnectionStore = defineStore('connectionStore', {
         con.type === DatabaseType.EASYSEARCH
       ) {
         const client = loadHttpClient(con);
+        if (con.authType === 'aws') {
+          const resources = await discoverAwsIndices(con, true);
+          return {
+            ...con,
+            ...resources,
+            version: con.version ?? '',
+            clusterName: con.host,
+            clusterUuid: '',
+          } as SearchConnection;
+        }
         // Cluster info is served at the root endpoint — an index path returns
         // index metadata without a `version` field and breaks the parsing below
         const clusterInfo = await client.get<ElasticsearchClusterInfo>('/', 'format=json');
@@ -866,8 +1101,11 @@ export const useConnectionStore = defineStore('connectionStore', {
         );
       }
     },
-    async saveConnection(connection: Connection): Promise<{ success: boolean; message: string }> {
+    async saveConnection(
+      connection: Connection,
+    ): Promise<{ success: boolean; message: string; id?: string | number }> {
       return persistConnectionChange(async () => {
+        let allocated: Connection | undefined;
         try {
           const { aiPermissions: _draftPermissions, ...connectionData } = connection;
           const newId = connection.id == null;
@@ -884,8 +1122,23 @@ export const useConnectionStore = defineStore('connectionStore', {
               throw new Error('Cannot allocate a connection identifier');
             await storeApi.set('nextConnectionId', Number(nextId) + 1);
           }
-          const newConnection = { ...connectionData, id: nextId } as Connection;
+          const previous = this.connections.find(c => String(c.id) === String(nextId));
+          if (
+            previous?.revision &&
+            connection.revision &&
+            previous.revision !== connection.revision
+          )
+            throw new Error('The saved connection changed. Reopen it before saving.');
+          const changed =
+            !previous || !isEqual(connectionTarget(previous), connectionTarget(connection));
+          const revision = changed ? crypto.randomUUID() : previous.revision;
+          const newConnection = await secureConnection(
+            cloneDeep({ ...connectionData, id: nextId, revision } as Connection),
+            changed,
+          );
 
+          if (!connectionAuth(connection)?.identityId && connectionAuth(newConnection)?.identityId)
+            allocated = newConnection;
           const permissionDraft =
             connection.aiPermissions !== undefined &&
             (await import('./entitlementStore')).useEntitlementStore().isLocalUltimate
@@ -912,11 +1165,17 @@ export const useConnectionStore = defineStore('connectionStore', {
             throw error;
           }
           this.connections = nextConnections;
-          return { success: true, message: 'Connection saved successfully' };
+          await retireIdentity(previous, nextConnections).catch(error => {
+            this.credentialError = String(error);
+          });
+          return { success: true, id: newConnection.id, message: 'Connection saved successfully' };
         } catch (error) {
+          await retireIdentity(allocated, this.connections).catch(cleanup => {
+            this.credentialError = String(cleanup);
+          });
           return {
             success: false,
-            message: error instanceof Error ? error.message : 'Unknown error',
+            message: error instanceof Error ? error.message : String(error),
           };
         }
       });
@@ -931,6 +1190,9 @@ export const useConnectionStore = defineStore('connectionStore', {
         const updatedConnections = this.connections.filter(c => c.id !== connection.id);
         await storeApi.set('connections', pureObject(updatedConnections));
         this.connections = updatedConnections;
+        await retireIdentity(connection, updatedConnections).catch(error => {
+          this.credentialError = String(error);
+        });
         try {
           await saveAiPermissions(String(connection.id), {});
         } catch (error) {
@@ -949,6 +1211,33 @@ export const useConnectionStore = defineStore('connectionStore', {
       ) {
         const client = loadHttpClient(connection);
         const esCon = connection as SearchConnection;
+        const tabStore = useTabStore();
+        const source = tabStore.activePanel;
+        const forEditor = source?.connection === con;
+        if (connection.revision !== con.revision)
+          throw new CustomError(409, 'Reopen the updated connection.');
+        if (esCon.authType === 'aws') {
+          const resources = await discoverAwsIndices(esCon);
+          if (!this.connections.includes(connection)) return;
+          Object.assign(connection, resources);
+          const panel = tabStore.activePanel;
+          if (
+            forEditor &&
+            panel === source &&
+            panel?.connection?.id === connection.id &&
+            panel.connection?.revision === connection.revision
+          ) {
+            Object.assign(panel.connection!, resources);
+            configureDynamicOptions({
+              activeIndex: isSearchConnection(panel.connection)
+                ? panel.connection.activeIndex?.index
+                : undefined,
+              indices: resources.indices.map(i => i.index),
+              includeSystemIndices: panel.includeSystemIndices ?? false,
+            });
+          }
+          return;
+        }
         const majorVersionStr = esCon.version?.split('.')[0];
         const majorVersion =
           majorVersionStr !== undefined ? parseInt(majorVersionStr, 10) : undefined;
@@ -970,6 +1259,7 @@ export const useConnectionStore = defineStore('connectionStore', {
           store: { size: index['store.size'] },
         })) as ElasticSearchIndex[];
 
+        if (!this.connections.includes(connection)) return;
         // Sort indices: system indices (starting with .) go to the end
         connection.indices = indices.sort((a, b) => {
           const aIsSystem = a.index.startsWith('.');
@@ -979,19 +1269,54 @@ export const useConnectionStore = defineStore('connectionStore', {
           return a.index.localeCompare(b.index);
         });
 
-        // Update dynamic completion options with fetched indices
-        const tabStore = useTabStore();
+        // Discovery also runs for import, export and new queries. Only update its originating editor.
+        const panel = tabStore.activePanel?.connection;
+        if (
+          !forEditor ||
+          tabStore.activePanel !== source ||
+          !isSearchConnection(panel) ||
+          panel.id !== connection.id ||
+          panel.revision !== connection.revision
+        )
+          return;
+        const changedTarget =
+          panel.host !== connection.host ||
+          panel.port !== connection.port ||
+          (connection.clusterUuid &&
+            panel.clusterUuid &&
+            connection.clusterUuid !== panel.clusterUuid);
+        const activeIndex = changedTarget ? undefined : panel.activeIndex;
+        tabStore.updateActiveConnection(
+          changedTarget
+            ? { ...connection, activeIndex }
+            : { ...panel, indices: connection.indices },
+        );
         configureDynamicOptions({
-          activeIndex: connection.activeIndex?.index,
+          activeIndex: activeIndex?.index,
           indices: connection.indices.map(i => i.index),
           includeSystemIndices: tabStore.activePanel?.includeSystemIndices ?? false,
-          fields: connection.activeIndex?.mapping
-            ? extractFieldsFromMapping(connection.activeIndex.mapping as Record<string, unknown>)
+          fields: activeIndex?.mapping
+            ? extractFieldsFromMapping(activeIndex.mapping as Record<string, unknown>)
             : undefined,
         });
+        return;
       }
       if (connection.type === DatabaseType.DYNAMODB && tableName) {
-        const tableInfo = await dynamoApi.describeTable(con as DynamoDBConnection, tableName);
+        if (con.revision !== connection.revision)
+          throw new CustomError(409, 'Reopen the updated connection.');
+        const tableInfo = await dynamoApi
+          .describeTable(con as DynamoDBConnection, tableName)
+          .catch(error => {
+            if (
+              error instanceof CustomError &&
+              error.status === 403 &&
+              scopedTable(connection, tableName).partitionKey
+            )
+              return null;
+            throw error;
+          });
+        if (!tableInfo) return;
+        if (!this.connections.includes(connection)) return;
         const summary: DynamoTableSummary = {
           name: tableName,
           status: tableInfo.status,
@@ -1011,66 +1336,84 @@ export const useConnectionStore = defineStore('connectionStore', {
       // Update activePanel.connection if it matches the fetched connection
       const tabStore = useTabStore();
       if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
+        tabStore.updateActiveConnection(connection);
       }
     },
     async selectIndex(con: Connection, indexName: string) {
-      const connection = this.connections.find(
-        ({ id }) => id === con.id,
-      ) as ElasticsearchConnection;
+      const connection = this.connections.find(({ id }) => id === con.id);
+      if (!isSearchConnection(connection) || con.revision !== connection.revision)
+        throw new CustomError(409, 'Reopen the updated connection.');
+      const tabs = useTabStore();
+      const panel = tabs.activePanel;
+      const owner = panel ?? connection;
+      const request = (indexRequests.get(owner) ?? 0) + 1;
+      indexRequests.set(owner, request);
       const client = loadHttpClient(connection);
-
-      // get the index mapping
-      const mapping = await client.get(`/${indexName}/_mapping`, 'format=json');
-      const existing = (connection.indices as ElasticSearchIndex[]).find(
-        ({ index }) => index === indexName,
-      );
-      connection.activeIndex = existing
-        ? ({ ...existing, mapping } as ElasticSearchIndex)
-        : ({ index: indexName, mapping } as ElasticSearchIndex);
-
-      // Ensure the index exists in connection.indices so the toolbar's
-      // index selector combobox has a matching option for its model-value.
-      if (!existing && connection.indices) {
-        (connection.indices as ElasticSearchIndex[]).push(connection.activeIndex);
+      let mapping: unknown = {};
+      let warning: string | undefined;
+      try {
+        mapping = await client.get(
+          '/' + encodeURIComponent(indexName) + '/_mapping',
+          'format=json',
+        );
+      } catch (error) {
+        if (connection.authType !== 'aws' || !optionalMetadataDenied(error)) throw error;
+        warning = '_mapping · ' + String(error);
       }
+      if (
+        request !== indexRequests.get(owner) ||
+        !this.connections.includes(connection) ||
+        panel !== tabs.activePanel
+      )
+        return;
+      const target = panel?.connection ?? connection;
+      if (!isSearchConnection(target) || target.id !== con.id || target.revision !== con.revision)
+        return;
 
-      // Extract field names from mapping for ES|QL completions
-      const fields = extractFieldsFromMapping(mapping as Record<string, unknown>);
-
-      // Update dynamic completion options with the selected index and its fields
-      const tabStore = useTabStore();
+      // A direct route can select an index before discovery completes, or without listing rights.
+      const indices = target.indices ?? [];
+      const existing = indices.find(({ index }) => index === indexName);
+      const activeIndex = { ...existing, index: indexName, mapping } as ElasticSearchIndex;
+      const next = {
+        ...target,
+        activeIndex,
+        indices: existing ? indices : [...indices, activeIndex],
+        ...(warning
+          ? {
+              discoveryWarnings: Array.from(
+                new Set([...(target.discoveryWarnings ?? []), warning]),
+              ),
+            }
+          : {}),
+      };
+      if (panel?.connection) tabs.updateActiveConnection(next);
+      else Object.assign(connection, next);
       configureDynamicOptions({
         activeIndex: indexName,
-        indices: connection.indices?.map(i => i.index) ?? [],
-        includeSystemIndices: tabStore.activePanel?.includeSystemIndices ?? false,
-        fields,
+        indices: next.indices.map(i => i.index),
+        includeSystemIndices: panel?.includeSystemIndices ?? false,
+        fields: extractFieldsFromMapping(mapping as Record<string, unknown>),
       });
-
-      // Sync the updated connection (with activeIndex) into the active panel.
-      // selectIndex mutates connectionStore.connections by ID, but the panel
-      // may hold a separate reference (e.g. from establishPanel). Without this
-      // sync, the toolbar's index selector and docs browser see no activeIndex.
-      if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
-      }
     },
     async clearActiveIndex(con: Connection) {
-      const connection = this.connections.find(({ id }) => id === con.id) as SearchConnection;
-      connection.activeIndex = undefined;
-      const tabStore = useTabStore();
+      const connection = this.connections.find(({ id }) => id === con.id);
+      if (!isSearchConnection(connection) || con.revision !== connection.revision)
+        throw new CustomError(409, 'Reopen the updated connection.');
+      const tabs = useTabStore();
+      const panel = tabs.activePanel;
+      const target = panel?.connection ?? connection;
+      if (!isSearchConnection(target) || target.id !== con.id || target.revision !== con.revision)
+        return;
+      const owner = panel ?? connection;
+      indexRequests.set(owner, (indexRequests.get(owner) ?? 0) + 1);
+      if (panel?.connection) tabs.updateActiveConnection({ ...target, activeIndex: undefined });
+      else connection.activeIndex = undefined;
       configureDynamicOptions({
         activeIndex: undefined,
-        indices: connection.indices?.map(i => i.index) ?? [],
-        includeSystemIndices: tabStore.activePanel?.includeSystemIndices ?? false,
+        indices: target.indices?.map(i => i.index) ?? [],
+        includeSystemIndices: panel?.includeSystemIndices ?? false,
         fields: undefined,
       });
-
-      // Sync the cleared connection into the active panel so the toolbar's
-      // index selector and docs browser observe the deselected state.
-      if (tabStore.activePanel?.connection?.id === connection.id) {
-        tabStore.activePanel.connection = connection;
-      }
     },
     async searchQDSL(
       con: Connection,
@@ -1094,14 +1437,18 @@ export const useConnectionStore = defineStore('connectionStore', {
         throw new Error('Operation only supported for Elasticsearch/OpenSearch connections');
       }
       const client = loadHttpClient(connection);
-      const reqPath = buildPath(index, path, connection);
+      if (connection.revision !== con.revision)
+        throw new CustomError(409, 'The connection changed. Reopen it before continuing.');
+      const reqPath = buildPath(index, path, con as SearchConnection);
 
       const dispatch: { [method: string]: () => Promise<unknown> } = {
         POST: async () => client.post(reqPath, queryParams, qdsl),
         PUT: async () => client.put(reqPath, queryParams, qdsl),
         DELETE: async () => client.delete(reqPath, queryParams, qdsl),
         GET: async () =>
-          qdsl ? client.post(reqPath, queryParams, qdsl) : client.get(reqPath, queryParams),
+          qdsl && connection.authType !== 'aws'
+            ? client.post(reqPath, queryParams, qdsl)
+            : client.get(reqPath, queryParams, qdsl),
       };
       return dispatch[method]();
     },
@@ -1109,20 +1456,16 @@ export const useConnectionStore = defineStore('connectionStore', {
       if (!isSearchConnection(connection)) {
         throw new Error('Operation only supported for Elasticsearch/OpenSearch connections');
       }
-      const { username, password, host, port, sslCertVerification, authType, apiKey } =
-        connection ?? {
-          host: 'http://localhost',
-          port: 9200,
-          username: undefined,
-          password: undefined,
-          sslCertVerification: false,
-        };
+      const { host, port, sslCertVerification } = connection ?? {
+        host: 'http://localhost',
+        port: 9200,
+        username: undefined,
+        password: undefined,
+        sslCertVerification: false,
+      };
       const url = buildURL(host, port, buildPath(index, path, connection), queryParams);
 
-      const authHeader = buildAuthHeader(authType, username, password, apiKey);
-
       const headers = {
-        ...authHeader,
         ...(qdsl ? { 'Content-Type': 'application/json' } : {}),
       };
 
@@ -1149,8 +1492,9 @@ export const useConnectionStore = defineStore('connectionStore', {
       keys: DynamoAttributeItem[],
       attributes: DynamoAttributeItem[],
       removed?: string[],
+      expected?: DynamoAttributeItem[],
     ) {
-      return await dynamoApi.updateItem(con, tableName, keys, attributes, removed);
+      return await dynamoApi.updateItem(con, tableName, keys, attributes, removed, expected);
     },
 
     async deleteItem(con: DynamoDBConnection, tableName: string, keys: DynamoAttributeItem[]) {

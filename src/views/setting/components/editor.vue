@@ -28,7 +28,7 @@
       </div>
       <RadioGroup
         :model-value="editorConfig.fontWeight"
-        class="flex flex-row gap-3"
+        class="flex flex-row flex-wrap gap-3"
         @update:model-value="updateFontWeight"
       >
         <div

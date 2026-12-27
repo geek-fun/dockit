@@ -43,9 +43,9 @@ describe('FileTypeIcon design and theme contract', () => {
     expect(iconSfc).toContain('prefers-reduced-motion: reduce');
   });
 
-  it('renders 48px FileTypeIcon inside file-list.vue', () => {
+  it('renders 48px desktop tiles and 32px touch list icons', () => {
     expect(fileListSfc).toContain('<FileTypeIcon');
-    expect(fileListSfc).toContain(':size="48"');
+    expect(fileListSfc).toContain(':size="isMobile ? 32 : 48"');
     expect(fileListSfc).toContain('resolveFileIconKind');
     expect(fileListSfc).toContain('isSupportedQueryFile');
     expect(fileListSfc).toContain('prefers-reduced-motion: reduce');

@@ -12,7 +12,16 @@ import {
 import { platform } from '@tauri-apps/plugin-os';
 import { invoke } from '@tauri-apps/api/core';
 
-import { homeDir, isAbsolute, basename, sep, extname, join } from '@tauri-apps/api/path';
+import {
+  appDataDir,
+  homeDir,
+  isAbsolute,
+  basename,
+  sep,
+  extname,
+  join,
+} from '@tauri-apps/api/path';
+import { isMobile } from '@/mobile/platform';
 import { open } from '@tauri-apps/plugin-dialog';
 import { CustomError, debug, jsonify } from '../common';
 
@@ -46,6 +55,9 @@ export type FileBatchResult = {
 };
 
 const DEFAULT_FOLDER = '.dockit';
+const workspaceRoot = async () =>
+  (await (isMobile ? appDataDir() : homeDir())).replace(/[\\/]+$/, '');
+const workspaceBase = () => (isMobile ? BaseDirectory.AppData : BaseDirectory.Home);
 
 const getSysEmoji = async (): Promise<string> => {
   const os = platform();
@@ -85,16 +97,29 @@ const getFileType = async (filePath: string): Promise<PathTypeEnum> =>
 
 const getRelativePath = async (filePath?: string) => {
   const defaultPath = filePath ?? DEFAULT_FOLDER;
-  const homeDirectory = `${await homeDir()}${separator}`;
+  const homeDirectory = `${await workspaceRoot()}${separator}`;
   const emoji = await getSysEmoji();
 
-  return defaultPath.startsWith(homeDirectory) || defaultPath.startsWith(emoji)
-    ? defaultPath.replace(homeDirectory, '').replace(`${emoji}/`, '')
-    : defaultPath;
+  const relative =
+    defaultPath.startsWith(homeDirectory) || defaultPath.startsWith(emoji)
+      ? defaultPath.replace(homeDirectory, '').replace(`${emoji}/`, '')
+      : defaultPath;
+
+  if (!isMobile) return relative;
+  if (
+    relative.includes('\\') ||
+    relative.split('/').some(segment => segment === '..' || segment === '.') ||
+    (await isAbsolute(relative))
+  ) {
+    throw new Error('Path outside the workspace');
+  }
+  return relative === DEFAULT_FOLDER || relative.startsWith(DEFAULT_FOLDER + '/')
+    ? relative
+    : DEFAULT_FOLDER + '/' + relative;
 };
 
 const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
-  const homeFolder = `${await homeDir()}${separator}`;
+  const homeFolder = `${await workspaceRoot()}${separator}`;
 
   const fileName = await basename(filePath).catch(() => '');
   const fileType = await getFileType(filePath);
@@ -103,7 +128,7 @@ const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
   const absolute = await isAbsolute(targetPath);
 
   if (absolute) {
-    if (!(await exists(targetPath, { baseDir: BaseDirectory.Home }))) return undefined;
+    if (!(await exists(targetPath, { baseDir: workspaceBase() }))) return undefined;
 
     return {
       name: fileName,
@@ -114,7 +139,7 @@ const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
   }
 
   // file exists in specified folder
-  if (await exists(targetPath, { baseDir: BaseDirectory.Home })) {
+  if (await exists(targetPath, { baseDir: workspaceBase() })) {
     const path = `${homeFolder}${targetPath}`;
 
     return { name: fileName, path, displayPath: await getDisplayPath(path), type: fileType };
@@ -123,7 +148,7 @@ const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
   // file exists in default folder
   if (
     !targetPath.startsWith(DEFAULT_FOLDER) &&
-    (await exists(`${DEFAULT_FOLDER}${separator}${targetPath}`, { baseDir: BaseDirectory.Home }))
+    (await exists(`${DEFAULT_FOLDER}${separator}${targetPath}`, { baseDir: workspaceBase() }))
   ) {
     const path = `${homeFolder}${DEFAULT_FOLDER}${separator}${targetPath}`;
 
@@ -133,14 +158,19 @@ const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
   return undefined;
 };
 
-const saveFile = async (filePath: string, content: string, append: boolean) => {
+const saveFile = async (filePath: string, content: string, append: boolean, createNew = false) => {
   try {
-    const folderPath = filePath.substring(0, filePath.lastIndexOf(separator));
+    const targetPath = isMobile ? await getRelativePath(filePath) : filePath;
+    const folderPath = targetPath.substring(0, targetPath.lastIndexOf(separator));
 
-    if (!(await exists(folderPath, { baseDir: BaseDirectory.Home }))) {
-      await mkdir(folderPath, { baseDir: BaseDirectory.Home, recursive: true });
+    if (folderPath && !(await exists(folderPath, { baseDir: workspaceBase() }))) {
+      await mkdir(folderPath, { baseDir: workspaceBase(), recursive: true });
     }
-    await writeTextFile(filePath, content, { baseDir: BaseDirectory.Home, append });
+    await writeTextFile(targetPath, content, {
+      baseDir: workspaceBase(),
+      append,
+      ...(createNew ? { createNew: true } : {}),
+    });
     debug('save file success');
   } catch (err) {
     debug(`saveFile error: ${err}`);
@@ -152,8 +182,8 @@ const createFolder = async (folderPath: string) => {
   try {
     const targetPath = await getRelativePath(folderPath);
 
-    if (!(await exists(targetPath, { baseDir: BaseDirectory.Home }))) {
-      await mkdir(targetPath, { baseDir: BaseDirectory.Home, recursive: true });
+    if (!(await exists(targetPath, { baseDir: workspaceBase() }))) {
+      await mkdir(targetPath, { baseDir: workspaceBase(), recursive: true });
       debug('create folder success');
     }
   } catch (err) {
@@ -163,13 +193,13 @@ const createFolder = async (folderPath: string) => {
 };
 
 const readFromFile = async (filePath: string) => {
-  if (!(await exists(filePath, { baseDir: BaseDirectory.Home }))) {
-    debug('File does not exist. Creating a new file...');
-    return '';
+  const targetPath = isMobile ? await getRelativePath(filePath) : filePath;
+  if (!(await exists(targetPath, { baseDir: workspaceBase() }))) {
+    throw new CustomError(404, 'File no longer exists');
   }
 
   try {
-    return await readTextFile(filePath, { baseDir: BaseDirectory.Home });
+    return await readTextFile(targetPath, { baseDir: workspaceBase() });
   } catch (err) {
     debug(`readFromFile error: ${err}`);
     throw err;
@@ -196,22 +226,23 @@ const renameFileOrFolder = async (oldPath: string, newPath: string) => {
 };
 
 const selectFolder = async (basePath?: string) => {
-  const homeDirectory = await homeDir();
+  const homeDirectory = await workspaceRoot();
   const absolute = await isAbsolute(basePath ?? '');
   const targetPath = await getRelativePath(basePath);
 
-  if (!(await exists(targetPath, { baseDir: BaseDirectory.Home }))) {
-    await mkdir(targetPath, { baseDir: BaseDirectory.Home, recursive: true });
+  if (!(await exists(targetPath, { baseDir: workspaceBase() }))) {
+    await mkdir(targetPath, { baseDir: workspaceBase(), recursive: true });
   }
-  const defaultPath = absolute ? targetPath : await join(homeDirectory, targetPath);
+  if (isMobile) return join(homeDirectory, targetPath);
+  const defaultPath = absolute && basePath ? basePath : await join(homeDirectory, targetPath);
 
   return (await open({ recursive: true, directory: true, defaultPath }))?.toString();
 };
 
 const readDirs = async (filePath?: string): Promise<Array<PathInfo>> => {
-  const homeFolder = await homeDir();
+  const homeFolder = await workspaceRoot();
   const targetPath = await getRelativePath(filePath);
-  const entries = await readDir(targetPath, { baseDir: BaseDirectory.Home });
+  const entries = await readDir(targetPath, { baseDir: workspaceBase() });
   const absolute = await isAbsolute(targetPath);
 
   return await Promise.all(
@@ -247,7 +278,7 @@ const readDirs = async (filePath?: string): Promise<Array<PathInfo>> => {
 const getDisplayPath = async (filePath?: string) => {
   if (!filePath) return '';
 
-  const homeDirectory = await homeDir();
+  const homeDirectory = await workspaceRoot();
   const sysEmoji = await getSysEmoji();
 
   if (filePath.startsWith(homeDirectory)) {
@@ -303,14 +334,15 @@ const streamFileLines = async (
 };
 
 const sourceFileApi = {
-  saveFile: (filePath: string, content: string, append = false) =>
-    saveFile(filePath, content, append),
+  saveFile: (filePath: string, content: string, append = false, createNew = false) =>
+    saveFile(filePath, content, append, createNew),
   readFile: (filePath: string) => readFromFile(filePath),
   createFolder,
   deleteFileOrFolder,
   renameFileOrFolder,
   selectFolder,
-  exists: async (filePath: string) => await exists(filePath, { baseDir: BaseDirectory.Home }),
+  exists: async (filePath: string) =>
+    exists(isMobile ? await getRelativePath(filePath) : filePath, { baseDir: workspaceBase() }),
   readDir: readDirs,
   getPathInfo,
   getFileInfo,

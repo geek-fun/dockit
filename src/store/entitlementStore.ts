@@ -1,3 +1,4 @@
+import { isMobile } from '@/mobile/platform';
 import { defineStore } from 'pinia';
 import { invoke } from '@tauri-apps/api/core';
 import {
@@ -85,10 +86,14 @@ export const useEntitlementStore = defineStore('entitlement', {
     async clearSessionState(): Promise<void> {
       const userStore = useUserStore();
       const lease = userStore.refreshToken || null;
+      if (isMobile && lease) {
+        await invoke('revoke_session', { refreshToken: lease });
+        if (userStore.refreshToken !== lease) return;
+      }
       userStore.resetToken();
       this.sessionRejections = 0;
       useDeviceStore().$reset();
-      void invoke('revoke_session', { refreshToken: lease }).catch(() => {});
+      if (!isMobile) void invoke('revoke_session', { refreshToken: lease }).catch(() => {});
       await this.clearCachedEntitlement();
     },
     // The session is definitively unrenewable (the server rejected the lease,

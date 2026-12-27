@@ -1,6 +1,6 @@
 <template>
   <Dialog :open="visible" @update:open="onOpenChange">
-    <DialogContent class="sm:max-w-[560px]" :show-close="false">
+    <DialogContent surface="page" :dirty="dirty" class="sm:max-w-[560px]" :show-close="false">
       <DialogHeader>
         <DialogTitle>{{ $t('connection.prompt.title') }}</DialogTitle>
         <button
@@ -29,10 +29,12 @@
           </Button>
         </div>
         <div class="right flex gap-2">
-          <Button variant="outline" @click="close">
+          <Button data-task-cancel variant="outline" @click="close">
             {{ $t('dialogOps.cancel') }}
           </Button>
-          <Button @click="onSave">{{ $t('dialogOps.confirm') }}</Button>
+          <TaskAction>
+            <Button @click="onSave">{{ $t('dialogOps.confirm') }}</Button>
+          </TaskAction>
         </div>
       </DialogFooter>
     </DialogContent>
@@ -40,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import { TaskAction, useTaskDraft } from '@/components/ui/dialog';
 import { ref } from 'vue';
 import { X } from '@lucide/vue';
 import { inputProps } from '@/common';
@@ -58,6 +61,10 @@ const emit = defineEmits<{
 
 const visible = ref(false);
 const draft = ref('');
+const dirty = useTaskDraft(
+  () => visible.value,
+  () => draft.value,
+);
 
 function show(value?: string) {
   draft.value = value ?? '';

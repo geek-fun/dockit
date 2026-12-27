@@ -53,7 +53,6 @@ pub(crate) struct RealDynamoClientFactory;
 #[async_trait::async_trait]
 impl DynamoClientFactory for RealDynamoClientFactory {
     async fn create_client(&self, config: &Value) -> Result<aws_sdk_dynamodb::Client, String> {
-        // TODO: Wire SSH tunnel resolution — needs AppHandle + connection_id
         crate::common::dynamo::create_dynamo_client(config, None).await
     }
 }
@@ -69,7 +68,6 @@ pub(crate) struct RealCloudWatchClientFactory;
 #[async_trait::async_trait]
 impl CloudWatchClientFactory for RealCloudWatchClientFactory {
     async fn create_client(&self, config: &Value) -> Result<aws_sdk_cloudwatch::Client, String> {
-        // TODO: Wire SSH tunnel resolution — needs AppHandle + connection_id
         crate::common::dynamo::create_cloudwatch_client(config, None).await
     }
 }
@@ -112,8 +110,11 @@ impl CapabilityHandler for DynamoExecuteQuery {
         let client = self.factory.create_client(config).await?;
         let input = crate::dynamo::execute_statement::ExecuteStatementInput {
             statement,
-            next_token: None,
-            limit: None,
+            next_token: args.get("next_token").and_then(Value::as_str),
+            limit: args
+                .get("limit")
+                .and_then(Value::as_i64)
+                .and_then(|v| i32::try_from(v).ok()),
         };
         let response = crate::dynamo::execute_statement::execute_statement(&client, input).await?;
         serde_json::to_string(&response)
@@ -275,7 +276,7 @@ impl CapabilityHandler for DynamoListTables {
         let config =
             connection_config.ok_or_else(|| "DynamoDB requires a connection config".to_string())?;
         let client = self.factory.create_client(config).await?;
-        let response = crate::dynamo::list_tables::list_tables(&client).await?;
+        let response = crate::dynamo::list_tables::discover(&client, config).await?;
         serde_json::to_string(&response)
             .map(crate::common::format::truncate_tool_output)
             .map_err(|e| e.to_string())
@@ -313,34 +314,9 @@ impl CapabilityHandler for DynamoQueryTable {
             .and_then(|v| v.as_str())
             .ok_or("Missing table_name")?;
         let client = self.factory.create_client(config).await?;
-        let mut payload = serde_json::Map::new();
-        payload.insert(
-            "table_name".to_string(),
-            Value::String(table_name.to_string()),
-        );
-        if let Some(v) = args.get("partition_key") {
-            payload.insert("partition_key".to_string(), v.clone());
-        }
-        if let Some(v) = args.get("sort_key") {
-            payload.insert("sort_key".to_string(), v.clone());
-        }
-        if let Some(v) = args.get("index_name") {
-            payload.insert("index_name".to_string(), v.clone());
-        }
-        if let Some(v) = args.get("filters") {
-            payload.insert("filters".to_string(), v.clone());
-        }
-        payload.insert(
-            "limit".to_string(),
-            Value::from(args.get("limit").and_then(|v| v.as_u64()).unwrap_or(10)),
-        );
-        if let Some(v) = args.get("exclusive_start_key") {
-            payload.insert("exclusive_start_key".to_string(), v.clone());
-        }
-        let payload_value = Value::Object(payload);
         let input = QueryTableInput {
             table_name,
-            payload: &payload_value,
+            payload: args,
         };
         let response = query_table(&client, input).await?;
         serde_json::to_string(&response)
@@ -380,16 +356,9 @@ impl CapabilityHandler for DynamoScanTable {
             .and_then(|v| v.as_str())
             .ok_or("Missing table_name")?;
         let client = self.factory.create_client(config).await?;
-        let payload = serde_json::json!({
-            "table_name": table_name,
-            "index_name": args.get("index_name"),
-            "filters": args.get("filters"),
-            "limit": args.get("limit").and_then(|v| v.as_u64()).unwrap_or(10),
-            "exclusive_start_key": args.get("exclusive_start_key"),
-        });
         let input = ScanTableInput {
             table_name,
-            payload: &payload,
+            payload: args,
         };
         let response = scan_table(&client, input).await?;
         serde_json::to_string(&response)
@@ -495,6 +464,32 @@ impl CapabilityHandler for DynamoBatchWriteItems {
                 .cloned()
                 .ok_or_else(|| "items must be a JSON array".to_string())?,
         };
+        let skip_existing = match &args["skip_existing"] {
+            Value::Null => false,
+            Value::Bool(value) => *value,
+            Value::String(value) => value
+                .trim()
+                .to_ascii_lowercase()
+                .parse::<bool>()
+                .map_err(|_| "skip_existing must be a boolean")?,
+            _ => return Err("skip_existing must be a boolean".into()),
+        };
+        if skip_existing {
+            let partition_key = args["partition_key"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .ok_or("Missing partition key for append")?;
+            let result = crate::dynamo::batch_write_item::append_items(
+                &client,
+                table_name,
+                partition_key,
+                &items,
+            )
+            .await?;
+            return serde_json::to_string(&result)
+                .map(crate::common::format::truncate_tool_output)
+                .map_err(|e| e.to_string());
+        }
         let input = BatchWriteInput {
             table_name,
             items: &items,
@@ -577,6 +572,7 @@ impl CapabilityHandler for DynamoUpdateItem {
             "keys": args.get("keys"),
             "attributes": args.get("attributes"),
             "removed": args.get("removed"),
+            "expected": args.get("expected"),
         });
         let input = UpdateItemInput {
             table_name,
@@ -1651,67 +1647,38 @@ pub(crate) fn register_all(registry: &mut CapabilityRegistry) {
 
     // ── New capability handlers ────────────────────────────────────────────
 
+    let read_schema = |query: bool| {
+        let mut fields=vec![
+            ("table_name","string","DynamoDB table name",true),
+            ("index_name","string","GSI or LSI name",false),
+            ("filters","array","Array of {key, operator, type?: S|N|B|BOOL, value?, value2?}. Use =, !=, <, <=, >, >=, contains, not contains, begins_with, between (two values), attribute_exists or attribute_not_exists (no values)",false),
+            ("limit","integer","Maximum evaluated items per page, default 10",false),
+            ("exclusive_start_key","object","Pass last_evaluated_key unchanged, including on empty filtered pages",false),
+        ];
+        if query {
+            fields.extend([
+                ("partition_key","object","Partition key {name, type: S|N|B, value}. Pass numbers as decimal strings and binary as base64",true),
+                ("sort_key","object","Sort key {name, type: S|N|B, operator, value, value2?}. Use =, <, <=, >, >=, between or begins_with. Only between takes value2",false)
+            ]);
+        }
+        let mut schema = dynamo_input_schema(&fields);
+        schema["properties"]["filters"]["items"] = serde_json::json!({"type":"object"});
+        schema
+    };
     reg!(
         "dynamo__query_table",
-        "Query a DynamoDB table using partition key, optional sort key, filters, and pagination. Use this whenever a task needs DynamoDB data — instead of shelling out to aws CLI. Report results in the user's language (中文/English).",
+        "Query by partition key with optional sort key, filters and pagination.",
         DynamoQueryTable::new(),
-        dynamo_schema(&[
-            ("table_name", "DynamoDB table name", true),
-            (
-                "partition_key",
-                "JSON object with name and value for the partition key",
-                true
-            ),
-            (
-                "sort_key",
-                "JSON object with name and value for the sort key",
-                false
-            ),
-            ("index_name", "GSI or LSI index name to query", false),
-            (
-                "filters",
-                "JSON array of filter objects with key, operator, and value",
-                false
-            ),
-            (
-                "limit",
-                "Maximum number of items to return (integer, default 10)",
-                false
-            ),
-            (
-                "exclusive_start_key",
-                "JSON object for pagination — the last evaluated key",
-                false
-            ),
-        ]),
+        read_schema(true),
         RiskLevel::Safe,
         "read",
         &["agent", "ui"]
     );
-
     reg!(
         "dynamo__scan_table",
-        "Scan a DynamoDB table with optional index, filters, and pagination.",
+        "Scan a DynamoDB table or index. Prefer Query when the partition key is known.",
         DynamoScanTable::new(),
-        dynamo_schema(&[
-            ("table_name", "DynamoDB table name", true),
-            ("index_name", "GSI or LSI index name to scan", false),
-            (
-                "filters",
-                "JSON array of filter objects with key, operator, and value",
-                false
-            ),
-            (
-                "limit",
-                "Maximum number of items to return (integer, default 10)",
-                false
-            ),
-            (
-                "exclusive_start_key",
-                "JSON object for pagination — the last evaluated key",
-                false
-            ),
-        ]),
+        read_schema(false),
         RiskLevel::Safe,
         "read",
         &["agent", "ui"]
@@ -1799,6 +1766,7 @@ pub(crate) fn register_all(registry: &mut CapabilityRegistry) {
         "Update attributes of an existing DynamoDB item.",
         DynamoUpdateItem::new(),
         dynamo_input_schema(&[
+            ("expected","array","Original changed fields as {key,type,value}. Provide to reject concurrent edits. A missing changed field is expected to be absent.",false),
             ("table_name", "string", "DynamoDB table name", true),
             (
                 "keys",

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeMongoResult } from '../../../../src/views/editor/mongo-editor/utils/mongo-result';
+import {
+  normalizeMongoResult,
+  mongoResultTarget,
+} from '../../../../src/views/editor/mongo-editor/utils/mongo-result';
 
 describe('normalizeMongoResult', () => {
   it('maps plain arrays one-to-one to documents', () => {
@@ -44,5 +47,27 @@ describe('normalizeMongoResult', () => {
     expect(state.documents).toHaveLength(0);
     expect(state.error).toBe('boom');
     expect(state.hasData).toBe(false);
+  });
+});
+
+describe('MongoDB result ownership', () => {
+  it.each([
+    ['db.orders.find({})', 'orders', 'find'],
+    ["db['logs.daily'].findOne({})", 'logs.daily', 'findOne'],
+    ['db.getCollection("some records").find({})', 'some records', 'find'],
+    ['db.alpha.find({}); db.beta.findOne({})', 'beta', 'findOne'],
+    ['db.alpha.find({})\n   db["beta"].find({})', 'beta', 'find'],
+    ['db.alpha.find({msg:";db.beta.find({})"})', 'alpha', 'find'],
+    ['db.logs.find({})\n// db.other.find({})', 'logs', 'find'],
+  ])(
+    'associates %s with the collection that supplied its final result',
+    (code, collection, operation) => {
+      expect(mongoResultTarget(code)).toEqual({ collection, operation });
+    },
+  );
+  it('keeps an unrecognized result read-only instead of assuming the selected collection', () => {
+    expect(
+      mongoResultTarget('db.alpha.find({}); db.getCollection(dynamic).find({})'),
+    ).toBeUndefined();
   });
 });
