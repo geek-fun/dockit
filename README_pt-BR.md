@@ -25,7 +25,7 @@
 
 [Download](https://www.geekfun.club/download) · [Documentação](https://www.geekfun.club/docs/dockit/) · [Site](https://www.geekfun.club/products/dockit/) · [Releases](https://github.com/geek-fun/dockit/releases)
 
-[English](README.md) · [简体中文](README_zh.md) · Português (BR) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md)
+[English](README.md) · [简体中文](README_zh.md) · Português (BR) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Español](README_es.md) · [العربية](README_ar.md)
 
 </div>
 

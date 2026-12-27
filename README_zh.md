@@ -25,7 +25,7 @@
 
 [下载](https://www.geekfun.club/download) · [文档](https://www.geekfun.club/docs/dockit/) · [官网](https://www.geekfun.club/products/dockit/) · [Releases](https://github.com/geek-fun/dockit/releases)
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [العربية](README_ar.md)
 
 </div>
 
