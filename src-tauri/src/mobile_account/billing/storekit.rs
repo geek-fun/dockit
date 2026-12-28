@@ -33,7 +33,7 @@ pub async fn observe() -> Result<(), String> {
                         reconcile(&session.handle, &session.tokens.account, false).await
                     {
                         if result["status"] == "synced" {
-                            notify();
+                            notify(true);
                         }
                     }
                 });
@@ -46,9 +46,9 @@ pub async fn observe() -> Result<(), String> {
         .copied()
 }
 
-fn notify() {
+fn notify(settled: bool) {
     if let Ok(app) = app() {
-        let _ = app.emit("billing-updated", ());
+        let _ = app.emit("billing-updated", settled);
     }
 }
 
@@ -94,6 +94,9 @@ async fn submit(handle: &str, account: &str, entry: &Value) -> Result<bool, Stri
     if !can_finish(&response, account)? {
         return Ok(false);
     }
+    let Some(reference) = reference else {
+        return Ok(true);
+    };
     finish_result(invoke(json!({"kind":"finish","reference":reference})).await)
 }
 
@@ -121,7 +124,7 @@ async fn fulfill(handle: &str, account: &str, result: Value) -> Result<Value, St
     validate(handle, account).await?;
     // The initiating caller refreshes on success. Notify separately on partial delivery.
     if synced && (pending || failure.is_some()) {
-        notify();
+        notify(false);
     }
     if let Some(error) = failure {
         return Err(error);
@@ -136,8 +139,11 @@ async fn reconcile(handle: &str, account: &str, explicit: bool) -> Result<Value,
 
 pub async fn run(handle: &str, operation: Operation) -> Result<Value, String> {
     let _guard = match operation {
-        Operation::Offers {} | Operation::Resume {} => STORE.lock().await,
-        _ => STORE.try_lock().map_err(|_| "billing_busy")?,
+        Operation::Terms {} | Operation::Manage {} => None,
+        Operation::Offers {} | Operation::Resume {} => Some(STORE.lock().await),
+        Operation::Restore {} | Operation::Purchase { .. } => {
+            Some(STORE.try_lock().map_err(|_| "billing_busy")?)
+        }
     };
     let vault = snapshot().await?;
     let account = &current(&vault, handle)?.tokens.account;

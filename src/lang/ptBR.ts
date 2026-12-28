@@ -188,6 +188,8 @@ export const ptBR = {
     distinct: 'Verifique duas contas diferentes para mesclá-las.',
   },
   aiSharing: {
+    invalidEndpoint:
+      'Verifique a URL base do provedor de IA nas configurações. Ela deve começar com http:// ou https://.',
     title: 'Compartilhar dados com o provedor de IA?',
     message:
       'Para gerar respostas e resumos, o DocKit pode enviar mensagens, histórico de conversas, texto do editor, nomes de conexões, esquemas de bancos de dados, consultas e resultados de ferramentas para {target}. Esses dados podem conter informações pessoais ou confidenciais. Permitir para esta função e este provedor até sair da conta ou fechar o app?',

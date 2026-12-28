@@ -481,16 +481,18 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
       const current = config.sessionStore.activeSessionId.value;
       const modelId = getSessionModelId(current);
       try {
-        const { provider } = await appStore.getFeatureModelConfig(config.feature, modelId);
-        const destination = () => ({
-          configId: provider.id,
-          provider: provider.kind || provider.apiCompatibility,
-          baseUrl: provider.baseUrl,
-        });
+        const destination = async () => {
+          const { provider } = await appStore.getFeatureModelConfig(config.feature, modelId);
+          return {
+            configId: provider.id,
+            provider: provider.kind || provider.apiCompatibility,
+            baseUrl: provider.baseUrl,
+          };
+        };
         const { requestAiConsent } = await import('@/mobile/aiConsent');
-        consent = await requestAiConsent(config.feature, destination());
+        consent = await requestAiConsent(config.feature, await destination());
         if (
-          !consent?.(destination()) ||
+          !consent?.(await destination()) ||
           current !== config.sessionStore.activeSessionId.value ||
           modelId !== getSessionModelId(current) ||
           isLoading.value ||

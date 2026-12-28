@@ -3,7 +3,8 @@ import { lang } from '@/lang';
 import { useUserStore } from '@/store/userStore';
 
 type Destination = { provider: string; baseUrl?: string; configId?: string };
-let approved = '';
+const approved = new Set<string>();
+let revision: number | undefined;
 let prompting = false;
 
 const recipient = (settings: Destination) => {
@@ -20,31 +21,38 @@ const recipient = (settings: Destination) => {
   }
 };
 
-// Only the current destination and login revision live in memory. Never retain credentials.
+// Keep only feature and destination identities for the current login, never credentials.
 export const requestAiConsent = async (scope: string, destination: Destination) => {
-  const target = recipient(destination);
-  if (!target || prompting) return;
   const user = useUserStore();
+  const session = user.sessionRevision;
+  if (revision !== session) {
+    approved.clear();
+    revision = session;
+  }
+  const target = recipient(destination);
+  const { t } = lang.global;
+  if (!target) throw new Error(t('aiSharing.invalidEndpoint'));
   const key = (value: Destination) =>
-    JSON.stringify([user.sessionRevision, scope, value.configId, value.provider, recipient(value)]);
+    JSON.stringify([scope, value.configId, value.provider, recipient(value)]);
   const expected = key(destination);
-  if (approved !== expected) {
+  const matches = (actual: Destination) =>
+    user.sessionRevision === session && key(actual) === expected;
+  if (!approved.has(expected)) {
+    if (prompting) return;
     prompting = true;
-    approved = '';
     try {
-      const { t } = lang.global;
       const allowed = await ask(t('aiSharing.message', { target }), {
         title: t('aiSharing.title'),
         okLabel: t('aiSharing.allow'),
         cancelLabel: t('mobileAccount.cancel'),
       });
-      if (!allowed || key(destination) !== expected) return;
-      approved = expected;
+      if (!allowed || !matches(destination)) return;
+      approved.add(expected);
     } catch {
       return;
     } finally {
       prompting = false;
     }
   }
-  return (actual: Destination) => approved === expected && key(actual) === expected;
+  return (actual: Destination) => approved.has(expected) && matches(actual);
 };

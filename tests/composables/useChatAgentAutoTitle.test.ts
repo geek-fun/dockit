@@ -319,6 +319,52 @@ describe('iOS model sharing', () => {
       );
     },
   );
+  it('keeps per-feature grants independent until the account changes', async () => {
+    const { requestAiConsent } = await import('@/mobile/aiConsent');
+    const settings = { provider: 'custom-openai', baseUrl: 'https://model.example', configId: 'a' };
+    ask.mockResolvedValue(true);
+    const chat = await requestAiConsent('dataStudio', settings);
+    ask.mockResolvedValueOnce(false);
+    expect(await requestAiConsent('compact', settings)).toBeUndefined();
+    expect(chat?.(settings)).toBe(true);
+    const summary = await requestAiConsent('compact', settings);
+    await requestAiConsent('sidebarAssistant', settings);
+    await requestAiConsent('dataStudio', settings);
+    await requestAiConsent('compact', settings);
+    expect(ask).toHaveBeenCalledTimes(4);
+    expect(chat?.(settings)).toBe(true);
+    identity.sessionRevision++;
+    expect(chat?.(settings)).toBe(false);
+    expect(summary?.(settings)).toBe(false);
+    await requestAiConsent('compact', settings);
+    expect(ask).toHaveBeenCalledTimes(5);
+  });
+  it.each(['', 'file:///secret', 'not a URL'])(
+    'reports an invalid provider URL (%s) without sending',
+    async baseUrl => {
+      const { agent } = createAgent();
+      const accept = vi.fn();
+      mockGetFeatureModelConfig.mockResolvedValue(route(baseUrl));
+      await agent.sendMessage({ content: 'draft', accept });
+      expect(agent.error.value).toBeTruthy();
+      expect(agent.error.value).not.toContain('secret');
+      expect(accept).not.toHaveBeenCalled();
+      expect(ask).not.toHaveBeenCalled();
+      expect(mockRun).not.toHaveBeenCalled();
+    },
+  );
+  it('keeps the draft when an immutable provider replacement happens during the dialog', async () => {
+    const { agent, getOrCreateSession } = createAgent();
+    const accept = vi.fn();
+    ask.mockImplementationOnce(async () => {
+      mockGetFeatureModelConfig.mockResolvedValue(route('https://other.example'));
+      return true;
+    });
+    await agent.sendMessage({ content: 'draft', accept });
+    expect(accept).not.toHaveBeenCalled();
+    expect(getOrCreateSession).not.toHaveBeenCalled();
+    expect(mockRun).not.toHaveBeenCalled();
+  });
   it('requires fresh permission after endpoint and account changes, and guards the final route', async () => {
     const { agent } = createAgent();
     ask.mockResolvedValue(true);

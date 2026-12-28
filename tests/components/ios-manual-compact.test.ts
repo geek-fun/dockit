@@ -4,13 +4,17 @@ import { expect, it, vi } from 'vitest';
 import ContextIndicator from '@/components/context-indicator.vue';
 import { lang } from '@/lang';
 
-const { ask, compact } = vi.hoisted(() => ({ ask: vi.fn(), compact: vi.fn() }));
+const { ask, compact, error } = vi.hoisted(() => ({
+  ask: vi.fn(),
+  compact: vi.fn(),
+  error: vi.fn(),
+}));
 vi.mock('@/mobile/platform', () => ({ isIOS: true }));
 vi.mock('@/store/dataStudioStore', () => ({ useDataStudioStore: () => ({ sessions: [] }) }));
 vi.mock('@/store/userStore', () => ({ useUserStore: () => ({ sessionRevision: 1 }) }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ ask }));
 vi.mock('@/composables', () => ({
-  useMessageService: () => ({ success: vi.fn(), error: vi.fn() }),
+  useMessageService: () => ({ success: vi.fn(), error }),
 }));
 vi.mock('@/datasources/agentApi', () => ({
   compactAgentSession: compact,
@@ -46,6 +50,11 @@ it('requests permission before manual compaction and rejects a changed recipient
     compact.mockResolvedValue({ capacity: 1000, used_tokens: 10 });
     await click('.context-indicator__action');
     expect(compact).toHaveBeenCalledExactlyOnceWith('s1', settings);
+    settings.baseUrl = 'file:///secret';
+    await click('.context-indicator__action');
+    expect(error).toHaveBeenCalledOnce();
+    expect(error.mock.calls[0][0]).not.toContain('secret');
+    expect(compact).toHaveBeenCalledOnce();
   } finally {
     app.unmount();
   }

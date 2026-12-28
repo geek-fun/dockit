@@ -216,7 +216,11 @@ const onCompact = async () => {
     emit('compacted', next);
     message.success(t('dataStudio.contextIndicator.compactSuccess'));
   } catch (err) {
-    message.error(t('dataStudio.contextIndicator.compactFailed', { error: err }));
+    message.error(
+      t('dataStudio.contextIndicator.compactFailed', {
+        error: err instanceof Error ? err.message : err,
+      }),
+    );
   } finally {
     compacting.value = false;
   }

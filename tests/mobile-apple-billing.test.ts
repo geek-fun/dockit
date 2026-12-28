@@ -76,8 +76,8 @@ const open = async () => {
   await settle();
   expect(accountPage.value).toBe('billing');
 };
-const updated = () =>
-  vi.mocked(listen).mock.calls[0][1]({ event: 'billing-updated', id: 1, payload: null });
+const updated = (settled: boolean | null = true) =>
+  vi.mocked(listen).mock.calls[0][1]({ event: 'billing-updated', id: 1, payload: settled });
 const foreground = () => document.dispatchEvent(new Event('visibilitychange'));
 let app: App | undefined;
 
@@ -167,10 +167,62 @@ it('keeps pending purchases blocked until native reconciliation confirms access'
     plan.isCloudUltimate = true;
     return 'ok';
   });
-  updated();
+  updated(null);
   await settle();
   expect(body()).toContain('appleBilling.active');
   expect(body()).not.toContain('appleBilling.pending');
+});
+it.each(['observer', 'resume', 'restore'])(
+  'reopens offers when %s settles without granting access',
+  async source => {
+    await open();
+    purchase.mockResolvedValueOnce({ status: 'pending' });
+    await tap('appleBilling.subscribe');
+    if (source === 'observer') updated();
+    if (source === 'resume') {
+      resume.mockResolvedValueOnce({ status: 'synced' });
+      foreground();
+    }
+    if (source === 'restore') await tap('appleBilling.restore');
+    await settle();
+    expect(body()).not.toContain('appleBilling.pending');
+    if (source === 'restore') expect(body()).toContain('appleBilling.empty');
+    expect(button('appleBilling.subscribe')).toBeDefined();
+    expect(offers).toHaveBeenCalledTimes(2);
+    expect(purchase).toHaveBeenCalledOnce();
+  },
+);
+it('keeps checkout blocked on a stale entitlement refresh or partial reconciliation', async () => {
+  await open();
+  purchase.mockResolvedValueOnce({ status: 'pending' });
+  await tap('appleBilling.subscribe');
+  plan.view = { fetchedAtMs: 0, ultimateActive: false, ultimateExpiresAt: null };
+  foreground();
+  await settle();
+  updated(false);
+  await settle();
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+  expect(body()).toContain('appleBilling.pending');
+  expect(button('appleBilling.subscribe')).toBeUndefined();
+  expect(offers).toHaveBeenCalledOnce();
+});
+it.each(['terms', 'manage'])('opens %s without waiting for silent reconciliation', async kind => {
+  await open();
+  let resolve!: () => void;
+  resume.mockImplementationOnce(
+    () =>
+      new Promise(done => {
+        resolve = () => done({ status: 'empty' });
+      }),
+  );
+  foreground();
+  await settle();
+  await tap('appleBilling.' + kind);
+  expect(ipc).toHaveBeenCalledWith('mobile_account', {
+    request: { action: 'billing', handle: identity.handle, operation: { kind } },
+  });
+  resolve();
+  await settle();
 });
 it('allows explicit restore, management, privacy and the Apple terms without eligible products', async () => {
   offers.mockResolvedValue({ products: [] });
@@ -210,6 +262,20 @@ it('offers restore or account switching instead of checkout for an existing Appl
   await tap('appleBilling.switchAccount');
   expect(accountPage.value).toBe('manage');
   expect(button('plan.section.logout')).toBeDefined();
+});
+it.each([
+  ['billing_restore_required', 'appleBilling.restoreRequired'],
+  ['5102', 'appleBilling.owner'],
+])('prioritizes %s during offer reload over the checkout error', async (code, label) => {
+  await open();
+  purchase.mockRejectedValueOnce('billing_changed');
+  offers.mockRejectedValueOnce(code);
+  await tap('appleBilling.subscribe');
+  expect(body()).toContain(label);
+  expect(body()).not.toContain('appleBilling.changed');
+  expect(button('appleBilling.switchAccount')).toBeDefined();
+  expect(button('appleBilling.restore')).toBeDefined();
+  expect(button('appleBilling.subscribe')).toBeUndefined();
 });
 it('blocks repeat checkout if an existing subscription is detected after prices loaded', async () => {
   await open();

@@ -180,6 +180,7 @@ export const zhCN = {
     distinct: '请分别验证两个不同的账号。',
   },
   aiSharing: {
+    invalidEndpoint: '请在设置中检查 AI 服务商的基础地址，确保以 http:// 或 https:// 开头。',
     title: '允许向 AI 服务商发送数据？',
     message:
       '为生成回复和会话摘要，DocKit 可能会将消息、聊天记录、编辑器内容、连接名称、数据库结构、查询及工具结果发送至 {target}。这些内容可能含个人信息或机密数据。是否允许当前功能使用该服务商，直至退出登录或关闭应用？',

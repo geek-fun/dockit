@@ -26,9 +26,10 @@ final class AppleBilling {
   }
 
   private struct Receipt: Encodable {
-    let reference: UUID
+    let reference = UUID()
     let sku: String
     let proof: String
+    var currentOnly = false
   }
 
   private struct Reply: Encodable {
@@ -59,34 +60,44 @@ final class AppleBilling {
     }
   }
 
-  private func remember(_ result: VerificationResult<StoreKit.Transaction>) -> Receipt? {
+  private func verified(_ result: VerificationResult<StoreKit.Transaction>) -> StoreKit.Transaction? {
     guard case .verified(let transaction) = result,
           transaction.productType == .autoRenewable,
           transaction.subscriptionGroupID == group else { return nil }
+    return transaction
+  }
+
+  private func remember(_ result: VerificationResult<StoreKit.Transaction>) -> Receipt? {
+    guard let transaction = verified(result) else { return nil }
     let proof = result.jwsRepresentation
     if let existing = outstanding[transaction.id], existing.receipt.proof == proof {
       return existing.receipt
     }
-    let receipt = Receipt(reference: UUID(), sku: transaction.productID, proof: proof)
+    let receipt = Receipt(sku: transaction.productID, proof: proof)
     outstanding[transaction.id] = Entry(transaction: transaction, receipt: receipt)
     return receipt
   }
 
-  private func collect(restore: Bool) async throws -> Reply {
-    if restore { try await AppStore.sync() }
+  private func collect(includeCurrent: Bool) async -> Reply {
     var unverified = false
     for await result in StoreKit.Transaction.unfinished {
       if case .unverified = result { unverified = true }
       _ = remember(result)
     }
-    if restore {
+    // A failed explicit restore must not enqueue already-finished purchases for silent retries.
+    var current = [UInt64: Receipt]()
+    if includeCurrent {
       for await result in StoreKit.Transaction.currentEntitlements {
         if case .unverified = result { unverified = true }
-        _ = remember(result)
+        guard let transaction = verified(result) else { continue }
+        current[transaction.id] = Receipt(sku: transaction.productID, proof: result.jwsRepresentation,
+                                          currentOnly: true)
       }
     }
-    if outstanding.isEmpty && unverified { return Reply(status: "billing_unverified") }
-    return Reply(status: "ok", receipts: outstanding.values.map(\.receipt))
+    // Updates may arrive during iteration. Prefer their finishable references for overlapping IDs.
+    for (id, entry) in outstanding { current[id] = entry.receipt }
+    if current.isEmpty && unverified { return Reply(status: "billing_unverified") }
+    return Reply(status: "ok", receipts: Array(current.values))
   }
 
   private func products(_ ids: [String]) async throws -> [Product] {
@@ -155,8 +166,11 @@ final class AppleBilling {
       })
     case "purchase":
       return try await purchase(request, scene: scene)
-    case "restore", "resume":
-      return try await collect(restore: request.kind == "restore")
+    case "restore":
+      try await AppStore.sync()
+      return await collect(includeCurrent: true)
+    case "resume":
+      return await collect(includeCurrent: false)
     case "finish":
       // A later revocation or renewal must not be removed by an older server response.
       guard let reference = request.reference,

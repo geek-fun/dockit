@@ -102,7 +102,7 @@ fn finish_result(reply: Result<Value, String>) -> Result<bool, String> {
     }
 }
 
-fn receipt(entry: &Value) -> Result<(&str, &str), String> {
+fn receipt(entry: &Value) -> Result<(&str, Option<&str>), String> {
     let proof = entry["proof"].as_str().ok_or("billing_unverified")?;
     let reference = entry["reference"].as_str().ok_or("billing_unverified")?;
     if !PRODUCTS.iter().any(|(id, _)| entry["sku"] == *id)
@@ -113,7 +113,12 @@ fn receipt(entry: &Value) -> Result<(&str, &str), String> {
     {
         return Err("billing_unverified".into());
     }
-    Ok((proof, reference))
+    let finish_reference = match entry.get("currentOnly") {
+        None | Some(Value::Bool(false)) => Some(reference),
+        Some(Value::Bool(true)) => None,
+        _ => return Err("billing_unverified".into()),
+    };
+    Ok((proof, finish_reference))
 }
 
 #[cfg(test)]
@@ -198,7 +203,13 @@ mod tests {
     #[test]
     fn only_native_receipts_for_our_products_can_be_submitted() {
         let mut native = json!({"sku":PRODUCTS[0].0,"proof":"a.b.c","reference":TOKEN});
-        assert_eq!(receipt(&native).unwrap(), ("a.b.c", TOKEN));
+        assert_eq!(receipt(&native).unwrap(), ("a.b.c", Some(TOKEN)));
+        native["currentOnly"] = json!(true);
+        assert_eq!(receipt(&native).unwrap(), ("a.b.c", None));
+        native["currentOnly"] = json!("true");
+        assert!(receipt(&native).is_err());
+        native["currentOnly"] = json!(false);
+        assert_eq!(receipt(&native).unwrap(), ("a.b.c", Some(TOKEN)));
         native["sku"] = json!("other");
         assert!(receipt(&native).is_err());
         native["sku"] = json!(PRODUCTS[0].0);

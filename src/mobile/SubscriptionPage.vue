@@ -60,7 +60,9 @@ const load = async () => {
     products.value = next;
     selected.value = next[0]?.sku || '';
   } catch (cause) {
-    if (attempt === generation && !error.value) error.value = failure(cause);
+    if (attempt !== generation) return;
+    const nextError = failure(cause);
+    if (blocked.value || !error.value) error.value = nextError;
   } finally {
     if (attempt === generation) loading.value = false;
   }
@@ -87,8 +89,9 @@ const run = async (kind: Command) => {
     );
     if (!mounted || kind === 'terms' || kind === 'manage' || result === 'cancelled') return;
     if (result === 'empty') {
+      pending.value = false;
       notice.value = label('empty');
-      if (blocked.value) void load();
+      void load();
     } else if (result === 'pending') pending.value = true;
     else {
       blocked.value = '';
@@ -107,9 +110,9 @@ const run = async (kind: Command) => {
     }
   }
 };
-watch(props.billing.revision, () => {
-  if (active.value) pending.value = false;
-  if (!busy.value && active.value) error.value = '';
+watch(props.billing.revision, ({ settled }) => {
+  if (settled) pending.value = false;
+  if (!busy.value && (settled || active.value)) error.value = '';
   void load();
 });
 onMounted(() => {

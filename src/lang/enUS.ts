@@ -188,6 +188,8 @@ export const enUS = {
     distinct: 'Verify two different accounts to merge them.',
   },
   aiSharing: {
+    invalidEndpoint:
+      'Check the AI provider’s base URL in Settings. It must start with http:// or https://.',
     title: 'Share data with the AI provider?',
     message:
       'For replies and chat summaries, DocKit may send messages, chat history, editor text, connection names, database schemas, queries, and tool results to {target}. These can include personal or confidential data. Allow this for the current feature and provider until you sign out or close the app?',

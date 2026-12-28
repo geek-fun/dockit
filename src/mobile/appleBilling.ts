@@ -1,5 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { useUserStore } from '@/store/userStore';
 import { useEntitlementStore } from '@/store/entitlementStore';
 import { accountRequest, appStoreBilling } from './account';
@@ -21,14 +21,17 @@ const RETRY_DELAY_MS = 60_000;
 export const useAppleBilling = () => {
   const user = useUserStore();
   const plan = useEntitlementStore();
-  const revision = ref(0);
+  const revision = shallowRef({ settled: false });
   let mounted = true;
   let unlisten: (() => void) | undefined;
   let queue: Promise<void> = Promise.resolve();
   let lastCheck: { session: number; at: number; expired: boolean } | undefined;
 
   // Silent retries must never overlap a native purchase or follow a switch of accounts.
-  const enqueue = <T>(work: (handle: string, current: () => boolean) => Promise<T>) => {
+  const withSession = <T>(
+    work: (handle: string, current: () => boolean) => Promise<T>,
+    serialized = true,
+  ) => {
     const handle = user.refreshToken;
     const owner = user.sessionRevision;
     const current = () =>
@@ -38,22 +41,24 @@ export const useAppleBilling = () => {
       !!handle &&
       user.refreshToken === handle &&
       user.sessionRevision === owner;
-    const run = queue.then(async () => {
+    const execute = async () => {
       if (!current()) throw new Error('cancelled');
       const value = await work(handle, current);
       if (!current()) throw new Error('cancelled');
       return value;
-    });
+    };
+    if (!serialized) return execute();
+    const run = queue.then(execute);
     queue = run.then(
       () => {},
       () => {},
     );
     return run;
   };
-  const refresh = async (current: () => boolean) => {
+  const refresh = async (current: () => boolean, settled: boolean) => {
     if (!current()) return;
     await plan.refreshEntitlement(true);
-    if (current()) revision.value++;
+    if (current()) revision.value = { settled };
   };
   // Trials can expire without a StoreKit transaction. Retry stale views sparingly when offline.
   const needsRefresh = () => {
@@ -73,18 +78,24 @@ export const useAppleBilling = () => {
     return true;
   };
   const perform = (operation: Action, foreground = false) =>
-    enqueue(async (handle, current) => {
-      let confirmed = false;
-      try {
-        const result = await accountRequest<Result>('billing', { handle, operation });
-        confirmed = result.status === 'synced' || operation.kind === 'manage';
-        return result.status;
-      } finally {
-        if (confirmed || (foreground && current() && needsRefresh())) await refresh(current);
-      }
-    });
+    withSession(
+      async (handle, current) => {
+        let settled = false;
+        let managed = false;
+        try {
+          const result = await accountRequest<Result>('billing', { handle, operation });
+          settled = result.status === 'synced';
+          managed = operation.kind === 'manage';
+          return result.status;
+        } finally {
+          if (settled || managed || (foreground && current() && needsRefresh()))
+            await refresh(current, settled);
+        }
+      },
+      operation.kind !== 'terms' && operation.kind !== 'manage',
+    );
   const offers = () =>
-    enqueue(async handle => {
+    withSession(async handle => {
       const { products } = await accountRequest<{ products: Offer[] }>('billing', {
         handle,
         operation: { kind: 'offers' },
@@ -115,9 +126,10 @@ export const useAppleBilling = () => {
     );
     onMounted(() => {
       document.addEventListener('visibilitychange', foreground);
-      void listen('billing-updated', () => {
+      void listen<boolean | null>('billing-updated', ({ payload }) => {
+        // Older observers sent no payload. Only an explicit partial update keeps checkout pending.
         if (user.isLoggedIn && user.refreshToken)
-          void enqueue((_, current) => refresh(current)).catch(() => {});
+          void withSession((_, current) => refresh(current, payload ?? true)).catch(() => {});
       })
         .then(stop => {
           if (mounted) unlisten = stop;

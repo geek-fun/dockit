@@ -7,7 +7,9 @@ import UniformTypeIdentifiers
 let source = URL(fileURLWithPath: CommandLine.arguments[1])
 let catalog = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 guard let input = CGImageSourceCreateWithURL(source as CFURL, nil),
-      let image = CGImageSourceCreateImageAtIndex(input, 0, nil),
+      let image = (0..<CGImageSourceGetCount(input))
+        .compactMap({ CGImageSourceCreateImageAtIndex(input, $0, nil) })
+        .max(by: { $0.width * $0.height < $1.width * $1.height }),
       let space = CGColorSpace(name: CGColorSpace.sRGB) else {
   fatalError("Cannot read the DocKit icon")
 }

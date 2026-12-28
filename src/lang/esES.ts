@@ -188,6 +188,8 @@ export const esES = {
     distinct: 'Verifica dos cuentas distintas para fusionarlas.',
   },
   aiSharing: {
+    invalidEndpoint:
+      'Revisa la URL base del proveedor de IA en Ajustes. Debe empezar por http:// o https://.',
     title: '¿Compartir datos con el proveedor de IA?',
     message:
       'Para generar respuestas y resúmenes, DocKit puede enviar mensajes, historial del chat, texto del editor, nombres de conexiones, esquemas de bases de datos, consultas y resultados de herramientas a {target}. Pueden incluir datos personales o confidenciales. ¿Permitirlo para esta función y este proveedor hasta cerrar sesión o salir de la app?',
