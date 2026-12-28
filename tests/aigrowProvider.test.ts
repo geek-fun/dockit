@@ -48,8 +48,11 @@ describe('AIGROW provider preset', () => {
     });
     expect(aigrow?.discoveredModels.map(model => model.label)).toEqual([
       'claude-sonnet-5.5',
+      'claude-sonnet-5.6',
+      'claude-opus-5.6',
       'gpt-6.2-sol',
       'gemini-3.8-flash',
+      'glm-5.4',
     ]);
   });
 });
