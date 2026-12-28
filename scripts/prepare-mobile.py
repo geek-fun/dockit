@@ -30,6 +30,17 @@ def prepare_ios(target, profile):
     ):
         raise SystemExit("Expected a current DocKit profile with Apple sign-in and associated domains")
 
+    manifest = TAURI / "PrivacyInfo.xcprivacy"
+    bundled = target / "dockit_iOS/PrivacyInfo.xcprivacy"
+    plistlib.loads(manifest.read_bytes())
+    if not bundled.exists() or bundled.read_bytes() != manifest.read_bytes():
+        shutil.copyfile(manifest, bundled)
+        subprocess.run(
+            ["xcodegen", "generate", "--spec", target / "project.yml", "--project", target],
+            cwd=target,
+            check=True,
+        )
+
     info = target / "dockit_iOS/Info.plist"
     ent = target / "dockit_iOS/dockit_iOS.entitlements"
     settings = plistlib.loads(info.read_bytes())
@@ -71,6 +82,13 @@ def prepare_icons(platform, target):
             cwd=ROOT,
             check=True,
         )
+        if platform == "ios":
+            subprocess.run(
+                ["xcrun", "swift", ROOT / "scripts/ios-app-icon.swift",
+                 TAURI / "icons/icon.icns", Path(tmp) / platform],
+                cwd=ROOT,
+                check=True,
+            )
         shutil.copytree(Path(tmp) / platform, target / resource, dirs_exist_ok=True)
 
 

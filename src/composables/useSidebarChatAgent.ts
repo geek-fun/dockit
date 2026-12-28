@@ -173,9 +173,9 @@ export const useSidebarChatAgent = () => {
   const agent = useChatAgent(config);
   const messages = computed(() => agent.activeSession.value?.messages ?? []);
 
-  const sendMessage = async (content: string) => {
+  const sendMessage = async (content: string, accept?: () => boolean) => {
     const context = getSidebarContext();
-    await agent.sendMessage({ content, context });
+    await agent.sendMessage({ content, context, accept });
   };
 
   const startNewSession = () => {

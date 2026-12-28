@@ -24,6 +24,7 @@ import {
 import { isMobile } from '@/mobile/platform';
 import { open } from '@tauri-apps/plugin-dialog';
 import { CustomError, debug, jsonify } from '../common';
+import { lang } from '../lang';
 
 const separator = sep();
 
@@ -158,7 +159,16 @@ const getPathInfo = async (filePath: string): Promise<PathInfo | undefined> => {
   return undefined;
 };
 
+const lowStorage = () => new CustomError(507, lang.global.t('workspace.lowStorage'));
+const checkWorkspaceCapacity = async (content: string) => {
+  const bytes = new TextEncoder().encode(content).byteLength;
+  const fits = await invoke<boolean>('ios_workspace_can_save', { bytes }).catch(() => null);
+  if (fits === false) throw lowStorage();
+  if (fits !== true) throw new CustomError(503, lang.global.t('workspace.storageCheckFailed'));
+};
+
 const saveFile = async (filePath: string, content: string, append: boolean, createNew = false) => {
+  const ios = isMobile && platform() === 'ios';
   try {
     const targetPath = isMobile ? await getRelativePath(filePath) : filePath;
     const folderPath = targetPath.substring(0, targetPath.lastIndexOf(separator));
@@ -166,6 +176,7 @@ const saveFile = async (filePath: string, content: string, append: boolean, crea
     if (folderPath && !(await exists(folderPath, { baseDir: workspaceBase() }))) {
       await mkdir(folderPath, { baseDir: workspaceBase(), recursive: true });
     }
+    if (ios) await checkWorkspaceCapacity(content);
     await writeTextFile(targetPath, content, {
       baseDir: workspaceBase(),
       append,
@@ -173,7 +184,14 @@ const saveFile = async (filePath: string, content: string, append: boolean, crea
     });
     debug('save file success');
   } catch (err) {
-    debug(`saveFile error: ${err}`);
+    if (
+      ios &&
+      /ENOSPC|EDQUOT|os error (28|69)\b|no space left on device|disk quota exceeded/i.test(
+        String(err),
+      )
+    )
+      throw lowStorage();
+    if (!ios) debug(`saveFile error: ${err}`);
     throw err;
   }
 };

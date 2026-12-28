@@ -93,3 +93,53 @@ describe('agent composer', () => {
     },
   );
 });
+
+const environment = vi.hoisted(() => ({ ios: false }));
+vi.mock('@/mobile/platform', () => ({
+  get isIOS() {
+    return environment.ios;
+  },
+}));
+it('preserves the iOS composer until consent and refuses an outdated draft', async () => {
+  environment.ios = true;
+  const root = document.createElement('div');
+  const send = vi.fn();
+  const app = createApp(() =>
+    h(ChatPanel, {
+      sessionId: 'chat',
+      messages: [],
+      showModelPicker: false,
+      isLoading: false,
+      onSend: send,
+    }),
+  );
+  vi.stubGlobal(
+    'ResizeObserver',
+    vi.fn(function () {
+      return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() };
+    }),
+  );
+  try {
+    app.mount(root);
+    const draft = root.querySelector('textarea')!;
+    const submit = async (text: string) => {
+      draft.value = text;
+      draft.dispatchEvent(new Event('input'));
+      await nextTick();
+      root.querySelector<HTMLButtonElement>('button.send-button')!.click();
+      await nextTick();
+    };
+    await submit('keep this');
+    expect(draft.value).toBe('keep this');
+    await submit('new draft');
+    expect(send.mock.calls[0][1]()).toBe(false);
+    expect(draft.value).toBe('new draft');
+    expect(send.mock.calls[1][1]()).toBe(true);
+    await nextTick();
+    expect(draft.value).toBe('');
+  } finally {
+    environment.ios = false;
+    app.unmount();
+    vi.unstubAllGlobals();
+  }
+});

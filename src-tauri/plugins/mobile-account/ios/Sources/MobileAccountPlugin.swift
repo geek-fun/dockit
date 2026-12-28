@@ -13,6 +13,20 @@ private final class MobileAccountPlugin: Plugin {
   private var webAuth: ASWebAuthenticationSession?
   private var anchor: UIWindow?
 
+  override init() {
+    super.init()
+    if #available(iOS 15.0, *) {
+      Task { @MainActor in AppleBilling.shared.observe() }
+    }
+  }
+
+  @objc func appleBilling(_ invoke: Invoke) {
+    guard #available(iOS 15.0, *) else { invoke.reject("StoreKit unavailable"); return }
+    Task { @MainActor in
+      await AppleBilling.shared.handle(invoke, scene: self.window()?.windowScene)
+    }
+  }
+
   private var item: [String: Any]? {
     guard let bundle = Bundle.main.bundleIdentifier, !bundle.isEmpty else { return nil }
     return [

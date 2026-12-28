@@ -10,14 +10,19 @@ import { useUserStore } from '@/store/userStore';
 import {
   accountPage as page,
   accountRequest,
+  appStoreBilling,
   type AccountPage,
   type AuthResult,
   type MobileProviders,
 } from './account';
 import AccountSecurity from './AccountSecurity.vue';
+import SubscriptionPage from './SubscriptionPage.vue';
+import { useAppleBilling } from './appleBilling';
 import VerifyAccount from './VerifyAccount.vue';
 
 const { t } = useI18n();
+const billing = useAppleBilling();
+let returnToBilling = false;
 const account = useUserStore();
 const plan = useEntitlementStore();
 const device = useDeviceStore();
@@ -57,7 +62,15 @@ watch(
     clear();
     if (next !== 'replace') pending.value = undefined;
     if (next !== 'consent') registration.value = '';
-    if (!next) email.value = '';
+    if (!next) {
+      email.value = '';
+      returnToBilling = false;
+    }
+    if (next === 'billing' && (!appStoreBilling || !account.isLoggedIn)) {
+      returnToBilling = appStoreBilling;
+      page.value = 'manage';
+      return;
+    }
     if (next === 'manage' && !account.isLoggedIn) page.value = 'login';
     if (next && (!old || (next === 'login' && old === 'manage'))) {
       providers.value = { apple: false, google: false };
@@ -67,6 +80,17 @@ watch(
           if (result) providers.value = result;
         })
         .catch(() => {});
+    }
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  () => account.sessionRevision,
+  () => {
+    if (page.value === 'billing') {
+      busy.value = false;
+      page.value = null;
     }
   },
   { flush: 'sync' },
@@ -82,6 +106,10 @@ const navigate = (next: AccountPage | null) => {
 const security = ref<InstanceType<typeof AccountSecurity>>();
 const returnFromAccount = () => {
   if (busy.value || security.value?.backFromChild()) return;
+  if (page.value === 'billing') {
+    navigate('manage');
+    return;
+  }
   if (verifying.value) {
     verifying.value = false;
     return;
@@ -149,7 +177,8 @@ const accept = async (result: AuthResult) => {
   account.setRefreshToken(result.handle);
   await plan.clearCachedEntitlement();
   await plan.refreshEntitlement(true);
-  page.value = null;
+  page.value = returnToBilling && account.isLoggedIn ? 'billing' : null;
+  returnToBilling = false;
 };
 
 const verifyEmail = (verification: string) => {
@@ -233,17 +262,26 @@ onBeforeUnmount(() => window.clearInterval(interval));
       surface="page"
       :busy="busy"
       class="account-sheet gap-3 rounded-xl p-5"
-      :class="page === 'manage' ? 'max-w-[440px]' : 'max-w-[400px]'"
+      :class="page === 'manage' || page === 'billing' ? 'max-w-[440px]' : 'max-w-[400px]'"
       :show-close="!busy"
     >
-      <DialogTitle v-if="page !== 'manage'" class="text-base font-semibold pr-7">
+      <DialogTitle
+        v-if="page !== 'manage' && page !== 'billing'"
+        class="text-base font-semibold pr-7"
+      >
         {{ label(guest ? 'manage' : page) }}
       </DialogTitle>
+      <SubscriptionPage
+        v-if="page === 'billing' && appStoreBilling"
+        :billing="billing"
+        @update:busy="busy = $event"
+      />
       <AccountSecurity
-        v-if="page === 'manage'"
+        v-else-if="page === 'manage'"
         ref="security"
         v-model:busy="busy"
         :providers="providers"
+        @billing="navigate('billing')"
         @dismiss="page = null"
         @signed-out="signedOut"
       />
@@ -397,7 +435,10 @@ onBeforeUnmount(() => window.clearInterval(interval));
         </Button>
       </form>
       <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
-      <div class="flex flex-wrap justify-center gap-x-4 text-xs text-muted-foreground">
+      <div
+        v-if="page !== 'billing'"
+        class="flex flex-wrap justify-center gap-x-4 text-xs text-muted-foreground"
+      >
         <button type="button" class="underline" :disabled="locked" @click="legal('terms')">
           {{ label('terms') }}
         </button>

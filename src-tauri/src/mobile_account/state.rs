@@ -3,6 +3,10 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+#[cfg(all(desktop, test))]
+#[path = "billing.rs"]
+mod billing;
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Vault {
     #[serde(default)]

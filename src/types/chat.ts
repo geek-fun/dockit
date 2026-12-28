@@ -87,6 +87,7 @@ export type ChatMessageType = 'sidebar' | 'dataStudio';
 export type SendMessageOptions = {
   content: string;
   context?: ChatContextConfig;
+  accept?: () => boolean;
 };
 
 export type { ConfirmationRule };

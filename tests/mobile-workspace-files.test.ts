@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
 import { exists, mkdir, readDir, readTextFile, writeTextFile, stat } from '@tauri-apps/plugin-fs';
 import { sourceFileApi } from '@/datasources/sourceFileApi';
 import mobile from '../src-tauri/capabilities/mobile.json';
 
 vi.mock('@/mobile/platform', () => ({ isMobile: true }));
-vi.mock('@/common', () => ({ debug: vi.fn() }));
-vi.mock('@tauri-apps/plugin-os', () => ({ platform: () => 'ios' }));
+vi.mock('@/common', async () => ({ ...(await import('@/common/customError')), debug: vi.fn() }));
+vi.mock('@/lang', () => ({ lang: { global: { t: (key: string) => key } } }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => true) }));
+vi.mock('@tauri-apps/plugin-os', () => ({ platform: vi.fn(() => 'ios') }));
 vi.mock('@tauri-apps/api/path', () => ({
   appDataDir: async () => '/sandbox',
   sep: () => '/',
@@ -63,6 +67,47 @@ describe('mobile workspace scripts', () => {
     ]);
   });
 
+  it('checks only the UTF-8 length on iOS and does not open an existing file when full', async () => {
+    vi.mocked(exists).mockResolvedValue(true);
+    vi.mocked(invoke).mockResolvedValueOnce(false);
+    await expect(sourceFileApi.saveFile('Orders.search', '查🔎')).rejects.toMatchObject({
+      status: 507,
+      details: 'workspace.lowStorage',
+    });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('ios_workspace_can_save', { bytes: 7 });
+    expect(writeTextFile).not.toHaveBeenCalled();
+  });
+
+  it('does not truncate a file if the iOS capacity check is unavailable', async () => {
+    vi.mocked(invoke).mockRejectedValueOnce(new Error('unavailable'));
+    await expect(sourceFileApi.saveFile('Orders.search', 'draft')).rejects.toMatchObject({
+      status: 503,
+      details: 'workspace.storageCheckFailed',
+    });
+    expect(writeTextFile).not.toHaveBeenCalled();
+  });
+
+  it('reports storage exhaustion after a successful preflight and allows retry', async () => {
+    vi.mocked(writeTextFile).mockRejectedValueOnce(new Error('os error 28'));
+    await expect(sourceFileApi.saveFile('Orders.search', 'draft')).rejects.toMatchObject({
+      status: 507,
+      details: 'workspace.lowStorage',
+    });
+    expect(invoke).toHaveBeenCalledBefore(writeTextFile);
+    await sourceFileApi.saveFile('Orders.search', 'draft');
+    expect(writeTextFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves Android saves on the existing scoped write path', async () => {
+    vi.mocked(platform).mockReturnValueOnce('android');
+    await sourceFileApi.saveFile('Orders.search', 'draft');
+    expect(invoke).not.toHaveBeenCalled();
+    expect(writeTextFile).toHaveBeenCalledWith('.dockit/Orders.search', 'draft', {
+      baseDir: 'AppData',
+      append: false,
+    });
+  });
+
   it('creates the scoped directory on save and resolves the same file on reopen', async () => {
     const folder = await sourceFileApi.selectFolder();
     expect(folder).toBe('/sandbox/.dockit');
@@ -112,6 +157,7 @@ it.each([
 ])('rejects a mobile path outside the script root before probing %s', async path => {
   vi.clearAllMocks();
   await expect(sourceFileApi.saveFile(path, 'ignored')).rejects.toThrow();
+  expect(invoke).not.toHaveBeenCalled();
   expect(exists).not.toHaveBeenCalled();
   expect(writeTextFile).not.toHaveBeenCalled();
 });

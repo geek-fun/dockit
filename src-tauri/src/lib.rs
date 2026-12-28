@@ -207,6 +207,8 @@ pub fn run() {
             aws_list_profiles_with_roles,
             get_file_info,
             read_file_batch,
+            #[cfg(target_os = "ios")]
+            crate::file_api::ios_workspace_can_save,
             dynamo_test_connection,
             mongo_test_connection,
             mongo_execute_query,

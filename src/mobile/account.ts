@@ -1,8 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
+import { platform } from '@tauri-apps/plugin-os';
 import { shallowRef } from 'vue';
 import { isMobile } from './platform';
 
-export type AccountPage = 'login' | 'register' | 'reset' | 'manage' | 'replace' | 'consent';
+export const appStoreBilling = isMobile && typeof window !== 'undefined' && platform() === 'ios';
+
+export type AccountPage =
+  'billing' | 'login' | 'register' | 'reset' | 'manage' | 'replace' | 'consent';
 export type MobileIdentity = { handle: string; accountId: string; email: string };
 export type MobileProviders = { apple: boolean; google: boolean };
 export type AuthResult =
@@ -30,6 +34,6 @@ export const restoreMobile = async () => {
 };
 
 export const openPlan = (desktop: () => unknown) => {
-  if (isMobile) openAccount();
+  if (isMobile) openAccount(appStoreBilling ? 'billing' : 'manage');
   else return desktop();
 };

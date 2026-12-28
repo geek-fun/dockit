@@ -202,6 +202,7 @@
 
 <script setup lang="ts">
 import { useDataStudioStore } from '@/store/dataStudioStore';
+import { isIOS } from '@/mobile/platform';
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
@@ -282,7 +283,7 @@ const currentChat = computed(() =>
 );
 
 const emit = defineEmits<{
-  send: [content: string];
+  send: [content: string, accept?: () => boolean];
   clear: [];
   stopLoop: [];
   confirmToolCall: [
@@ -587,6 +588,16 @@ const handleSend = async () => {
   if (!canSend.value) return;
 
   const text = inputText.value.trim();
+  if (isIOS) {
+    const draft = inputText.value;
+    forceScrollToBottom();
+    emit('send', text, () => {
+      if (props.disabled || !canSend.value || inputText.value !== draft) return false;
+      inputText.value = '';
+      return true;
+    });
+    return;
+  }
   inputText.value = '';
   forceScrollToBottom();
   emit('send', text);
