@@ -1,7 +1,7 @@
 import { pack, selectCopies } from './archive';
 import { exchange, pairCipher, type Catalog, type Member } from './enrollment';
-import { checksum, openKey, recoveryCode, vault } from './crypto';
-import { portable, readRecord, type WorkspaceRecord } from './records';
+import { checksum, holdCode, openKey, recoveryCode, vault } from './crypto';
+import { portable, readSyncedRecord, type WorkspaceRecord } from './records';
 import type { Cache, Change, Persistence, Revision } from './cache';
 import { sealEdits, readEdits, rekeyEdits } from './localEdits';
 
@@ -14,6 +14,7 @@ export type Entry = {
   version: number;
   item: WorkspaceRecord | null;
   deleted: boolean;
+  pending?: boolean;
   time: string;
 };
 export type Snapshot = {
@@ -31,10 +32,21 @@ type Page = {
   more: boolean;
 };
 
+const hasDrafts = (cache: Cache) =>
+  cache.pending.length || cache.conflicts.length || Object.keys(cache.edits ?? {}).length;
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const batchSize = 25; // At most 25 boxes of 80 KiB each plus headers.
+
 export class Workspace {
   private cache?: Cache;
   private cipher?: ReturnType<typeof vault>;
-  private code = '';
+  private code?: ReturnType<typeof holdCode>;
+  private transition?: { keyCheck: string; cipher: ReturnType<typeof vault> };
+  private setCode(value?: string) {
+    this.code?.clear();
+    this.code = value ? holdCode(value) : undefined;
+  }
+
   private proof = '';
   private snapshotCache?: { version: number; value: Snapshot };
   private lastChecked = 0;
@@ -47,9 +59,11 @@ export class Workspace {
     private disk: Persistence,
     private send: Transport,
   ) {}
+
   private active() {
     if (this.stopped) throw Error('locked');
   }
+
   private async exclusive<T>(work: () => Promise<T>) {
     this.active();
     if (this.busy) throw Error('busy');
@@ -60,16 +74,19 @@ export class Workspace {
       this.busy = false;
     }
   }
+
   private async call<T>(input: Record<string, unknown>): Promise<T> {
     this.active();
     const result = await this.send({ ...input, protocol: 1, accountId: this.owner });
     this.active();
     return result as T;
   }
+
   private get access() {
     if (!this.proof || !this.cache || !this.cipher) throw Error('locked');
     return { spaceId: this.cache.spaceId, proof: this.proof };
   }
+
   private async commit(next: Cache) {
     this.active();
     const cache = { ...next, version: (this.cache?.version ?? 0) + 1 };
@@ -78,6 +95,7 @@ export class Workspace {
     this.active();
     this.cache = cache;
   }
+
   private blank(space: Space): Cache {
     return {
       version: 0,
@@ -90,27 +108,58 @@ export class Workspace {
       conflicts: [],
     };
   }
+
   status() {
     return this.call<Status>({ action: 'status' });
   }
+
   async hasCopy() {
     return !!(await this.disk.read());
   }
+
+  saveEdits(texts: string[]) {
+    return this.exclusive(async () => {
+      if (!this.cache || !this.cipher) throw Error('locked');
+      const edits = await sealEdits(texts, this.cipher);
+      await this.commit({
+        ...this.cache,
+        edits: {
+          ...this.cache.edits,
+          ...edits,
+        },
+      });
+    });
+  }
+
   async suspend(texts: string[]) {
-    const cipher = this.cipher,
-      initial = this.cache;
+    const cipher = this.cipher;
+    const initial = this.cache;
+    const transition = this.transition;
     this.lock();
     if (!cipher || !initial || !texts.length) return;
-    const edits = await sealEdits(texts, cipher);
     await this.writing?.catch(() => {});
     const current = await this.disk.read();
-    if (!current || current.spaceId !== initial.spaceId || current.keyCheck !== initial.keyCheck)
-      throw Error('storage');
+    const target =
+      transition && current?.keyCheck === transition.keyCheck
+        ? transition.cipher
+        : current?.keyCheck === initial.keyCheck
+          ? cipher
+          : undefined;
+    if (!current || current.spaceId !== initial.spaceId || !target) throw Error('storage');
+    const edits = await sealEdits(texts, target);
     await this.disk.write(
-      { ...current, version: current.version + 1, edits: { ...current.edits, ...edits } },
+      {
+        ...current,
+        version: current.version + 1,
+        edits: {
+          ...current.edits,
+          ...edits,
+        },
+      },
       current,
     );
   }
+
   dropEdit(id: string) {
     return this.exclusive(async () => {
       const cache = this.cache;
@@ -119,21 +168,28 @@ export class Workspace {
       await this.commit({ ...cache, edits });
     });
   }
+
   lock() {
     this.stopped = true;
     this.snapshotCache = undefined;
     this.cipher = undefined;
-    this.code = '';
+    this.setCode();
     this.proof = '';
     this.cache = undefined;
   }
-  async forget() {
+
+  forget() {
+    return this.exclusive(() => this.eraseCopy());
+  }
+
+  private async eraseCopy() {
     this.active();
     const copy = this.cache ?? (await this.disk.read());
     this.active();
     await this.disk.write(undefined, copy);
     this.lock();
   }
+
   create(code: string) {
     return this.exclusive(async () => {
       if (await this.disk.read()) throw Error('different');
@@ -141,34 +197,62 @@ export class Workspace {
       const cipher = vault(await openKey(code), this.owner, spaceId);
       const proof = recoveryCode();
       const keyCheck = await cipher.seal(proof);
-      await this.call({ action: 'create', spaceId, proof, keyCheck });
+      await this.call({
+        action: 'create',
+        spaceId,
+        proof,
+        keyCheck,
+      });
       await this.commit(this.blank({ spaceId, keyCheck, cursor: 0 }));
       this.cipher = cipher;
       this.proof = proof;
-      this.code = code;
+      this.setCode(code);
     });
   }
+
   unlock(code: string) {
     return this.exclusive(async () => {
       const saved = await this.disk.read();
-      const space = saved ?? (await this.status()).space;
+      const key = await openKey(code);
+      const verify = async (space: Space) => {
+        const cipher = vault(key, this.owner, space.spaceId);
+        const proof = await cipher.open(space.keyCheck);
+        if (typeof proof !== 'string' || proof.length !== 43) throw Error('invalid');
+        return { cipher, proof };
+      };
+      let space: Space | null = saved ?? (await this.status()).space;
       if (!space) throw Error('missing');
-      const cipher = vault(await openKey(code), this.owner, space.spaceId);
-      const proof = await cipher.open(space.keyCheck);
-      if (typeof proof !== 'string' || proof.length !== 43) throw Error('invalid');
+      let verified;
+      try {
+        verified = await verify(space);
+      } catch (error) {
+        if (!saved) throw error;
+        space = (await this.status()).space;
+        if (!space || (space.spaceId === saved.spaceId && space.keyCheck === saved.keyCheck))
+          throw error;
+        verified = await verify(space);
+      }
+      if (saved && space !== saved && hasDrafts(saved)) throw Error('pending');
       this.active();
-      if (saved) this.cache = saved;
-      else await this.commit(this.blank(space));
+      this.cache = saved;
+      if (space !== saved) {
+        await this.commit({
+          ...this.blank(space),
+          links: saved?.spaceId === space.spaceId ? saved.links : undefined,
+        });
+      }
+      const { cipher, proof } = verified;
       this.cipher = cipher;
       this.proof = proof;
-      this.code = code;
+      this.setCode(code);
     });
   }
+
   private async decode(row: Change): Promise<Entry> {
     if (!this.cipher) throw Error('locked');
     const data = (await this.cipher.open(row.box, row)) as { schema: number; item: unknown };
     this.active();
-    const item = data.schema === 1 && !row.deleted ? readRecord(data.item) : null;
+    const item = data.schema === 1 && !row.deleted ? readSyncedRecord(data.item) : null;
     if (item && (item.kind === 'history') !== !!row.temporary) throw Error('invalid');
     const revision = row as Partial<Revision>;
     return {
@@ -177,9 +261,11 @@ export class Workspace {
       item,
       version: revision.cursor ?? row.baseVersion,
       deleted: row.deleted,
+      pending: !('cursor' in row),
       time: revision.createdAt ?? '',
     };
   }
+
   async snapshot(): Promise<Snapshot> {
     const cache = this.cache;
     if (!cache || !this.cipher) throw Error('locked');
@@ -201,6 +287,7 @@ export class Workspace {
     if (cache === this.cache) this.snapshotCache = { version: cache.version, value };
     return value;
   }
+
   // A device-local binding never travels in a revision or reveals a local file path.
   private async binding(reference: string) {
     const bytes = new TextEncoder().encode(
@@ -209,18 +296,21 @@ export class Workspace {
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     return Array.from(new Uint8Array(hash), x => x.toString(16).padStart(2, '0')).join('');
   }
-  async linked(reference: string) {
+
+  async linked(reference: string, includePending = false) {
     const key = await this.binding(reference);
     this.active();
     const id = this.cache?.links?.[key];
     if (!id || !this.cache) return;
-    if (this.cache.pending.some(c => c.objectId === id)) throw Error('pending');
-    const row = this.cache.heads[id];
+    const pending = this.cache.pending.find(c => c.objectId === id);
+    if (pending && !includePending) throw Error('pending');
+    const row = pending ?? this.cache.heads[id];
     if (!row || row.deleted) return;
     const entry = await this.decode(row);
     if (!entry.item) throw Error('unknown');
     return entry;
   }
+
   // A displayed revision is the only revision the user agreed to edit.
   save(item: WorkspaceRecord | null, previous?: Entry, resolve?: Entry, reference?: string) {
     return this.exclusive(async () => {
@@ -240,7 +330,13 @@ export class Workspace {
         ...((item ?? previous?.item)?.kind === 'history' ? { temporary: true } : {}),
       };
       if (item && previous?.item && item.kind !== previous.item.kind) throw Error('invalid');
-      const box = await this.cipher.seal({ schema: 1, item: item ? portable(item) : null }, header);
+      const box = await this.cipher.seal(
+        {
+          schema: 1,
+          item: item ? portable(item) : null,
+        },
+        header,
+      );
       await this.commit({
         ...cache,
         links: reference
@@ -251,6 +347,7 @@ export class Workspace {
       });
     });
   }
+
   discard(conflict: Entry) {
     return this.exclusive(async () => {
       const cache = this.cache;
@@ -261,39 +358,55 @@ export class Workspace {
       });
     });
   }
+
   private async pull() {
+    if (!this.cache) throw Error('locked');
+    const cache = this.cache;
+    let { cursor, baseline } = cache;
+    let heads = { ...cache.heads };
+    let reset = false;
     for (;;) {
-      const cache = this.cache;
-      if (!cache) throw Error('locked');
       const page = await this.call<Page>({
         ...this.access,
         action: 'pull',
-        cursor: cache.cursor,
-        ...(cache.baseline ? { baseline: cache.baseline } : {}),
+        cursor,
+        ...(baseline ? { baseline } : {}),
       });
       if (
         !Number.isSafeInteger(page.cursor) ||
         page.cursor < 0 ||
-        (!page.reset && (page.cursor < cache.cursor || (page.more && page.cursor === cache.cursor)))
-      )
+        (page.reset && reset) ||
+        (!page.reset && page.cursor < cursor) ||
+        (page.more && page.cursor <= (page.reset ? 0 : cursor))
+      ) {
         throw Error('invalid');
-      const heads = page.reset ? {} : { ...cache.heads };
+      }
+      if (page.reset) {
+        reset = true;
+        heads = {};
+      }
       for (const row of page.records) {
         if (
           !Number.isSafeInteger(row.cursor) ||
           row.cursor > page.cursor ||
-          row.cursor <= (page.reset ? 0 : cache.cursor) ||
-          !/^[-0-9a-f]{36}$/.test(row.objectId)
-        )
+          row.cursor <= (page.reset ? 0 : cursor) ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(row.objectId)
+        ) {
           throw Error('invalid');
+        }
         await this.decode(row);
         heads[row.objectId] = row;
       }
-      if (page.reset || page.cursor !== cache.cursor)
-        await this.commit({ ...cache, heads, cursor: page.cursor, baseline: page.baseline });
-      if (!page.more) return;
+      cursor = page.cursor;
+      baseline = page.baseline;
+      if (!page.more) {
+        if (reset || cursor !== cache.cursor)
+          await this.commit({ ...cache, heads, cursor, baseline });
+        return;
+      }
     }
   }
+
   sync() {
     return this.exclusive(async () => {
       const { space, cloudExpiresAt, readOnly } = await this.status();
@@ -331,27 +444,37 @@ export class Workspace {
         if (readOnly) throw Error('5205');
         try {
           // A lost response leaves the exact operation in the durable outbox.
-          for (const change of pending) {
+          const put = async (changes: Change[]): Promise<void> => {
             try {
-              await this.call({ ...this.access, action: 'put', changes: [change] });
+              await this.call({ ...this.access, action: 'put', changes });
             } catch (e) {
-              if (String(e) !== '5206') throw e;
+              if (reason(e) !== '5206') throw e;
+              // A deleted object rejects the whole batch. Isolate just that conflict.
+              if (changes.length > 1) {
+                const mid = Math.floor(changes.length / 2);
+                await put(changes.slice(0, mid));
+                await put(changes.slice(mid));
+                return;
+              }
               const current = this.cache!;
               await this.commit({
                 ...current,
-                pending: current.pending.filter(c => c !== change),
-                conflicts: [...current.conflicts, change],
+                pending: current.pending.filter(c => c !== changes[0]),
+                conflicts: [...current.conflicts, changes[0]],
               });
             }
-          }
+          };
+          for (let i = 0; i < pending.length; i += batchSize)
+            await put(pending.slice(i, i + batchSize));
         } catch (error) {
-          if (String(error) === '5202') continue;
+          if (reason(error) === '5202') continue;
           throw error;
         }
       }
       throw Error('changed');
     });
   }
+
   async history(id: string, before = 0) {
     const page = await this.call<{ records: Revision[]; next: number }>({
       ...this.access,
@@ -363,26 +486,39 @@ export class Workspace {
     if (entries.some(e => e.id !== id)) throw Error('invalid');
     return { entries, next: page.next };
   }
+
   async remember(wrap: (code: string) => Promise<string>) {
     return this.exclusive(async () => {
       if (!this.cache || !this.code) throw Error('locked');
-      const wrapped = await wrap(this.code);
+      const wrapped = await wrap(this.code.read());
       if (!wrapped) throw Error('storage');
       await this.commit({ ...this.cache, wrapped });
     });
   }
+
   async remembered() {
     const wrapped = (await this.disk.read())?.wrapped;
     this.active();
     return wrapped;
   }
-  async untrust() {
-    if (!this.cache) throw Error('locked');
-    await this.commit({ ...this.cache, wrapped: undefined });
+
+  untrust() {
+    return this.exclusive(async () => {
+      if (!this.cache) throw Error('locked');
+      await this.commit({ ...this.cache, wrapped: undefined });
+    });
   }
+
   async pairing(secret: string, action: 'request' | 'claim') {
     const space = (await this.status()).space;
     if (!space) throw Error('missing');
+    const saved = await this.disk.read();
+    if (
+      saved &&
+      (saved.spaceId !== space.spaceId || saved.keyCheck !== space.keyCheck) &&
+      hasDrafts(saved)
+    )
+      throw Error('pending');
     const result = await exchange(
       input => this.call(input),
       this.owner,
@@ -393,11 +529,12 @@ export class Workspace {
     this.active();
     return result;
   }
+
   async approve(member: Member, secret: string) {
     const challenge = await checksum(secret);
     if (!this.code || member.challenge !== challenge) throw Error('invalid');
     const cipher = await pairCipher(secret, this.owner, this.access.spaceId);
-    const transfer = await cipher.seal(this.code);
+    const transfer = await cipher.seal(this.code.read());
     await this.call({
       ...this.access,
       action: 'approve',
@@ -406,27 +543,34 @@ export class Workspace {
       transfer,
     });
   }
+
   catalog() {
     return this.call<Catalog>({ ...this.access, action: 'catalog' });
   }
+
   revoke(memberId: string) {
     return this.call({ ...this.access, action: 'revoke', memberId });
   }
-  async purgeHistory() {
-    if (!this.cache) throw Error('locked');
-    await this.call({ ...this.access, action: 'purgeHistory' });
-    await this.commit({
-      ...this.cache,
-      heads: Object.fromEntries(Object.entries(this.cache.heads).filter(([, r]) => !r.temporary)),
-      pending: this.cache.pending.filter(r => !r.temporary),
-      conflicts: this.cache.conflicts.filter(r => !r.temporary),
+
+  purgeHistory() {
+    return this.exclusive(async () => {
+      if (!this.cache) throw Error('locked');
+      await this.call({ ...this.access, action: 'purgeHistory' });
+      await this.commit({
+        ...this.cache,
+        heads: Object.fromEntries(Object.entries(this.cache.heads).filter(([, r]) => !r.temporary)),
+        pending: this.cache.pending.filter(r => !r.temporary),
+        conflicts: this.cache.conflicts.filter(r => !r.temporary),
+      });
     });
   }
+
   private reviewed() {
     if (!this.cache || !this.cipher || this.cache.pending.length || this.cache.conflicts.length)
       throw Error('pending');
     return { cache: this.cache, cipher: this.cipher };
   }
+
   backup(backupId: string = crypto.randomUUID()) {
     const { cache } = this.reviewed();
     return this.call<{ id: string }>({
@@ -436,14 +580,16 @@ export class Workspace {
       cursor: cache.cursor,
     });
   }
+
   dropBackup(backupId: string) {
     return this.call({
       ...this.access,
       action: 'dropBackup',
       backupId,
-      cursor: this.cache?.cursor,
+      cursor: this.erasureCursor,
     });
   }
+
   private async pages(query: Record<string, unknown>) {
     const rows: Revision[] = [];
     let cursor = 0;
@@ -457,25 +603,32 @@ export class Workspace {
         !Number.isSafeInteger(page.next) ||
         page.next < 0 ||
         (page.next !== 0 && page.next <= cursor)
-      )
+      ) {
         throw Error('invalid');
+      }
       rows.push(...page.records);
       cursor = page.next;
     } while (cursor);
     return rows;
   }
+
   async restore(backupId: string): Promise<Entry[]> {
     const rows = await this.pages({ action: 'restore', backupId });
     return Promise.all(rows.map(row => this.decode(row)));
   }
+
   async exportFile(cloud: boolean) {
-    const cache = this.cache,
-      cipher = this.cipher;
+    const cache = this.cache;
+    const cipher = this.cipher;
     if (!cache || !cipher) throw Error('locked');
-    const through = cloud ? (await this.status()).space?.cursor : cache.cursor;
+    const space = cloud ? (await this.status()).space : cache;
+    if (!space || space.spaceId !== cache.spaceId || space.keyCheck !== cache.keyCheck)
+      throw Error('different');
+    const through = space.cursor;
     const records = cloud
       ? await this.pages({ action: 'export', through })
       : Object.values(cache.heads);
+    for (const row of [...records, ...cache.pending, ...cache.conflicts]) await this.decode(row);
     const file = await pack(
       {
         version: 1,
@@ -489,6 +642,7 @@ export class Workspace {
     this.active();
     return file;
   }
+
   async importCopies(items: Entry[]) {
     return this.exclusive(async () => {
       const { cache, cipher } = this.reviewed();
@@ -505,7 +659,16 @@ export class Workspace {
             deleted: false,
             ...(item.kind === 'history' ? { temporary: true } : {}),
           };
-          return { ...header, box: await cipher.seal({ schema: 1, item: portable(item) }, header) };
+          return {
+            ...header,
+            box: await cipher.seal(
+              {
+                schema: 1,
+                item: portable(item),
+              },
+              header,
+            ),
+          };
         }),
       );
       const bytes = changes.reduce((total, c) => total + c.box.length, 0);
@@ -521,44 +684,73 @@ export class Workspace {
       await this.commit({ ...cache, pending: changes });
     });
   }
+
+  private async install(
+    next: Cache,
+    cipher: ReturnType<typeof vault>,
+    code: string,
+    proof: string,
+  ) {
+    this.transition = { keyCheck: next.keyCheck, cipher };
+    try {
+      await this.commit(next);
+      this.active();
+      this.cipher = cipher;
+      this.setCode(code);
+      this.proof = proof;
+    } finally {
+      this.transition = undefined;
+    }
+  }
+
   async rotate(code: string) {
     return this.exclusive(async () => {
       const { cache, cipher } = this.reviewed();
-      if (code === this.code) throw Error('invalid');
+      if (code === this.code?.read()) throw Error('invalid');
       const next = vault(await openKey(code), this.owner, cache.spaceId);
       const edits = await rekeyEdits(cache.edits, cipher, next);
       const nextProof = recoveryCode();
       const keyCheck = await next.seal(nextProof);
-      const rotation = crypto.randomUUID(),
-        cursor = cache.cursor;
+      const rotation = crypto.randomUUID();
+      const cursor = cache.cursor;
       const subject = { ...this.access, rotation };
       await this.call({ ...subject, action: 'beginRotation', cursor });
       const records = await this.pages({ action: 'export', through: cursor });
       let boxes: Array<{ cursor: number; box: string }> = [];
-      let size = 0;
       const stage = async () => {
         await this.call({ ...subject, action: 'stage', boxes });
         boxes = [];
-        size = 0;
       };
       for (const row of records) {
-        const box = await next.seal(await cipher.open(row.box, row), row);
-        if (boxes.length >= 25 || size + box.length > 86000) await stage();
+        const box = await cipher.rewrap(row.box, row, next.sealBytes);
+        if (boxes.length >= batchSize) await stage();
         boxes.push({ cursor: row.cursor, box });
-        size += box.length;
       }
       if (boxes.length) await stage();
-      await this.call({ ...subject, action: 'rotate', cursor, keyCheck, nextProof });
-      await this.commit({ ...this.blank({ ...cache, keyCheck }), edits, links: cache.links });
-      this.cipher = next;
-      this.code = code;
-      this.proof = nextProof;
+      await this.call({
+        ...subject,
+        action: 'rotate',
+        cursor,
+        keyCheck,
+        nextProof,
+      });
+      await this.install(
+        {
+          ...this.blank({ ...cache, keyCheck }),
+          edits,
+          links: cache.links,
+        },
+        next,
+        code,
+        nextProof,
+      );
     });
   }
+
   async rejoin(code: string) {
     return this.exclusive(async () => {
-      const cache = this.cache,
-        old = this.cipher;
+      const cache = this.cache;
+      const old = this.cipher;
       const space = (await this.status()).space;
       if (
         !cache ||
@@ -566,28 +758,38 @@ export class Workspace {
         !space ||
         space.spaceId !== cache.spaceId ||
         space.keyCheck === cache.keyCheck
-      )
+      ) {
         throw Error('different');
+      }
       const next = vault(await openKey(code), this.owner, space.spaceId);
       const proof = await next.open(space.keyCheck);
       if (typeof proof !== 'string' || proof.length !== 43) throw Error('invalid');
       const rewrite = async (r: Change) => ({
         ...r,
-        box: await next.seal(await old.open(r.box, r), r),
+        box: await old.rewrap(r.box, r, next.sealBytes),
       });
       const pending = await Promise.all(cache.pending.map(rewrite));
       const conflicts = await Promise.all(cache.conflicts.map(rewrite));
       const edits = await rekeyEdits(cache.edits, old, next);
-      await this.commit({ ...this.blank(space), edits, links: cache.links, pending, conflicts });
-      this.cipher = next;
-      this.code = code;
-      this.proof = proof;
+      await this.install(
+        {
+          ...this.blank(space),
+          edits,
+          links: cache.links,
+          pending,
+          conflicts,
+        },
+        next,
+        code,
+        proof,
+      );
     });
   }
 
   get erasureCursor() {
     return this.clearCursor ?? this.cache?.cursor;
   }
+
   async clear(expectedCursor = this.erasureCursor) {
     await this.exclusive(async () => {
       if (
@@ -595,12 +797,13 @@ export class Workspace {
         this.cache.pending.length ||
         this.cache.conflicts.length ||
         Object.keys(this.cache.edits ?? {}).length
-      )
+      ) {
         throw Error('pending');
+      }
       if (expectedCursor === undefined || expectedCursor !== this.erasureCursor)
         throw Error('changed');
       await this.call({ ...this.access, action: 'clear', cursor: expectedCursor });
-      await this.forget();
+      await this.eraseCopy();
     });
   }
 }

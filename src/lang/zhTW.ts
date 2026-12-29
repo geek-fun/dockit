@@ -157,6 +157,7 @@ export const zhTW = {
     limited: '操作頻繁，請稍後再試。',
     stale: '裝置清單已變更，請返回並重新整理。',
     codeError: '請核對驗證碼或重新驗證電子郵件。',
+    cleanupFailed: '此裝置上可能仍有帳號資料。請解鎖裝置並重新開啟 DocKit 檢查。',
     deleted: '帳號已刪除，請檢查商店中的有效訂閱。',
     changed: '已儲存變更，請重新登入。',
     updated: '已儲存變更。',
