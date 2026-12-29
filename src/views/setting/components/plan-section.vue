@@ -181,7 +181,7 @@ const expiryText = computed(() => {
   // benefit must not contradict the re-login instruction next to it.
   if (entitlementStore.sessionExpired) return '';
   const expiresAt = view.value?.ultimateExpiresAt;
-  if (!expiresAt || !entitlementStore.isCloudUltimate) return '';
+  if (!expiresAt || !view.value?.ultimateActive) return '';
   return lang.global.t('plan.section.expiresAt', {
     time: new Date(expiresAt).toLocaleString(),
   });

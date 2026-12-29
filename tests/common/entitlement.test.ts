@@ -9,6 +9,8 @@ import {
 
 const view = (overrides: Partial<EntitlementView> = {}): EntitlementView => ({
   ultimateActive: false,
+  cloudActive: false,
+  cloudExpiresAt: null,
   versionLocked: false,
   localUltimate: false,
   appReleaseDate: '2026-09-11',

@@ -196,6 +196,8 @@ export const ptBR = {
     allow: 'Permitir envio',
   },
   appleBilling: {
+    localOnly:
+      'O Ultimate está disponível neste dispositivo. A sincronização na nuvem está inativa.',
     title: 'Assinatura',
     studio: 'Faça perguntas ao Data Studio sobre as conexões que escolher.',
     tools: 'Use túneis SSH e gerencie clusters.',

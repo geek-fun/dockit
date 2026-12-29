@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
       <span ref="heading" tabindex="-1" class="outline-none">{{ label('title') }}</span>
     </DialogTitle>
     <div class="grid gap-1">
-      <strong class="text-lg">DocKit Ultimate</strong>
+      <strong class="text-lg">GEEKFUN Data Studio Ultimate</strong>
       <span class="text-muted-foreground break-all">{{ user.email || user.username }}</span>
     </div>
     <ul class="grid gap-2">
@@ -143,6 +143,9 @@ onBeforeUnmount(() => {
     </ul>
     <p class="text-xs leading-relaxed text-muted-foreground">{{ label('model') }}</p>
     <p v-if="active" role="status" class="font-medium text-primary">{{ label('active') }}</p>
+    <p v-else-if="plan.view?.ultimateActive" role="status" class="text-muted-foreground">
+      {{ label('localOnly') }}
+    </p>
     <p v-if="loading" role="status">{{ t('mobileAccount.wait') }}</p>
     <fieldset v-else-if="products.length && !pending" :disabled="busy" class="min-w-0 grid gap-2">
       <legend class="sr-only">{{ label('title') }}</legend>

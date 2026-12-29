@@ -65,7 +65,9 @@ export const useAppleBilling = () => {
     const view = plan.view;
     if (!view || document.visibilityState !== 'visible') return false;
     const now = Date.now();
-    const expired = view.ultimateActive && Date.parse(view.ultimateExpiresAt ?? '') <= now;
+    const expired =
+      (view.ultimateActive && Date.parse(view.ultimateExpiresAt ?? '') <= now) ||
+      (view.cloudActive && Date.parse(view.cloudExpiresAt ?? '') <= now);
     if (!expired && now - (view.fetchedAtMs ?? 0) < MAX_AGE_MS) return false;
     const session = user.sessionRevision;
     if (
