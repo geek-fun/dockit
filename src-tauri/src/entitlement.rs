@@ -434,6 +434,20 @@ pub(crate) fn gate_ssh_tunnel<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> R
     ensure_local_ultimate(&state, "SSH tunnel")
 }
 
+#[cfg(any(mobile, test))]
+fn mobile_entitlements<'a>(
+    payload: &'a serde_json::Value,
+    owner: &str,
+) -> Result<&'a serde_json::Value, SubscriptionsError> {
+    let data = &payload["data"];
+    if owner.is_empty() || payload["code"] != 2000 || data["accountId"].as_str() != Some(owner) {
+        return Err(SubscriptionsError::Other(
+            "Invalid mobile entitlement response".into(),
+        ));
+    }
+    Ok(data)
+}
+
 async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, SubscriptionsError> {
     #[cfg(mobile)]
     let (request, (token, owner)) = (
@@ -478,20 +492,6 @@ async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, Subscript
     #[cfg(desktop)]
     let body = payload.get("data").unwrap_or(&payload);
     Ok(parse_subscriptions_payload(body, now_unix_ms()))
-}
-
-#[cfg(any(mobile, test))]
-fn mobile_entitlements<'a>(
-    payload: &'a serde_json::Value,
-    owner: &str,
-) -> Result<&'a serde_json::Value, SubscriptionsError> {
-    let data = &payload["data"];
-    if owner.is_empty() || payload["code"] != 2000 || data["accountId"].as_str() != Some(owner) {
-        return Err(SubscriptionsError::Other(
-            "Invalid mobile entitlement response".into(),
-        ));
-    }
-    Ok(data)
 }
 
 /// Map a `/api/v1/subscriptions` body onto the persisted cache shape — pure
