@@ -73,7 +73,7 @@ watch(
     }
     if (next === 'manage' && !account.isLoggedIn) page.value = 'login';
     if (next && (!old || (next === 'login' && old === 'manage'))) {
-      providers.value = { apple: false, google: false };
+      providers.value = { apple: false, google: false, sandbox: appStoreBilling };
       email.value = account.email;
       void accountRequest<MobileProviders>('providers')
         .then(result => {
@@ -398,6 +398,7 @@ onBeforeUnmount(() => window.clearInterval(interval));
             {{ label(byCode ? 'usePassword' : 'useCode') }}
           </button>
           <button
+            v-if="!providers.sandbox"
             type="button"
             class="text-primary underline"
             :disabled="locked"

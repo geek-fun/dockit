@@ -31,22 +31,25 @@ impl StoreEnvironment {
         }
     }
 
-    pub(super) fn request(self, method: Method, path: &str) -> RequestBuilder {
+    pub(super) fn request(self, method: Method, path: &str) -> Result<RequestBuilder, String> {
+        if self == Self::Sandbox
+            && (path.starts_with("/api/v1/sync/") || path == "/api/auth/forgot-password")
+        {
+            return Err("unavailable".into());
+        }
         let base = console::api_base_url();
-        match self {
+        Ok(match self {
             Self::Production => console::client().request(method, format!("{base}{path}")),
             Self::Sandbox => console::client()
                 .request(method, format!("{base}/ios-sandbox{path}"))
                 .header("X-DocKit-Sandbox", "1"),
-        }
+        })
     }
 }
 
 #[cfg(target_os = "ios")]
 pub(super) async fn environment() -> Result<StoreEnvironment, String> {
     use super::app;
-    use crate::entitlement::EntitlementState;
-    use tauri::Manager;
     use tokio::sync::OnceCell;
 
     // Pin a single destination for the vault, all leases, and queued receipts.
@@ -58,14 +61,21 @@ pub(super) async fn environment() -> Result<StoreEnvironment, String> {
             let result =
                 tauri_plugin_mobile_account::native(app, "storeEnvironment", serde_json::json!({}))
                     .await?;
-            let env = StoreEnvironment::parse(result["environment"].as_str())?;
-            let dir = app.path().app_data_dir().map_err(|_| "account_storage")?;
-            app.state::<EntitlementState>()
-                .bind_store_cache(dir.join(env.cache_file()));
-            Ok::<_, String>(env)
+            StoreEnvironment::parse(result["environment"].as_str())
         })
         .await
         .copied()
+}
+
+#[cfg(target_os = "ios")]
+pub(super) async fn bind_session(vault: &super::Vault) -> Result<(), String> {
+    use tauri::Manager;
+    let app = super::app()?;
+    let dir = app.path().app_data_dir().map_err(|_| "account_storage")?;
+    let path = dir.join(environment().await?.cache_file());
+    app.state::<crate::entitlement::EntitlementState>()
+        .bind_store_session(path, vault.session.as_ref().map(|s| s.handle.as_str()));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -90,6 +100,10 @@ mod tests {
         use StoreEnvironment::*;
         assert_eq!(Production.cache_file(), "entitlement-cache.json");
         assert_ne!(Production.cache_file(), Sandbox.cache_file());
+        for path in ["/api/v1/sync/dockit", "/api/auth/forgot-password"] {
+            assert!(Sandbox.request(Method::POST, path).is_err());
+            assert!(Production.request(Method::POST, path).is_ok());
+        }
         for path in [
             "/api/v1/mobile/providers?app=dockit&platform=ios",
             "/api/auth/login",
@@ -99,11 +113,18 @@ mod tests {
             "/api/v1/entitlements",
             "/api/v1/billing/apple/dockit/prepare",
             "/api/v1/billing/apple/dockit/restore",
-            "/api/v1/sync/dockit",
             "/api/v1/mobile/logout",
         ] {
-            let prod = Production.request(Method::POST, path).build().unwrap();
-            let test = Sandbox.request(Method::POST, path).build().unwrap();
+            let prod = Production
+                .request(Method::POST, path)
+                .unwrap()
+                .build()
+                .unwrap();
+            let test = Sandbox
+                .request(Method::POST, path)
+                .unwrap()
+                .build()
+                .unwrap();
             assert_eq!(&prod.url()[url::Position::BeforePath..], path);
             assert_eq!(
                 &test.url()[url::Position::BeforePath..],

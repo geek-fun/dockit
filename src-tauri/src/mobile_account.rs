@@ -42,7 +42,7 @@ pub(crate) async fn request(
     path: &str,
 ) -> Result<reqwest::RequestBuilder, String> {
     #[cfg(target_os = "ios")]
-    return Ok(environment().await?.request(method, path));
+    return environment().await?.request(method, path);
     #[cfg(target_os = "android")]
     Ok(console::client().request(method, format!("{}{path}", console::api_base_url())))
 }
@@ -72,12 +72,17 @@ async fn read() -> Result<Vault, String> {
         save(&vault).await?;
         return Ok(vault);
     }
-    serde_json::from_str(value).map_err(|_| "account_storage".into())
+    let vault = serde_json::from_str(value).map_err(|_| "account_storage")?;
+    #[cfg(target_os = "ios")]
+    store_environment::bind_session(&vault).await?;
+    Ok(vault)
 }
 
 async fn save(vault: &Vault) -> Result<(), String> {
     let text = serde_json::to_string(vault).map_err(|_| "account_storage")?;
     native(app()?, "writeSession", vault_args(Some(text)).await?).await?;
+    #[cfg(target_os = "ios")]
+    store_environment::bind_session(vault).await?;
     Ok(())
 }
 
@@ -138,9 +143,13 @@ fn current<'a>(vault: &'a Vault, handle: &str) -> Result<&'a Session, String> {
 }
 
 pub async fn access(handle: &str) -> Result<String, String> {
-    let _guard = LOCK.lock().await;
-    let vault = read().await?;
-    Ok(current(&vault, handle)?.tokens.access_token.clone())
+    Ok(access_with_owner(handle).await?.0)
+}
+
+pub(crate) async fn access_with_owner(handle: &str) -> Result<(String, String), String> {
+    let vault = snapshot().await?;
+    let tokens = &current(&vault, handle)?.tokens;
+    Ok((tokens.access_token.clone(), tokens.account.clone()))
 }
 
 async fn renew(vault: &mut Vault, handle: &str) -> Result<(), String> {
@@ -463,7 +472,13 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
     let request = match request {
         Request::Providers => {
             let config = providers().await?;
-            return Ok(json!({"apple":config["apple"],"google":config["google"]}));
+            #[cfg(target_os = "ios")]
+            let sandbox = environment().await? == StoreEnvironment::Sandbox;
+            #[cfg(target_os = "android")]
+            let sandbox = false;
+            return Ok(
+                json!({"apple":config["apple"],"google":config["google"],"sandbox":sandbox}),
+            );
         }
         Request::Legal { document } => {
             return native(app()?, "legal", json!({"document":document})).await

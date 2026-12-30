@@ -323,6 +323,23 @@ it('recovers when verification times out and closes its port', async () => {
   expect(ipc).toHaveBeenCalledTimes(1);
 });
 
+it('keeps the login form but hides unsupported recovery and sync in the store sandbox', async () => {
+  const sandbox = { apple: false, google: false, sandbox: true };
+  ipc.mockResolvedValueOnce(sandbox);
+  openAccount('login');
+  await settle();
+  expect(document.body.textContent).not.toContain('mobileAccount.reset');
+  expect(button('mobileAccount.useCode')).toBeDefined();
+  accountPage.value = null;
+  await settle();
+  mockUser.isLoggedIn = true;
+  ipc.mockResolvedValueOnce(sandbox).mockResolvedValueOnce(profile);
+  openAccount();
+  await settle();
+  securityRequest({ kind: 'summary' });
+  expect(document.querySelector('[data-sync]')).toBeNull();
+});
+
 it('sends recovery and legal requests to the native app without the previous password', async () => {
   openAccount('login');
   await settle();

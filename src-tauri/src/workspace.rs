@@ -14,7 +14,7 @@ async fn send(access: &str, payload: &Value) -> Result<Value, u16> {
     #[cfg(mobile)]
     let request = crate::mobile_account::request(reqwest::Method::POST, "/api/v1/sync/dockit")
         .await
-        .map_err(|_| 0u16)?;
+        .map_err(|e| if e == "unavailable" { 5200u16 } else { 0u16 })?;
     #[cfg(desktop)]
     let request = console::client().post(format!("{}/api/v1/sync/dockit", console::api_base_url()));
     let response = request

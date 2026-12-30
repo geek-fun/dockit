@@ -467,7 +467,7 @@ onBeforeUnmount(() => {
       >
         {{ t('appleBilling.title') }}
       </Button>
-      <WorkspaceSync v-if="!devices" />
+      <WorkspaceSync v-if="!devices && !providers.sandbox" />
       <template v-if="profile">
         <template v-if="devices">
           <AccountDevices :profile="profile" :disabled="busy" @select="begin" />

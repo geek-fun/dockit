@@ -5,6 +5,18 @@ import StoreKit
 import Tauri
 import UIKit
 
+// Sandbox installations can lack a receipt until the first purchase.
+// Never select the live account service from an empty receipt location.
+private func receiptRoute(_ url: URL?) -> String? {
+  guard let url, url.isFileURL else { return nil }
+  if url.lastPathComponent == "sandboxReceipt" { return "Sandbox" }
+  guard url.lastPathComponent == "receipt",
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+        attributes[.type] as? FileAttributeType == .typeRegular,
+        let size = attributes[.size] as? NSNumber, size.intValue > 0 else { return nil }
+  return "Production"
+}
+
 private struct SessionArgs: Decodable {
   let sandbox: Bool
   let value: String?
@@ -51,11 +63,11 @@ private final class MobileAccountPlugin: Plugin {
         }
       }
       // Also used on iOS 15. A receipt path is a routing hint, never proof of purchase.
-      switch Bundle.main.appStoreReceiptURL?.lastPathComponent {
-      case "sandboxReceipt": invoke.resolve(["environment": "Sandbox"])
-      case "receipt": invoke.resolve(["environment": "Production"])
-      default: invoke.reject("Unknown store environment")
+      guard let route = receiptRoute(Bundle.main.appStoreReceiptURL) else {
+        invoke.reject("Unknown store environment")
+        return
       }
+      invoke.resolve(["environment": route])
     }
   }
 
