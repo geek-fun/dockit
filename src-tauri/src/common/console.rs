@@ -41,6 +41,9 @@ pub fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         let builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+        // Never replay signed requests or login bodies across store routes.
+        #[cfg(target_os = "ios")]
+        let builder = builder.redirect(reqwest::redirect::Policy::none());
         // Tests: a pooled socket outlives the `#[tokio::test]` runtime that
         // created it, so the next test checking it out gets `DispatchGone`
         // ("runtime dropped the dispatch task"). Never pool idle sockets there.

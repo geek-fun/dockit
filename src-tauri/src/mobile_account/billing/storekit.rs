@@ -90,6 +90,9 @@ async fn request(handle: &str, account: &str, path: &str, body: Value) -> Result
 
 async fn submit(handle: &str, account: &str, entry: &Value) -> Result<bool, String> {
     let (proof, reference) = receipt(entry)?;
+    crate::mobile_account::environment()
+        .await?
+        .check_receipt(entry["environment"].as_str())?;
     let response = request(handle, account, RESTORE, json!({"proof":proof})).await?;
     if !can_finish(&response, account)? {
         return Ok(false);

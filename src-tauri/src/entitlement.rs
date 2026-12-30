@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
+#[cfg(desktop)]
 use crate::common::console;
 
 /// Release date of the running app version (UTC, `YYYY-MM-DD`). The release
@@ -249,6 +250,17 @@ impl EntitlementState {
         }
     }
 
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn bind_store_cache(&self, path: PathBuf) {
+        let mut selected = self.cache_path.lock().unwrap_or_else(|e| e.into_inner());
+        if selected.is_none() {
+            let stored = Self::load(Some(path.clone()));
+            *self.cache.lock().unwrap_or_else(|e| e.into_inner()) =
+                stored.cache.into_inner().unwrap_or_else(|e| e.into_inner());
+            *selected = Some(path);
+        }
+    }
+
     pub fn confirm_session(&self) {
         self.session_confirmed.store(true, Ordering::SeqCst);
     }
@@ -370,8 +382,10 @@ pub(crate) fn gate_ssh_tunnel<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> R
 
 async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, SubscriptionsError> {
     #[cfg(mobile)]
-    let (url, token) = (
-        format!("{}/api/v1/entitlements", console::api_base_url()),
+    let (request, token) = (
+        crate::mobile_account::request(reqwest::Method::GET, "/api/v1/entitlements")
+            .await
+            .map_err(SubscriptionsError::Other)?,
         crate::mobile_account::access(token).await.map_err(|err| {
             if err.contains(crate::session::SESSION_REJECTED_ERROR_TYPE) {
                 SubscriptionsError::Unauthorized
@@ -381,9 +395,9 @@ async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, Subscript
         })?,
     );
     #[cfg(desktop)]
-    let url = format!("{}/api/v1/subscriptions", console::api_base_url());
-    let response = console::client()
-        .get(url)
+    let request =
+        console::client().get(format!("{}/api/v1/subscriptions", console::api_base_url()));
+    let response = request
         .bearer_auth(token)
         .send()
         .await
@@ -638,6 +652,24 @@ pub(crate) fn reset_entitlement<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cached_store_access_cannot_follow_the_app_across_environments() {
+        let dir = tempfile::tempdir().unwrap();
+        let production = dir.path().join("production");
+        let sandbox = dir.path().join("sandbox");
+        let original = EntitlementState::load(Some(production.clone()));
+        original.grant_active_plan_for_test();
+        let test = EntitlementState::load(None);
+        test.bind_store_cache(sandbox);
+        test.bind_store_cache(production.clone());
+        assert!(test.cache.lock().unwrap().is_none());
+        test.clear();
+        let restored = EntitlementState::load(None);
+        restored.bind_store_cache(production);
+        assert!(restored.cache.lock().unwrap().is_some());
+        assert!(!restored.session_confirmed());
+    }
+
     use super::*;
     use tauri::Manager;
 
