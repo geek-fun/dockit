@@ -87,6 +87,7 @@ describe('entitlementStore', () => {
       const store = useEntitlementStore();
       let finish!: (_value: EntitlementView) => void;
       let fail!: (_cause: unknown) => void;
+      const paidAccess = { ultimateActive: true, cloudActive: true };
       mockInvoke
         .mockReturnValueOnce(
           new Promise<EntitlementView>((resolve, reject) => {
@@ -94,7 +95,7 @@ describe('entitlementStore', () => {
             fail = reject;
           }),
         )
-        .mockResolvedValueOnce(view({ ultimateActive: true }));
+        .mockResolvedValueOnce(view(paidAccess));
       const first = kind === 'cached' ? store.hydrate() : store.refreshEntitlement();
       await store.refreshEntitlement(true);
       if (kind === 'rejected') fail('SESSION_REJECTED');
