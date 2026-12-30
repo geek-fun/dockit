@@ -73,4 +73,6 @@ The native bridge checks the verified app transaction on iOS 16 and later. On iO
 
 The sandbox account screen omits password reset and workspace sync. Native requests for those features stop before sending any data. Entitlement caches are scoped to the store and the Keychain login. A legacy cache without a matching login identifier requires a fresh entitlement response. Sign out while a response is in flight, sign in as a different user and verify that the old response cannot grant access.
 
+Keep a signed-in session open across renewal with StoreKit updates delayed. The app refreshes account access at expiry and retries after one minute and then five more minutes if the new term is still missing. Verify that the check does not launch Restore or clear a pending purchase. Background the app before expiry and confirm it rechecks on return. Sign out during a retry and verify that the next account sees its own access.
+
 On signed iPhone and iPad installations, check both plans, cancellation, interrupted checkout, restore and revocation. Repeat with a different app account. Access must stay with the original owner. Switching between TestFlight and a public install must keep their sessions and cached benefits separate. Test a network failure before and after purchase. The app must not retry against the other environment.

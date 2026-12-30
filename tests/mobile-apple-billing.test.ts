@@ -113,6 +113,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   app?.unmount();
+  vi.useRealTimers();
   accountPage.value = null;
   document.body.replaceChildren();
   expect(forbidden).not.toHaveBeenCalled();
@@ -350,6 +351,98 @@ it('rechecks expired trial access on foreground without a StoreKit event or extr
   expect(offers).toHaveBeenCalledTimes(2);
   expect(restore).not.toHaveBeenCalled();
 });
+
+const activeUntil = (ms: number) => ({
+  fetchedAtMs: Date.now(),
+  ultimateActive: true,
+  ultimateExpiresAt: new Date(Date.now() + ms).toISOString(),
+});
+
+it('picks up delayed renewal without a foreground event or interactive restore', async () => {
+  await settle();
+  vi.useFakeTimers();
+  plan.view = activeUntil(1000);
+  await nextTick();
+  plan.refreshEntitlement
+    .mockImplementationOnce(async () => {
+      plan.view = { fetchedAtMs: Date.now(), ultimateActive: false, ultimateExpiresAt: null };
+      return 'ok';
+    })
+    .mockImplementationOnce(async () => {
+      plan.view = activeUntil(365 * 86400000);
+      return 'ok';
+    });
+  await vi.advanceTimersByTimeAsync(999);
+  expect(plan.refreshEntitlement).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(30 * 86400000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+  expect(resume).toHaveBeenCalledTimes(1);
+  expect(restore).not.toHaveBeenCalled();
+});
+
+it('bounds expiry retries and stops them on account changes', async () => {
+  await settle();
+  vi.useFakeTimers();
+  plan.view = activeUntil(1000);
+  await nextTick();
+  plan.refreshEntitlement.mockRejectedValue(new Error('offline'));
+  await vi.advanceTimersByTimeAsync(24 * 3600_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(3);
+  plan.view = activeUntil(2000);
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(4);
+  user.sessionRevision++;
+  plan.view = null;
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(24 * 3600_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(4);
+});
+
+it('cancels a superseded cutoff and defers a hidden check until foreground', async () => {
+  await settle();
+  vi.useFakeTimers();
+  plan.view = activeUntil(1000);
+  await nextTick();
+  plan.view = activeUntil(5000);
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(plan.refreshEntitlement).not.toHaveBeenCalled();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  foreground();
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(plan.refreshEntitlement).not.toHaveBeenCalled();
+  visibility.mockReturnValue('visible');
+  foreground();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+});
+
+it('uses the paid cloud cutoff when it precedes the local access date', async () => {
+  await settle();
+  vi.useFakeTimers();
+  const paid = {
+    ...activeUntil(86400000),
+    cloudActive: true,
+    cloudExpiresAt: new Date(Date.now() + 1000).toISOString(),
+  };
+  plan.view = paid;
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+  app?.unmount();
+  app = undefined;
+  await vi.advanceTimersByTimeAsync(86400000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(1);
+});
+
 it('skips fresh views and limits stale checks even when StoreKit or the network fails', async () => {
   await settle();
   const now = Date.now();

@@ -18,6 +18,21 @@ type Result = { status: 'synced' | 'pending' | 'cancelled' | 'empty' };
 const MAX_AGE_MS = 5 * 60_000;
 const RETRY_DELAY_MS = 60_000;
 
+const MAX_TIMER_MS = 2_147_483_647;
+const EXPIRY_RETRIES = [RETRY_DELAY_MS, MAX_AGE_MS];
+
+const accessEnd = (
+  view: {
+    ultimateActive: boolean;
+    ultimateExpiresAt: string | null;
+    cloudActive?: boolean;
+    cloudExpiresAt?: string | null;
+  } | null,
+) => {
+  if (view?.cloudActive) return Date.parse(view.cloudExpiresAt ?? '');
+  return view?.ultimateActive ? Date.parse(view.ultimateExpiresAt ?? '') : NaN;
+};
+
 export const useAppleBilling = () => {
   const user = useUserStore();
   const plan = useEntitlementStore();
@@ -113,10 +128,67 @@ export const useAppleBilling = () => {
     if (user.isLoggedIn && user.refreshToken)
       void perform({ kind: 'resume' }, foreground).catch(() => {});
   };
-  const foreground = () => {
-    if (document.visibilityState === 'visible') resume(true);
-  };
   if (appStoreBilling) {
+    const visible = shallowRef(document.visibilityState === 'visible');
+    const foreground = () => {
+      visible.value = document.visibilityState === 'visible';
+      if (visible.value) resume(true);
+    };
+    // A renewal may arrive without a StoreKit update while the app stays open.
+    // Keep the cutoff through a short gap between expiry and a confirmed new term.
+    const cutoff = shallowRef<{ session: number; at: number }>();
+    watch(
+      [
+        () => (user.isLoggedIn && user.refreshToken ? user.sessionRevision : null),
+        () => accessEnd(plan.view),
+      ],
+      ([session, at]) => {
+        const now = Date.now();
+        if (session !== null && at > now) cutoff.value = { session, at };
+        else if (session !== cutoff.value?.session || cutoff.value.at > now)
+          cutoff.value = undefined;
+      },
+      { immediate: true },
+    );
+    watch(
+      [cutoff, visible],
+      ([term, active], _, cleanup) => {
+        if (!term || !active) return;
+        const { session, at: end } = term;
+        let timer: number;
+        let cancelled = false;
+        const check = async (attempt = 0) => {
+          if (cancelled) return;
+          const remaining = end - Date.now();
+          if (remaining > 0) {
+            timer = window.setTimeout(check, Math.min(remaining, MAX_TIMER_MS));
+            return;
+          }
+          if (document.visibilityState !== 'visible') return;
+          await withSession(async (_, current) => {
+            if (cancelled || session !== user.sessionRevision || !visible.value) return;
+            if (
+              lastCheck?.session === session &&
+              lastCheck.at >= end &&
+              Date.now() - lastCheck.at < RETRY_DELAY_MS
+            )
+              return;
+            lastCheck = { session, at: Date.now(), expired: true };
+            await refresh(current, false);
+          }).catch(() => {});
+          if (cancelled) return;
+          const delay = EXPIRY_RETRIES[attempt];
+          if (delay) timer = window.setTimeout(() => check(attempt + 1), delay);
+          else cutoff.value = undefined;
+        };
+        void check();
+        cleanup(() => {
+          cancelled = true;
+          window.clearTimeout(timer);
+        });
+      },
+      { immediate: true },
+    );
     watch(
       () => [user.sessionRevision, user.refreshToken, user.isLoggedIn],
       () => resume(),
