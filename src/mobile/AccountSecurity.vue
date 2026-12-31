@@ -163,8 +163,13 @@ const reportError = async (e: unknown) => {
   if (!current() || key === 'cancelled') return;
   if (key.includes('SESSION_REJECTED')) {
     try {
-      await plan.clearSessionState();
-      if (mounted && !account.isLoggedIn) emit('signedOut', t('mobileAccount.expired'));
+      await plan.clearSessionState('changed');
+      if (mounted && !account.isLoggedIn)
+        emit(
+          'signedOut',
+          t('mobileAccount.expired') +
+            (plan.sessionRemovalFailed ? ' ' + t('mobileAccount.storage') : ''),
+        );
     } catch {
       failure.value = t('mobileAccount.storage');
     }
@@ -286,13 +291,20 @@ const submit = () =>
     if (!('signOut' in result) || typeof result.signOut !== 'boolean') throw new Error();
     reset();
     if (result.signOut) {
-      try {
-        await plan.clearSessionState();
-      } finally {
-        if (operation.kind === 'delete') await purgeWorkspace(userId);
+      const deleted = operation.kind === 'delete';
+      const cleanup = deleted
+        ? purgeWorkspace(userId).then(
+            () => true,
+            () => false,
+          )
+        : Promise.resolve(true);
+      await plan.clearSessionState('changed');
+      const cleaned = await cleanup;
+      if (mounted && !account.isLoggedIn) {
+        const message = label(deleted ? 'deleted' : 'changed');
+        const incomplete = !cleaned || result.storageError || plan.sessionRemovalFailed;
+        emit('signedOut', incomplete ? message + ' ' + label('cleanupFailed') : message);
       }
-      if (mounted && !account.isLoggedIn)
-        emit('signedOut', label(operation.kind === 'delete' ? 'deleted' : 'changed'));
       return;
     }
     notice.value = label('updated');

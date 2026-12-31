@@ -1,4 +1,7 @@
-use super::{can_finish, eligible, finish_result, public_offers, purchase, receipt, Operation};
+use super::{
+    can_finish, eligible, finish_result, public_offers, purchase, receipt, Delivery, Operation,
+    Reconciliation,
+};
 use crate::mobile_account::{app, current, expired, post, read, renew, snapshot, LOCK};
 use serde_json::{json, Value};
 use tauri::{ipc::Channel, Emitter};
@@ -88,16 +91,23 @@ async fn request(handle: &str, account: &str, path: &str, body: Value) -> Result
     Ok(response)
 }
 
-async fn submit(handle: &str, account: &str, entry: &Value) -> Result<bool, String> {
+async fn submit(handle: &str, account: &str, entry: &Value) -> Result<Delivery, String> {
     let (proof, reference) = receipt(entry)?;
     let response = request(handle, account, RESTORE, json!({"proof":proof})).await?;
     if !can_finish(&response, account)? {
-        return Ok(false);
+        return Ok(Delivery::Pending);
     }
-    let Some(reference) = reference else {
-        return Ok(true);
-    };
-    finish_result(invoke(json!({"kind":"finish","reference":reference})).await)
+    if let Some(reference) = reference {
+        if !finish_result(invoke(json!({"kind":"finish","reference":reference})).await)? {
+            return Ok(Delivery::Pending);
+        }
+    }
+    Ok(Delivery::Finished {
+        active: matches!(
+            response["state"].as_str(),
+            Some("active" | "grace" | "canceled")
+        ),
+    })
 }
 
 async fn fulfill(handle: &str, account: &str, result: Value) -> Result<Value, String> {
@@ -109,27 +119,22 @@ async fn fulfill(handle: &str, account: &str, result: Value) -> Result<Value, St
     if entries.is_empty() {
         return Ok(json!({"status":"empty"}));
     }
-    let mut synced = false;
-    let mut pending = false;
-    let mut failure = None;
-    // One transaction owned by another account must not strand later purchases.
+    let mut batch = Reconciliation::default();
     for entry in entries {
         match submit(handle, account, entry).await {
-            Ok(true) => synced = true,
-            Ok(false) => pending = true,
             Err(error) if error == expired() => return Err(error),
-            Err(error) => failure = Some(error),
+            outcome => batch.record(outcome),
         }
     }
     validate(handle, account).await?;
+    let synced = batch.synced;
+    let pending = batch.pending;
+    let result = batch.result();
     // The initiating caller refreshes on success. Notify separately on partial delivery.
-    if synced && (pending || failure.is_some()) {
+    if synced && (pending || result.is_err()) {
         notify(false);
     }
-    if let Some(error) = failure {
-        return Err(error);
-    }
-    Ok(json!({"status":if pending {"pending"} else {"synced"}}))
+    result
 }
 
 async fn reconcile(handle: &str, account: &str, explicit: bool) -> Result<Value, String> {

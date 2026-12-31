@@ -163,6 +163,8 @@ export const enUS = {
     limited: 'Too many attempts. Try again later.',
     stale: 'The device list changed. Go back and refresh it.',
     codeError: 'Check the code or restart email verification.',
+    cleanupFailed:
+      'Some account data may still be on this device. Unlock it and reopen DocKit to check.',
     deleted: 'Account deleted. Check any active store subscriptions.',
     changed: 'Changes saved. Please sign in again.',
     updated: 'Changes saved.',

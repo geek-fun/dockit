@@ -2,12 +2,12 @@
 import { ref, shallowRef, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { readTextFile, stat, writeTextFile } from '@tauri-apps/plugin-fs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useUserStore } from '@/store/userStore';
 import { recoveryCode } from './crypto';
-import { unpack } from './archive';
+import { restorable, unpack } from './archive';
 import { useSyncSession } from './session';
 import type { Catalog } from './enrollment';
 import type { Entry, Workspace } from './engine';
@@ -19,6 +19,7 @@ const l = (key: string) => t(`workspaceSync.${key}`);
 const devices = shallowRef<Catalog>();
 const request = ref('');
 const secret = ref('');
+const approvals = ref<Record<string, string>>({});
 const next = ref('');
 const source = ref('');
 const fileCode = ref('');
@@ -39,6 +40,7 @@ const clear = () => {
   devices.value = undefined;
   request.value = '';
   secret.value = '';
+  approvals.value = {};
   next.value = '';
   source.value = '';
   fileCode.value = '';
@@ -59,7 +61,10 @@ watch(() => !!sync.view, clear, { flush: 'sync' });
 const refresh = async (client: Workspace) => {
   const version = sync.generation;
   const value = await client.catalog();
-  if (version === sync.generation) devices.value = value;
+  if (version === sync.generation) {
+    devices.value = value;
+    approvals.value = {};
+  }
 };
 const toggle = (value: typeof mode.value) => {
   clear();
@@ -76,11 +81,10 @@ const requestAccess = () =>
 const action = (work: (client: Workspace) => Promise<unknown>) =>
   sync.run(async client => {
     await work(client);
-    secret.value = '';
     await refresh(client);
   });
 const preview = (items: Entry[], owner: string, previous: Entry[] = []) => {
-  candidates.value = items;
+  candidates.value = items.filter(row => !!row.item);
   source.value = owner;
   selected.value = [];
   older.value = previous;
@@ -92,12 +96,29 @@ const previewSnapshot = (id: string) => {
     if (version === sync.generation) preview(rows, user.userId);
   });
 };
+const swapVersion = (row: Entry) => {
+  const current = candidates.value.find(r => r.id === row.id);
+  const previous = older.value.filter(r => r.operation !== row.operation);
+  preview(
+    [row, ...candidates.value.filter(r => r.id !== row.id)],
+    source.value,
+    current ? [current, ...previous] : previous,
+  );
+};
+const fileOperation = async <T,>(work: Promise<T>) =>
+  work.catch(() => {
+    throw Error('storage');
+  });
 const review = async () => {
+  if (!fileCode.value.trim()) return;
   const version = sync.generation;
   await sync.run(async () => {
-    const file = await open({ multiple: false, directory: false });
+    const file = await fileOperation(open({ multiple: false, directory: false }));
     if (!file || version !== sync.generation) return;
-    const data = await readTextFile(file);
+    const info = await fileOperation(stat(file));
+    if (version !== sync.generation) return;
+    if (info.size > 128 * 1024 * 1024) throw Error('large');
+    const data = await fileOperation(readTextFile(file));
     if (version !== sync.generation) return;
     const result = await unpack(data, fileCode.value.trim());
     if (version === sync.generation) {
@@ -110,17 +131,21 @@ const exportData = (cloud: boolean) =>
   sync.run(async client => {
     const version = sync.generation;
     const text = await client.exportFile(cloud);
-    const path = await save({
-      defaultPath:
-        'DocKit-' +
-        new Date().toISOString().slice(0, 10) +
-        '-' +
-        crypto.randomUUID().slice(0, 8) +
-        '.dockit-backup',
-    });
-    if (path && version === sync.generation) await writeTextFile(path, text);
+    const path = await fileOperation(
+      save({
+        defaultPath:
+          'DocKit-' +
+          new Date().toISOString().slice(0, 10) +
+          '-' +
+          crypto.randomUUID().slice(0, 8) +
+          '.dockit-backup',
+      }),
+    );
+    if (path && version === sync.generation) await fileOperation(writeTextFile(path, text));
   });
-const chosen = computed(() => candidates.value.filter(row => selected.value.includes(row.id)));
+const chosen = computed(() =>
+  restorable(candidates.value).filter(row => selected.value.includes(row.id)),
+);
 const missing = computed(() =>
   chosen.value.some(
     row =>
@@ -136,6 +161,12 @@ const restore = () => {
     await client.importCopies(entries);
     preview([], '');
   });
+};
+const rejoin = async () => {
+  const code = secret.value.trim();
+  if (!code) return;
+  await sync.replaceKey(code, true);
+  if (!sync.needsRejoin) secret.value = '';
 };
 const rotate = () =>
   void sync.replaceKey(next.value).then(() => {
@@ -156,6 +187,7 @@ const rotate = () =>
         <p class="text-xs">{{ l('pairNote') }}</p>
         <code class="select-text break-all">{{ request }}</code>
         <Button @click="sync.unlock(request, false, 'claim')">{{ l('claim') }}</Button>
+        <Button variant="outline" @click="request = ''">{{ t('common.cancel') }}</Button>
       </template>
     </template>
     <template v-else>
@@ -186,13 +218,16 @@ const rotate = () =>
             <template v-if="d.id !== devices?.member">
               <template v-if="d.challenge">
                 <Input
-                  v-model="secret"
+                  v-model="approvals[d.id]"
                   type="password"
                   autocomplete="off"
                   :aria-label="l('pairNote')"
                   :placeholder="l('pairNote')"
                 />
-                <Button :disabled="!secret" @click="action(c => c.approve(d, secret.trim()))">
+                <Button
+                  :disabled="!approvals[d.id]?.trim()"
+                  @click="action(c => c.approve(d, approvals[d.id].trim()))"
+                >
                   {{ l('approve') }}
                 </Button>
               </template>
@@ -218,7 +253,7 @@ const rotate = () =>
               :aria-label="l('key')"
               :placeholder="l('key')"
             />
-            <Button @click="sync.replaceKey(secret.trim(), true)">{{ l('rejoin') }}</Button>
+            <Button :disabled="!secret.trim()" @click="rejoin">{{ l('rejoin') }}</Button>
           </template>
           <Button v-if="!next" variant="outline" @click="next = recoveryCode()">
             {{ l('rotate') }}
@@ -227,6 +262,15 @@ const rotate = () =>
             <p class="text-xs">{{ l('warning') }}</p>
             <code class="select-text break-all">{{ next }}</code>
             <Button @click="ask(l('rotate'), rotate)">{{ l('enable') }}</Button>
+            <Button
+              variant="outline"
+              @click="
+                next = '';
+                confirmation = undefined;
+              "
+            >
+              {{ t('common.cancel') }}
+            </Button>
           </template>
         </template>
         <template v-if="mode === 'backups'">
@@ -260,7 +304,9 @@ const rotate = () =>
             :aria-label="l('key')"
             :placeholder="l('key')"
           />
-          <Button variant="outline" :disabled="!fileCode" @click="review">{{ l('file') }}</Button>
+          <Button variant="outline" :disabled="!fileCode.trim()" @click="review">
+            {{ l('file') }}
+          </Button>
           <div v-if="source" class="grid gap-2">
             <p class="text-sm break-all">{{ source }} → {{ user.email || user.userId }}</p>
             <p class="text-xs">{{ l('copyNote') }}</p>
@@ -287,11 +333,7 @@ const rotate = () =>
                 class="flex flex-wrap gap-1 items-center"
               >
                 {{ row.item?.name }} {{ row.time }}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  @click="preview([row, ...candidates.filter(r => r.id !== row.id)], source, older)"
-                >
+                <Button size="sm" variant="outline" @click="swapVersion(row)">
                   {{ l('reviewVersion') }}
                 </Button>
               </div>
