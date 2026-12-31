@@ -51,6 +51,8 @@ import type { EntitlementView } from '../src/common/entitlement';
 
 const view = (overrides: Partial<EntitlementView> = {}): EntitlementView => ({
   ultimateActive: false,
+  cloudActive: false,
+  cloudExpiresAt: null,
   versionLocked: false,
   localUltimate: false,
   appReleaseDate: '2026-09-11',
@@ -286,11 +288,23 @@ describe('entitlementStore', () => {
       expect(store.sessionExpired).toBe(true);
     });
 
+    it('keeps trials and release cutoffs independent of cloud access', () => {
+      const store = useEntitlementStore();
+      store.view = view({ ultimateActive: true, localUltimate: true });
+      expect(store.isLocalUltimate).toBe(true);
+      expect(store.isCloudUltimate).toBe(false);
+      store.view = view({ versionLocked: true, localUltimate: true });
+      expect(store.isLocalUltimate).toBe(true);
+      expect(store.isCloudUltimate).toBe(false);
+    });
+
     it('retries a transient failure and succeeds', async () => {
       vi.useFakeTimers();
       mockInvoke
         .mockRejectedValueOnce('network error: timeout')
-        .mockResolvedValueOnce(view({ ultimateActive: true, localUltimate: true }));
+        .mockResolvedValueOnce(
+          view({ ultimateActive: true, localUltimate: true, cloudActive: true }),
+        );
       const store = useEntitlementStore();
 
       const pending = store.refreshEntitlement(false);

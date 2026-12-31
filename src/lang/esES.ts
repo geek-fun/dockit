@@ -198,6 +198,8 @@ export const esES = {
     allow: 'Permitir envío',
   },
   appleBilling: {
+    localOnly:
+      'Puedes usar Ultimate en este dispositivo. La sincronización en la nube está inactiva.',
     title: 'Suscripción',
     studio: 'Haz preguntas a Data Studio sobre las conexiones que elijas.',
     tools: 'Utiliza túneles SSH y gestiona clústeres.',

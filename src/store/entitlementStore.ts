@@ -21,6 +21,8 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // lands on Unknown (with its retry CTA) instead of an endless Checking…
 const unknownView = (lastError: string, sessionPhase: SessionPhase): EntitlementView => ({
   ultimateActive: false,
+  cloudActive: false,
+  cloudExpiresAt: null,
   versionLocked: false,
   localUltimate: false,
   appReleaseDate: '',
@@ -53,7 +55,7 @@ export const useEntitlementStore = defineStore('entitlement', {
   }),
   getters: {
     isLocalUltimate: state => state.view?.localUltimate ?? false,
-    isCloudUltimate: state => state.view?.ultimateActive ?? false,
+    isCloudUltimate: state => state.view?.cloudActive ?? false,
     // 'community' is only claimed when the server answered; a failed or
     // missing check must never masquerade as a confirmed plan.
     planState: state => {

@@ -188,6 +188,7 @@ export const zhCN = {
     allow: '允许发送',
   },
   appleBilling: {
+    localOnly: '本机可使用 Ultimate 功能，云同步权益未生效。',
     title: '订阅管理',
     studio: '指定数据工坊可访问的连接，用自然语言查询数据。',
     tools: '使用 SSH 隧道，管理数据库集群。',

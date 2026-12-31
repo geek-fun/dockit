@@ -198,6 +198,7 @@ export const enUS = {
     allow: 'Allow sharing',
   },
   appleBilling: {
+    localOnly: 'Ultimate features are available on this device. Cloud sync is inactive.',
     title: 'Subscription',
     studio: 'Ask Data Studio to query the connections you choose.',
     tools: 'Use SSH tunnels and manage clusters.',

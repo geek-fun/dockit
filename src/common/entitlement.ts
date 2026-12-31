@@ -13,6 +13,8 @@ export type EntitlementView = {
     previous_refresh_token: string;
   };
   ultimateActive: boolean;
+  cloudActive: boolean;
+  cloudExpiresAt: string | null;
   versionLocked: boolean;
   localUltimate: boolean;
   appReleaseDate: string;

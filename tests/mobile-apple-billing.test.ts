@@ -48,6 +48,8 @@ const plan = reactive({
     fetchedAtMs: number;
     ultimateActive: boolean;
     ultimateExpiresAt: string | null;
+    cloudActive?: boolean;
+    cloudExpiresAt?: string | null;
   },
   refreshEntitlement: vi.fn(async (_force: boolean) => 'ok'),
   clearCachedEntitlement: vi.fn(),
@@ -329,6 +331,21 @@ it('resumes on launch and foreground without invoking interactive restore and re
   await settle();
   expect(resume).toHaveBeenCalledTimes(2);
 });
+it('refreshes expired cloud access even if local access is still active', async () => {
+  const now = Date.now();
+  plan.view = {
+    fetchedAtMs: now,
+    ultimateActive: true,
+    ultimateExpiresAt: new Date(now + 60_000).toISOString(),
+    cloudActive: true,
+    cloudExpiresAt: new Date(now - 1).toISOString(),
+  };
+  await open();
+  foreground();
+  await settle();
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+  expect(restore).not.toHaveBeenCalled();
+});
 it('rechecks expired trial access on foreground without a StoreKit event or extra startup refresh', async () => {
   plan.isCloudUltimate = true;
   plan.view = {
@@ -442,9 +459,15 @@ it('opens from Account, handles Back, and offers Restore to an existing subscrib
 });
 
 it('leaves eligible offers visible to an account with trial access', async () => {
-  plan.isCloudUltimate = true;
+  plan.view = {
+    fetchedAtMs: Date.now(),
+    ultimateActive: true,
+    ultimateExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
   await open();
-  expect(body()).toContain('appleBilling.active');
+  expect(body()).toContain('GEEKFUN Data Studio Ultimate');
+  expect(body()).toContain('appleBilling.localOnly');
+  expect(body()).not.toContain('appleBilling.active');
   expect(body()).toContain(yearly.price);
   expect(button('appleBilling.subscribe')).toBeDefined();
 });

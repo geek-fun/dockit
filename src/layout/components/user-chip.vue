@@ -247,7 +247,7 @@ const planLine = computed(() => {
     return t('plan.section.sessionExpired');
   }
   const release = view.value?.appReleaseDate;
-  if (entitlementStore.isCloudUltimate && view.value?.ultimateExpiresAt) {
+  if (view.value?.ultimateActive && view.value.ultimateExpiresAt) {
     return t('plan.section.expiresAt', {
       time: new Date(view.value.ultimateExpiresAt).toLocaleDateString(),
     });
