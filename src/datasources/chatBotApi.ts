@@ -22,6 +22,7 @@ export enum ProviderEnum {
   MORSE = 'MORSE',
   WORLDROUTER = 'WORLDROUTER',
   IMPACT_RELAY = 'IMPACT_RELAY',
+  FLUENCE = 'FLUENCE',
   OLLAMA = 'OLLAMA',
   LM_STUDIO = 'LM_STUDIO',
 }
