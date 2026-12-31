@@ -101,7 +101,7 @@ fi
   echo ""
   echo "See the assets below to download this version and install for your platform:"
   echo "- **macOS**: Apple Silicon & Intel"
-  echo "- **Windows**: x64 installer"
+  echo "- **Windows**: x64 & Arm64 installers"
   echo "- **Linux**: AppImage / deb"
   if [ -f .github/release-notes-footer.md ]; then
     echo ""

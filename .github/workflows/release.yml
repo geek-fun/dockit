@@ -120,6 +120,8 @@ jobs:
     name: ${{ matrix.name }}
     needs: [check-version, prepare, lint-audit]
     if: needs.check-version.outputs.is_new_version == 'true'
+    # A failed Windows Arm64 build must not hold back the release.
+    continue-on-error: ${{ matrix.name == 'Windows Arm64' }}
     permissions:
       contents: write
     strategy:
@@ -134,6 +136,10 @@ jobs:
             platform: windows-latest
             args: --target x86_64-pc-windows-msvc
             target: x86_64-pc-windows-msvc
+          - name: Windows Arm64
+            platform: windows-11-arm
+            args: --target aarch64-pc-windows-msvc
+            target: aarch64-pc-windows-msvc
           - name: Linux
             platform: ubuntu-latest
             args: --target x86_64-unknown-linux-gnu
@@ -283,7 +289,9 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         with:
           releaseId: ${{ needs.prepare.outputs.release_id }}
-          includeUpdaterJson: true
+          # Jobs that update latest.json at the same moment drop each other's entries,
+          # so the publish job adds Windows Arm64.
+          includeUpdaterJson: ${{ matrix.name != 'Windows Arm64' }}
           args: ${{ matrix.args }}
 
   publish:
@@ -294,6 +302,44 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Add Windows Arm64 to latest.json
+        uses: actions/github-script@v7
+        env:
+          FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+          release_id: ${{ needs.prepare.outputs.release_id }}
+        with:
+          script: |
+            const release = { ...context.repo, release_id: Number(process.env.release_id) }
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, release)
+            const find = suffix => assets.find(({ name }) => name.endsWith(suffix))
+            const read = async ({ id }) => {
+              const { data } = await github.rest.repos.getReleaseAsset({
+                ...context.repo,
+                asset_id: id,
+                headers: { accept: 'application/octet-stream' }
+              })
+              return Buffer.from(data).toString()
+            }
+            const msi = find('_arm64_en-US.msi.sig')
+            const nsis = find('_arm64-setup.exe.sig')
+            if (!msi || !nsis) return core.warning('No Windows Arm64 installers in this release')
+
+            const entry = async asset => ({
+              signature: await read(asset),
+              url: `https://github.com/${context.repo.owner}/${context.repo.repo}/releases/latest/download/${asset.name.replace(/\.sig$/, '')}`
+            })
+            const latest = find('latest.json')
+            const json = JSON.parse(await read(latest))
+            json.platforms['windows-aarch64'] = await entry(msi)
+            json.platforms['windows-aarch64-msi'] = json.platforms['windows-aarch64']
+            json.platforms['windows-aarch64-nsis'] = await entry(nsis)
+            await github.rest.repos.deleteReleaseAsset({ ...context.repo, asset_id: latest.id })
+            await github.rest.repos.uploadReleaseAsset({
+              ...release,
+              name: 'latest.json',
+              data: JSON.stringify(json, null, 2)
+            })
+
       - name: Publish draft release
         uses: actions/github-script@v7
         env:
