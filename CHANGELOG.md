@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Lunomi provider preset** — Select one of four chat models in AI settings. The preset is disabled by default.
+
 ## [2.1.0] - 2026-12-14
 
 ### Added
