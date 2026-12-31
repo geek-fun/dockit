@@ -1,3 +1,4 @@
+import { isSessionRejected } from '@/common';
 import { listen } from '@tauri-apps/api/event';
 import { onBeforeUnmount, onMounted, shallowRef, watch } from 'vue';
 import { useUserStore } from '@/store/userStore';
@@ -43,9 +44,14 @@ export const useAppleBilling = () => {
       user.sessionRevision === owner;
     const execute = async () => {
       if (!current()) throw new Error('cancelled');
-      const value = await work(handle, current);
-      if (!current()) throw new Error('cancelled');
-      return value;
+      try {
+        const value = await work(handle, current);
+        if (!current()) throw new Error('cancelled');
+        return value;
+      } catch (error) {
+        if (isSessionRejected(error) && current()) await plan.handleSessionLoss();
+        throw error;
+      }
     };
     if (!serialized) return execute();
     const run = queue.then(execute);

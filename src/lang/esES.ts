@@ -162,6 +162,8 @@ export const esES = {
     limited: 'Demasiados intentos. Inténtalo más tarde.',
     stale: 'La lista de dispositivos cambió. Vuelve atrás y actualízala.',
     codeError: 'Comprueba el código o reinicia la verificación del correo.',
+    cleanupFailed:
+      'Es posible que queden datos de la cuenta en este dispositivo. Desbloquéalo y vuelve a abrir DocKit para comprobarlo.',
     deleted: 'Cuenta eliminada. Revisa las suscripciones activas en la tienda.',
     changed: 'Cambios guardados. Vuelve a iniciar sesión.',
     updated: 'Cambios guardados.',

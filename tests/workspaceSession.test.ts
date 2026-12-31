@@ -143,10 +143,86 @@ it('recovers a cleared draft after lock without making other drafts unreadable',
   const session = useSyncSession();
   const code = recoveryCode();
   await session.unlock(code, true);
-  harness.unsavedWorkspace.mockReturnValueOnce(['', 'other draft']);
-  session.lock();
+  harness.unsavedWorkspace.mockReturnValue(['', 'other draft']);
+  await session.lock();
+  harness.unsavedWorkspace.mockReturnValue([]);
   expect(harness.detachWorkspace).toHaveBeenCalledWith('original');
   await session.unlock(code, false);
   expect(session.view?.edits.map(edit => edit.text)).toEqual(['', 'other draft']);
   expect(session.error).toBe('');
+});
+
+it('keeps the editor open after a failed manual save and restores a Unicode draft on retry', async () => {
+  const session = useSyncSession(),
+    code = recoveryCode();
+  await session.unlock(code, true);
+  const draft = 'x'.repeat(9999) + '😀end';
+  harness.unsavedWorkspace.mockReturnValue([draft]);
+  const failed = vi.spyOn(harness.saved, 'set').mockImplementationOnce(() => {
+    throw Error('storage');
+  });
+  await session.lock();
+  failed.mockRestore();
+  expect(session.error).toBe('storage');
+  expect(harness.detachWorkspace).not.toHaveBeenCalled();
+  expect(session.view).toBeDefined();
+  await session.lock();
+  harness.unsavedWorkspace.mockReturnValue([]);
+  await session.unlock(code, false);
+  expect(session.view?.edits[0].text).toBe(draft);
+});
+it('restores trust after manual unlock and surfaces failed key deletion', async () => {
+  const session = useSyncSession(),
+    code = recoveryCode();
+  await session.unlock(code, true);
+  await session.remember(true);
+  await session.lock();
+  await session.unlock(code, false);
+  expect(session.remembered).toBe(true);
+  vi.mocked(invoke).mockRejectedValueOnce(Error('storage'));
+  await session.prepareClear(false)();
+  expect(session.error).toBe('storage');
+  expect(session.view).toBeUndefined();
+  expect(harness.saved.size).toBe(0);
+});
+it('queues a foreground operation without disabling the form during background sync', async () => {
+  const session = useSyncSession();
+  await session.unlock(recoveryCode(), true);
+  Object.assign(document, { visibilityState: 'visible' });
+  let finish!: (_response: unknown) => void;
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+  );
+  vi.advanceTimersByTime(20000);
+  expect(session.busy).toBe(false);
+  const action = vi.fn(async () => {});
+  const run = session.run(action);
+  expect(action).not.toHaveBeenCalled();
+  finish({ space: harness.saved.get('original'), cloudExpiresAt: 'active' });
+  await run;
+  expect(action).toHaveBeenCalledTimes(1);
+});
+it('does not require paid sync after an expired user purges history', async () => {
+  const session = useSyncSession();
+  await session.unlock(recoveryCode(), true);
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce({});
+  await session.purgeHistory();
+  expect(vi.mocked(invoke)).toHaveBeenCalledTimes(1);
+  expect(session.error).toBe('');
+});
+
+it('detaches deleted account drafts without repopulating the cache or touching a different account', async () => {
+  const session = useSyncSession();
+  await session.unlock(recoveryCode(), true);
+  session.forceLock('other');
+  expect(session.view).toBeDefined();
+  harness.unsavedWorkspace.mockClear();
+  session.forceLock('original');
+  useUserStore().resetToken();
+  expect(session.view).toBeUndefined();
+  expect(harness.detachWorkspace).toHaveBeenCalledExactlyOnceWith('original');
+  expect(harness.unsavedWorkspace).not.toHaveBeenCalled();
 });

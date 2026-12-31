@@ -166,7 +166,10 @@ watch(
   () => entitlementStore.sessionLostNotice,
   noticeAt => {
     if (!noticeAt) return;
-    message.warning(lang.global.t('plan.section.sessionLostSignedOut'), {
+    const messageText = [lang.global.t('plan.section.sessionLostSignedOut')];
+    if (entitlementStore.sessionRemovalFailed)
+      messageText.push(lang.global.t('mobileAccount.storage'));
+    message.warning(messageText.join(' '), {
       duration: 6000,
       closable: true,
     });

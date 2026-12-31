@@ -523,6 +523,33 @@ it('requires confirmation for deletion and returns to login after clearing the s
   expect(document.body.textContent).toContain('accountSecurity.deleted');
 });
 
+it('discards the deleted workspace before sign-out and keeps a cleanup warning on the login page', async () => {
+  await manage();
+  await click('mobileAccount.delete');
+  await click('Apple');
+  await confirm();
+  vi.mocked(purgeWorkspace).mockRejectedValueOnce(new Error('storage'));
+  ipc.mockResolvedValueOnce({ signOut: true });
+  await send();
+  expect(purgeWorkspace).toHaveBeenCalledBefore(mockPlan.clearSessionState);
+  expect(accountPage.value).toBe('login');
+  expect(document.body.textContent).toContain('accountSecurity.deleted');
+  expect(document.body.textContent).toContain('accountSecurity.cleanupFailed');
+});
+
+it('reports incomplete device cleanup without asking for a second account deletion', async () => {
+  await manage();
+  await click('mobileAccount.delete');
+  await click('Apple');
+  await confirm();
+  ipc.mockResolvedValueOnce({ signOut: true, storageError: true });
+  await send();
+  expect(accountPage.value).toBe('login');
+  expect(purgeWorkspace).toHaveBeenCalledOnce();
+  expect(document.body.textContent).toContain('accountSecurity.deleted');
+  expect(document.body.textContent).toContain('accountSecurity.cleanupFailed');
+});
+
 const side = {
   email: 'masked@example.com',
   desktop: 1,

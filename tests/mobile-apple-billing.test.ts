@@ -42,6 +42,7 @@ const user = reactive({
   },
 });
 const plan = reactive({
+  handleSessionLoss: vi.fn(),
   isCloudUltimate: false,
   view: null as null | {
     fetchedAtMs: number;
@@ -469,4 +470,31 @@ it('leaves eligible offers visible to an account with trial access', async () =>
   expect(body()).not.toContain('appleBilling.active');
   expect(body()).toContain(yearly.price);
   expect(button('appleBilling.subscribe')).toBeDefined();
+});
+
+it('handles a rejected foreground billing session without starting checkout', async () => {
+  await settle();
+  resume.mockRejectedValueOnce('SESSION_REJECTED');
+  foreground();
+  await settle();
+  expect(plan.handleSessionLoss).toHaveBeenCalledOnce();
+  expect(purchase).not.toHaveBeenCalled();
+});
+
+it('does not clear a new account for a rejection of the previous billing session', async () => {
+  await settle();
+  let fail!: (_cause: unknown) => void;
+  resume.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  foreground();
+  await settle();
+  user.sessionRevision++;
+  user.refreshToken = 'different-account';
+  fail('SESSION_REJECTED');
+  await settle();
+  expect(plan.handleSessionLoss).not.toHaveBeenCalled();
 });

@@ -99,6 +99,9 @@ const error = computed(() => {
     changed: 'changed',
     '5202': 'changed',
   };
+  if (sync.error === 'locked' || sync.error === 'account_storage')
+    return t('mobileAccount.storage');
+  if (sync.error === '4290') return t('mobileAccount.slow');
   return sync.error ? label(labels[sync.error] ?? 'offline') : '';
 });
 function reset() {
@@ -139,7 +142,9 @@ function begin() {
 }
 async function unlock() {
   const create = !!generated.value;
-  await sync.unlock((generated.value || code.value).trim(), create);
+  const input = (generated.value || code.value).trim();
+  if (!input) return;
+  await sync.unlock(input, create);
   if (sync.view) reset();
 }
 function importRecord(record: WorkspaceRecord, local?: string) {
@@ -160,7 +165,8 @@ function importRecord(record: WorkspaceRecord, local?: string) {
           : record.kind === 'favorite'
             ? connection.value
             : tabs.activeConnection;
-      const link = con?.id !== undefined ? await client.linked('connection/' + con.id) : undefined;
+      const link =
+        con?.id !== undefined ? await client.linked('connection/' + con.id, true) : undefined;
       if (version !== sync.generation) return;
       if (link?.item?.kind === 'connection') record.connectionId = link.id;
       else if (prior?.item && prior.item.kind !== 'connection')
@@ -297,7 +303,8 @@ function versions(id: string, before = 0) {
     const version = sync.generation;
     const page = await client.history(id, before);
     if (sync.generation !== version) return;
-    history.value = { id, ...page };
+    const earlier = before && history.value?.id === id ? history.value.entries : [];
+    history.value = { id, ...page, entries: [...earlier, ...page.entries] };
   });
 }
 function openLocal(row: Entry) {
@@ -499,6 +506,7 @@ function accept() {
               class="min-w-0 w-full p-2 bg-background rounded-md border"
               :aria-label="label('historyNote')"
             >
+              <option value="" disabled>{{ label('historyNote') }}</option>
               <option
                 v-for="h in historyStore.entries.filter(
                   h =>
@@ -522,7 +530,7 @@ function accept() {
           <Button
             v-if="sync.view.entries.some(e => e.item?.kind === 'history')"
             variant="ghost"
-            @click="ask(label('purge'), () => sync.change(c => c.purgeHistory()))"
+            @click="ask(label('purge'), sync.purgeHistory)"
           >
             {{ label('purge') }}
           </Button>
@@ -674,7 +682,7 @@ function accept() {
             </small>
             <div class="flex flex-wrap gap-2">
               <template v-if="row.item">
-                <Button variant="outline" size="sm" @click="edit(row)">
+                <Button variant="outline" size="sm" :disabled="row.pending" @click="edit(row)">
                   {{ t('dialogOps.edit') }}
                 </Button>
                 <Button
@@ -696,6 +704,7 @@ function accept() {
                 <Button
                   variant="ghost"
                   size="sm"
+                  :disabled="row.pending"
                   @click="
                     ask(t('common.delete') + ' · ' + row.item?.name, () =>
                       sync.change(client => client.save(null, row)),
