@@ -17,6 +17,12 @@ const { mockResetToken } = vi.hoisted(() => ({
   mockResetToken: vi.fn(),
 }));
 let mockLoggedIn = true;
+let mockMobile = false;
+vi.mock('@/mobile/platform', () => ({
+  get isMobile() {
+    return mockMobile;
+  },
+}));
 
 vi.mock('../src/store/userStore', () => ({
   useUserStore: () => ({
@@ -45,6 +51,8 @@ import type { EntitlementView } from '../src/common/entitlement';
 
 const view = (overrides: Partial<EntitlementView> = {}): EntitlementView => ({
   ultimateActive: false,
+  cloudActive: false,
+  cloudExpiresAt: null,
   versionLocked: false,
   localUltimate: false,
   appReleaseDate: '2026-09-11',
@@ -72,6 +80,55 @@ describe('entitlementStore', () => {
     // each test overrides per invocation name/value.
     mockInvoke.mockResolvedValue(undefined);
     mockLoggedIn = true;
+    mockMobile = false;
+  });
+
+  it.each(['expired', 'rejected', 'cached'])(
+    'drops a late %s answer after a newer refresh',
+    async kind => {
+      const store = useEntitlementStore();
+      let finish!: (_value: EntitlementView) => void;
+      let fail!: (_cause: unknown) => void;
+      const paidAccess = { ultimateActive: true, cloudActive: true };
+      mockInvoke
+        .mockReturnValueOnce(
+          new Promise<EntitlementView>((resolve, reject) => {
+            finish = resolve;
+            fail = reject;
+          }),
+        )
+        .mockResolvedValueOnce(view(paidAccess));
+      const first = kind === 'cached' ? store.hydrate() : store.refreshEntitlement();
+      await store.refreshEntitlement(true);
+      if (kind === 'rejected') fail('SESSION_REJECTED');
+      else finish(view({ sessionPhase: 'expired' }));
+      await first;
+      expect(store.isCloudUltimate).toBe(true);
+      expect(store.sessionRejections).toBe(0);
+      expect(mockResetToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it('clears runtime access on a rejected mobile session even with locked storage', async () => {
+    mockMobile = true;
+    const store = useEntitlementStore();
+    store.view = view({ ultimateActive: true });
+    mockInvoke.mockRejectedValueOnce('account_storage');
+    await store.handleSessionLoss();
+    expect(mockResetToken).toHaveBeenCalledOnce();
+    expect(store.view).toBeNull();
+    expect(store.sessionRemovalFailed).toBe(true);
+    expect(store.sessionLostNotice).toBeGreaterThan(0);
+  });
+
+  it('still allows a voluntary logout to retry a locked vault', async () => {
+    mockMobile = true;
+    const store = useEntitlementStore();
+    mockInvoke.mockRejectedValueOnce('account_storage');
+    await expect(store.clearSessionState()).rejects.toBe('account_storage');
+    expect(mockResetToken).not.toHaveBeenCalled();
+    await store.clearSessionState();
+    expect(mockResetToken).toHaveBeenCalledOnce();
   });
 
   describe('no account session', () => {
@@ -231,11 +288,23 @@ describe('entitlementStore', () => {
       expect(store.sessionExpired).toBe(true);
     });
 
+    it('keeps trials and release cutoffs independent of cloud access', () => {
+      const store = useEntitlementStore();
+      store.view = view({ ultimateActive: true, localUltimate: true });
+      expect(store.isLocalUltimate).toBe(true);
+      expect(store.isCloudUltimate).toBe(false);
+      store.view = view({ versionLocked: true, localUltimate: true });
+      expect(store.isLocalUltimate).toBe(true);
+      expect(store.isCloudUltimate).toBe(false);
+    });
+
     it('retries a transient failure and succeeds', async () => {
       vi.useFakeTimers();
       mockInvoke
         .mockRejectedValueOnce('network error: timeout')
-        .mockResolvedValueOnce(view({ ultimateActive: true, localUltimate: true }));
+        .mockResolvedValueOnce(
+          view({ ultimateActive: true, localUltimate: true, cloudActive: true }),
+        );
       const store = useEntitlementStore();
 
       const pending = store.refreshEntitlement(false);

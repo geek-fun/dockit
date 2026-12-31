@@ -21,6 +21,8 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // lands on Unknown (with its retry CTA) instead of an endless Checking…
 const unknownView = (lastError: string, sessionPhase: SessionPhase): EntitlementView => ({
   ultimateActive: false,
+  cloudActive: false,
+  cloudExpiresAt: null,
   versionLocked: false,
   localUltimate: false,
   appReleaseDate: '',
@@ -36,10 +38,14 @@ const unknownView = (lastError: string, sessionPhase: SessionPhase): Entitlement
 export const useEntitlementStore = defineStore('entitlement', {
   state: (): {
     view: EntitlementView | null;
+    refreshSequence: number;
+    sessionRemovalFailed: boolean;
     sessionLostNotice: number;
     sessionRejections: number;
   } => ({
     view: null,
+    refreshSequence: 0,
+    sessionRemovalFailed: false,
     // Timestamp of the last definite session loss (set by handleSessionLoss);
     // the AppProvider layer surfaces the signed-out toast from it.
     sessionLostNotice: 0,
@@ -49,7 +55,7 @@ export const useEntitlementStore = defineStore('entitlement', {
   }),
   getters: {
     isLocalUltimate: state => state.view?.localUltimate ?? false,
-    isCloudUltimate: state => state.view?.ultimateActive ?? false,
+    isCloudUltimate: state => state.view?.cloudActive ?? false,
     // 'community' is only claimed when the server answered; a failed or
     // missing check must never masquerade as a confirmed plan.
     planState: state => {
@@ -79,34 +85,32 @@ export const useEntitlementStore = defineStore('entitlement', {
     },
   },
   actions: {
-    // Shared teardown for an account session — best-effort server-side lease
-    // revocation, cached entitlements, profile identity, device registration.
-    // Local teardown is synchronous and instant so the UI flips immediately;
-    // the revocation is a deliberate no-op on failure and never blocks it.
-    async clearSessionState(): Promise<void> {
+    // Voluntary sign-out can retry a locked vault. An invalidated session must
+    // lose runtime access even when secure storage is temporarily unavailable.
+    async clearSessionState(reason: 'logout' | 'expired' | 'changed' = 'logout'): Promise<void> {
       const userStore = useUserStore();
       const lease = userStore.refreshToken || null;
+      const revision = userStore.sessionRevision;
+      let failed = false;
       if (isMobile && lease) {
-        await invoke('revoke_session', { refreshToken: lease });
-        if (userStore.refreshToken !== lease) return;
+        try {
+          await invoke('revoke_session', { refreshToken: lease });
+        } catch (error) {
+          if (reason === 'logout') throw error;
+          failed = true;
+        }
+        if (userStore.sessionRevision !== revision || userStore.refreshToken !== lease) return;
       }
+      this.sessionRemovalFailed = failed;
+      if (reason === 'expired' && userStore.isLoggedIn) this.sessionLostNotice = Date.now();
       userStore.resetToken();
       this.sessionRejections = 0;
       useDeviceStore().$reset();
       if (!isMobile) void invoke('revoke_session', { refreshToken: lease }).catch(() => {});
       await this.clearCachedEntitlement();
     },
-    // The session is definitively unrenewable (the server rejected the lease,
-    // or the bearer is dead with no lease to rotate): wipe local state so the
-    // UI returns to the logged-out look; AppProvider toasts from the notice.
     async handleSessionLoss(): Promise<void> {
-      const userStore = useUserStore();
-      const hadIdentity = userStore.isLoggedIn;
-      const clearing = this.clearSessionState();
-      if (hadIdentity) {
-        this.sessionLostNotice = Date.now();
-      }
-      await clearing;
+      await this.clearSessionState('expired');
     },
     // A deliberate rotation rejection is server policy, not transient — but a
     // single one only lands on the degraded login-CTA state; two in a row
@@ -157,6 +161,7 @@ export const useEntitlementStore = defineStore('entitlement', {
       cancelScheduledAt?: string | null;
     }): Promise<void> {
       const revision = useUserStore().sessionRevision;
+      const sequence = this.refreshSequence;
       const { ultimateExpiresAt, versionLockHorizon, cancelScheduledAt } = payload;
       if (!ultimateExpiresAt && !versionLockHorizon) {
         return;
@@ -167,13 +172,15 @@ export const useEntitlementStore = defineStore('entitlement', {
           versionLockHorizon: versionLockHorizon ?? null,
           cancelScheduledAt: cancelScheduledAt ?? null,
         });
-        if (useUserStore().sessionRevision === revision) this.view = seeded;
+        if (useUserStore().sessionRevision === revision && this.refreshSequence === sequence)
+          this.view = seeded;
       } catch {
         // best effort — the refresh below still verifies
       }
     },
     // only a real server answer (fetchedAtMs) may surface as a confirmed plan
     async hydrate(): Promise<void> {
+      const sequence = this.refreshSequence;
       const revision = useUserStore().sessionRevision;
       if (!useUserStore().isLoggedIn) {
         this.view = null;
@@ -182,7 +189,7 @@ export const useEntitlementStore = defineStore('entitlement', {
       const cached = await invoke<EntitlementView>('get_entitlement', {
         tokenPresent: true,
       }).catch(() => null);
-      if (useUserStore().sessionRevision !== revision) return;
+      if (useUserStore().sessionRevision !== revision || this.refreshSequence !== sequence) return;
       if (cached?.fetchedAtMs != null) {
         this.view = cached;
       }
@@ -194,8 +201,11 @@ export const useEntitlementStore = defineStore('entitlement', {
         await this.clearCachedEntitlement();
         return 'ok';
       }
+      const sequence = ++this.refreshSequence;
+      const superseded = () =>
+        this.refreshSequence !== sequence || userStore.sessionRevision !== revision;
       for (let attempt = 0; ; attempt += 1) {
-        if (userStore.sessionRevision !== revision) return 'ok';
+        if (superseded()) return 'ok';
         const lease = userStore.refreshToken;
         try {
           const view = await invoke<EntitlementView>('refresh_entitlement', {
@@ -212,6 +222,7 @@ export const useEntitlementStore = defineStore('entitlement', {
               rotated.refresh_token,
             );
           }
+          if (superseded()) return 'ok';
           if (view.sessionPhase === 'expired' && userStore.refreshToken !== lease) return 'ok';
           this.view = view;
           if (view.sessionPhase === 'expired') {
@@ -223,7 +234,7 @@ export const useEntitlementStore = defineStore('entitlement', {
           this.sessionRejections = 0;
           return 'ok';
         } catch (e) {
-          if (userStore.sessionRevision !== revision) return 'ok';
+          if (superseded()) return 'ok';
           if (isSessionRejected(e)) {
             if (userStore.refreshToken !== lease) return 'ok';
             // dead lease — the next login starts clean, and a second
@@ -251,6 +262,7 @@ export const useEntitlementStore = defineStore('entitlement', {
       }
     },
     async clearCachedEntitlement(): Promise<void> {
+      this.refreshSequence++;
       this.view = null;
       try {
         await invoke<EntitlementView>('clear_entitlement');

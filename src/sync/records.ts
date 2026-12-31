@@ -60,12 +60,24 @@ export type WorkspaceRecord =
       connectionId?: string;
     };
 
-const safe = (value: unknown, limit: number): string => {
+const basicCredential = (value: string): boolean => {
+  for (const [, token] of value.matchAll(/\bbasic\s+([a-z0-9+/]+={0,2})/gi)) {
+    try {
+      if (atob(token).includes(':')) return true;
+    } catch {
+      // A display label can contain ordinary words after "Basic".
+    }
+  }
+  return false;
+};
+
+const safe = (value: unknown, limit: number, label = false): string => {
   if (
     typeof value !== 'string' ||
     value.length > limit ||
     value.includes(String.fromCharCode(0)) ||
-    /(?:password|passwd|api[-_ ]?key|secret|token|authorization|cookie|private[-_ ]?key)["']?\s*[:=]|\b(?:basic|bearer)\s+\S+|-----BEGIN [^-]*PRIVATE KEY|[\w+.-]+:\/\/[^\s/]*@|\bAKIA[A-Z0-9]{16}\b/i.test(
+    (label ? basicCredential(value) : /\bbasic\s+\S+/i.test(value)) ||
+    /(?:password|passwd|api[-_ ]?key|secret|token|authorization|cookie|private[-_ ]?key)["']?\s*[:=]|\bbearer\s+\S+|-----BEGIN [^-]*PRIVATE KEY|[\w+.-]+:\/\/[^\s/]*@|\bAKIA[A-Z0-9]{16}\b/i.test(
       value,
     )
   )
@@ -75,7 +87,7 @@ const safe = (value: unknown, limit: number): string => {
 
 // Never serialize a connection, an editor panel or a query result.
 export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
-  const name = safe(item.name, 160).trim();
+  const name = safe(item.name, 160, true).trim();
   if (!name) throw Error('unsafe');
   if (
     ['query', 'favorite', 'filter', 'snippet', 'history'].includes(item.kind) &&
@@ -102,7 +114,7 @@ export const portable = (item: WorkspaceRecord): WorkspaceRecord => {
   if (item.kind !== 'connection') throw Error('unsupported');
   const { engine, auth, port } = item;
   const safety = portableSafety(item);
-  const group = safe(item.group, 100).trim();
+  const group = safe(item.group, 100, true).trim();
   if (item.engine === 'MongoDB') {
     if (
       !/^[a-zA-Z0-9_.:-]+$/.test(safe(item.host, 300)) ||
@@ -209,4 +221,14 @@ export const readRecord = (value: unknown): WorkspaceRecord | null => {
   const item = portable(data);
   // Newer clients may supply fields this version cannot round-trip.
   return Object.keys(data).every(field => Object.hasOwnProperty.call(item, field)) ? item : null;
+};
+
+// Keep unsupported content opaque without relaxing validation on writes or imports.
+export const readSyncedRecord = (value: unknown): WorkspaceRecord | null => {
+  try {
+    return readRecord(value);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'unsafe') return null;
+    throw error;
+  }
 };

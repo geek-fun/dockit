@@ -162,6 +162,8 @@ export const ptBR = {
     limited: 'Muitas tentativas. Tente mais tarde.',
     stale: 'A lista de dispositivos mudou. Volte e atualize.',
     codeError: 'Confira o código ou reinicie a verificação do e-mail.',
+    cleanupFailed:
+      'Alguns dados da conta podem ter ficado neste dispositivo. Desbloqueie-o e abra o DocKit novamente para verificar.',
     deleted: 'Conta excluída. Confira as assinaturas ativas na loja.',
     changed: 'Alterações salvas. Entre novamente.',
     updated: 'Alterações salvas.',
@@ -196,6 +198,8 @@ export const ptBR = {
     allow: 'Permitir envio',
   },
   appleBilling: {
+    localOnly:
+      'O Ultimate está disponível neste dispositivo. A sincronização na nuvem está inativa.',
     title: 'Assinatura',
     studio: 'Faça perguntas ao Data Studio sobre as conexões que escolher.',
     tools: 'Use túneis SSH e gerencie clusters.',

@@ -162,6 +162,8 @@ export const koKR = {
     limited: '시도 횟수가 너무 많습니다. 잠시 후 다시 시도하세요.',
     stale: '기기 목록이 변경되었습니다. 돌아가서 새로고침하세요.',
     codeError: '코드를 확인하거나 이메일 인증을 다시 시작하세요.',
+    cleanupFailed:
+      '이 기기에 계정 데이터가 남아 있을 수 있습니다. 기기의 잠금을 해제하고 DocKit을 다시 열어 확인하세요.',
     deleted: '계정이 삭제되었습니다. 스토어에서 활성 구독을 확인하세요.',
     changed: '변경사항이 저장되었습니다. 다시 로그인하세요.',
     updated: '변경사항이 저장되었습니다.',
@@ -194,6 +196,8 @@ export const koKR = {
     allow: '공유 허용',
   },
   appleBilling: {
+    localOnly:
+      '이 기기에서 Ultimate 기능을 사용할 수 있습니다. 클라우드 동기화 이용 권한은 없습니다.',
     title: '구독',
     studio: 'Data Studio에 연결할 데이터베이스를 선택하고 자연어로 질문하세요.',
     tools: 'SSH 터널과 클러스터 관리 기능을 이용하세요.',

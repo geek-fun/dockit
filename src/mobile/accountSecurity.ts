@@ -66,7 +66,7 @@ export type Operation =
   | { kind: 'link' | 'unlink'; provider: Social }
   | Target;
 
-type Result = Merge | { challenge: string } | { signOut: boolean };
+type Result = Merge | { challenge: string } | { signOut: boolean; storageError?: boolean };
 export const security = <T = Result>(handle: string, change: Record<string, unknown>) =>
   accountRequest<T>('security', { handle, change });
 

@@ -91,6 +91,45 @@ fn can_finish(response: &Value, account: &str) -> Result<bool, String> {
     }
 }
 
+#[derive(Default)]
+struct Reconciliation {
+    synced: bool,
+    active: bool,
+    pending: bool,
+    other_account: bool,
+    failure: Option<String>,
+}
+
+enum Delivery {
+    Finished { active: bool },
+    Pending,
+}
+
+impl Reconciliation {
+    fn record(&mut self, result: Result<Delivery, String>) {
+        match result {
+            Ok(Delivery::Finished { active }) => {
+                self.synced = true;
+                self.active |= active;
+            }
+            Ok(Delivery::Pending) => self.pending = true,
+            Err(error) if error == "5102" => self.other_account = true,
+            Err(error) => self.failure = Some(error),
+        }
+    }
+
+    fn result(self) -> Result<Value, String> {
+        if let Some(error) = self.failure {
+            return Err(error);
+        }
+        // An expired receipt alone cannot establish an active subscription for this account.
+        if self.other_account && !self.active {
+            return Err("5102".into());
+        }
+        Ok(json!({"status":if self.pending {"pending"} else {"synced"}}))
+    }
+}
+
 fn finish_result(reply: Result<Value, String>) -> Result<bool, String> {
     match reply {
         Ok(value) if value["status"] == "ok" => Ok(true),
@@ -133,6 +172,41 @@ mod tests {
         assert_eq!(finish_result(Ok(json!({"status":"ok"}))), Ok(true));
         assert_eq!(finish_result(Err("5102".into())), Err("5102".into()));
         assert!(finish_result(Ok(json!({"status":"pending"}))).is_err());
+    }
+
+    #[test]
+    fn foreign_receipts_do_not_hide_a_verified_active_restore_in_either_order() {
+        for foreign_first in [false, true] {
+            let mut batch = Reconciliation::default();
+            for foreign in [foreign_first, !foreign_first] {
+                batch.record(if foreign {
+                    Err("5102".into())
+                } else {
+                    Ok(Delivery::Finished { active: true })
+                });
+            }
+            assert_eq!(batch.result().unwrap()["status"], "synced");
+        }
+    }
+
+    #[test]
+    fn mixed_restores_preserve_pending_delivery_errors_and_ownership_checks() {
+        let mut batch = Reconciliation::default();
+        batch.record(Err("5102".into()));
+        batch.record(Ok(Delivery::Finished { active: false }));
+        assert_eq!(batch.result().unwrap_err(), "5102");
+
+        let mut batch = Reconciliation::default();
+        batch.record(Ok(Delivery::Finished { active: true }));
+        batch.record(Err("5102".into()));
+        batch.record(Ok(Delivery::Pending));
+        assert_eq!(batch.result().unwrap()["status"], "pending");
+
+        let mut batch = Reconciliation::default();
+        batch.record(Ok(Delivery::Finished { active: true }));
+        batch.record(Err("network".into()));
+        batch.record(Err("5102".into()));
+        assert_eq!(batch.result().unwrap_err(), "network");
     }
 
     fn prepared() -> Value {

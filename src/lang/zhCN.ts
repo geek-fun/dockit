@@ -158,6 +158,7 @@ export const zhCN = {
     limited: '操作频繁，请稍后重试。',
     stale: '设备列表已变化，请返回并刷新。',
     codeError: '请核对验证码或重新验证邮箱。',
+    cleanupFailed: '此设备上可能仍有账号数据。请解锁设备并重新打开 DocKit 检查。',
     deleted: '账号已删除，请检查商店中的有效订阅。',
     changed: '已保存变更，请重新登录。',
     updated: '已保存变更。',
@@ -187,6 +188,7 @@ export const zhCN = {
     allow: '允许发送',
   },
   appleBilling: {
+    localOnly: '本机可使用 Ultimate 功能，云同步权益未生效。',
     title: '订阅管理',
     studio: '指定数据工坊可访问的连接，用自然语言查询数据。',
     tools: '使用 SSH 隧道，管理数据库集群。',

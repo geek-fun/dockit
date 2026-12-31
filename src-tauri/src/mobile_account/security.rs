@@ -148,7 +148,14 @@ pub async fn run(handle: &str, change: Change) -> Result<Value, String> {
         result => result?,
     };
     let _guard = LOCK.lock().await;
-    let mut vault = read().await?;
+    // A confirmed remote change cannot be retried as if it had failed locally.
+    let mut vault = match read().await {
+        Err(_) if !body.is_null() && response["signOut"] == true => {
+            clear(handle).await;
+            return Ok(json!({"signOut":true,"storageError":true}));
+        }
+        result => result?,
+    };
     current(&vault, handle)?;
     if body.is_null() {
         if text(&response, "accountId")? != current(&vault, handle)?.tokens.account {
@@ -164,7 +171,9 @@ pub async fn run(handle: &str, change: Change) -> Result<Value, String> {
                 vault.workspace_keys.remove(&owner);
             }
             vault.session = None;
-            save(&vault).await?;
+            if save(&vault).await.is_err() {
+                return Ok(json!({"signOut":true,"storageError":true}));
+            }
         }
         return Ok(json!({"signOut":sign_out}));
     }

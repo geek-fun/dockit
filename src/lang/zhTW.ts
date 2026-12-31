@@ -157,6 +157,7 @@ export const zhTW = {
     limited: '操作頻繁，請稍後再試。',
     stale: '裝置清單已變更，請返回並重新整理。',
     codeError: '請核對驗證碼或重新驗證電子郵件。',
+    cleanupFailed: '此裝置上可能仍有帳號資料。請解鎖裝置並重新開啟 DocKit 檢查。',
     deleted: '帳號已刪除，請檢查商店中的有效訂閱。',
     changed: '已儲存變更，請重新登入。',
     updated: '已儲存變更。',
@@ -187,6 +188,7 @@ export const zhTW = {
     allow: '允許傳送',
   },
   appleBilling: {
+    localOnly: '此裝置可使用 Ultimate 功能，雲端同步權益尚未生效。',
     title: '訂閱管理',
     studio: '指定 Data Studio 可存取的連線，用自然語言查詢資料。',
     tools: '使用 SSH 通道並管理資料庫叢集。',
