@@ -22,16 +22,31 @@ const RETRY_DELAY_MS = 60_000;
 const MAX_TIMER_MS = 2_147_483_647;
 const EXPIRY_RETRIES = [RETRY_DELAY_MS, MAX_AGE_MS];
 
-const accessEnd = (
+type CutoffKind = 'cloud' | 'ultimate';
+
+const activeDeadline = (
   view: {
     ultimateActive: boolean;
     ultimateExpiresAt: string | null;
     cloudActive?: boolean;
     cloudExpiresAt?: string | null;
   } | null,
-) => {
-  if (view?.cloudActive) return Date.parse(view.cloudExpiresAt ?? '');
-  return view?.ultimateActive ? Date.parse(view.ultimateExpiresAt ?? '') : NaN;
+  afterMs: number,
+  kind?: CutoffKind,
+): { kind: CutoffKind; at: number } | null => {
+  if (!view) return null;
+  const cloud =
+    view.cloudActive && (!kind || kind === 'cloud') ? Date.parse(view.cloudExpiresAt ?? '') : NaN;
+  const local =
+    view.ultimateActive && (!kind || kind === 'ultimate')
+      ? Date.parse(view.ultimateExpiresAt ?? '')
+      : NaN;
+  const candidates = [
+    cloud > afterMs ? { kind: 'cloud' as const, at: cloud } : null,
+    local > afterMs ? { kind: 'ultimate' as const, at: local } : null,
+  ].filter((entry): entry is { kind: CutoffKind; at: number } => entry !== null);
+  if (!candidates.length) return null;
+  return candidates.reduce((earliest, entry) => (entry.at < earliest.at ? entry : earliest));
 };
 
 export const useAppleBilling = () => {
@@ -144,18 +159,37 @@ export const useAppleBilling = () => {
     };
     // A renewal may arrive without a StoreKit update while the app stays open.
     // Keep the cutoff through a short gap between expiry and a confirmed new term.
-    const cutoff = shallowRef<{ session: number; at: number }>();
+    const cutoff = shallowRef<{ session: number; kind: CutoffKind; at: number }>();
+    const syncCutoff = () => {
+      const session = user.isLoggedIn && user.refreshToken ? user.sessionRevision : null;
+      const now = Date.now();
+      const prev = cutoff.value;
+      if (session === null) {
+        cutoff.value = undefined;
+        return;
+      }
+      if (prev && prev.session === session && prev.at <= now) {
+        const renewed = activeDeadline(plan.view, prev.at, prev.kind);
+        if (renewed) cutoff.value = { session, ...renewed };
+        return;
+      }
+      const next = activeDeadline(plan.view, now);
+      if (next) {
+        if (!prev || prev.session !== session || prev.kind !== next.kind || prev.at !== next.at)
+          cutoff.value = { session, ...next };
+      } else if (prev && (prev.session !== session || prev.at > now)) {
+        cutoff.value = undefined;
+      }
+    };
     watch(
       [
         () => (user.isLoggedIn && user.refreshToken ? user.sessionRevision : null),
-        () => accessEnd(plan.view),
+        () => plan.view?.cloudActive,
+        () => plan.view?.cloudExpiresAt,
+        () => plan.view?.ultimateActive,
+        () => plan.view?.ultimateExpiresAt,
       ],
-      ([session, at]) => {
-        const now = Date.now();
-        if (session !== null && at > now) cutoff.value = { session, at };
-        else if (session !== cutoff.value?.session || cutoff.value.at > now)
-          cutoff.value = undefined;
-      },
+      syncCutoff,
       { immediate: true },
     );
     watch(
@@ -187,7 +221,10 @@ export const useAppleBilling = () => {
           if (cancelled) return;
           const delay = EXPIRY_RETRIES[attempt];
           if (delay) timer = window.setTimeout(() => check(attempt + 1), delay);
-          else cutoff.value = undefined;
+          else {
+            cutoff.value = undefined;
+            syncCutoff();
+          }
         };
         void check();
         cleanup(() => {

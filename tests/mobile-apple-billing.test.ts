@@ -461,6 +461,49 @@ it('uses the paid cloud cutoff when it precedes the local access date', async ()
   expect(plan.refreshEntitlement).toHaveBeenCalledTimes(1);
 });
 
+it('keeps paid cloud expiry retries running while local access stays active', async () => {
+  await settle();
+  vi.useFakeTimers();
+  const cloudEnd = new Date(Date.now() + 1000).toISOString();
+  const localEnd = new Date(Date.now() + 86400000).toISOString();
+  plan.view = {
+    fetchedAtMs: Date.now(),
+    ultimateActive: true,
+    ultimateExpiresAt: localEnd,
+    cloudActive: true,
+    cloudExpiresAt: cloudEnd,
+  };
+  await nextTick();
+  plan.refreshEntitlement
+    .mockImplementationOnce(async () => {
+      plan.view = {
+        fetchedAtMs: Date.now(),
+        ultimateActive: true,
+        ultimateExpiresAt: localEnd,
+        cloudActive: false,
+        cloudExpiresAt: cloudEnd,
+      };
+      return 'ok';
+    })
+    .mockImplementationOnce(async () => {
+      const renewed = new Date(Date.now() + 30 * 86400000).toISOString();
+      plan.view = {
+        fetchedAtMs: Date.now(),
+        ultimateActive: true,
+        ultimateExpiresAt: renewed,
+        cloudActive: true,
+        cloudExpiresAt: renewed,
+      };
+      return 'ok';
+    });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+});
+
 it('skips fresh views and limits stale checks even when StoreKit or the network fails', async () => {
   await settle();
   const now = Date.now();
