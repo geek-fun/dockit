@@ -22,7 +22,7 @@ const RETRY_DELAY_MS = 60_000;
 const MAX_TIMER_MS = 2_147_483_647;
 const EXPIRY_RETRIES = [RETRY_DELAY_MS, MAX_AGE_MS];
 
-type CutoffKind = 'cloud' | 'ultimate';
+type CutoffKind = 'paid' | 'cloud' | 'ultimate';
 
 const activeDeadline = (
   view: {
@@ -30,11 +30,15 @@ const activeDeadline = (
     ultimateExpiresAt: string | null;
     cloudActive?: boolean;
     cloudExpiresAt?: string | null;
+    paidExpiresAt?: string | null;
   } | null,
   afterMs: number,
   kind?: CutoffKind,
 ): { kind: CutoffKind; at: number } | null => {
   if (!view) return null;
+  // A longer trial can keep cloud access active after the paid term ends.
+  const paid =
+    view.cloudActive && (!kind || kind === 'paid') ? Date.parse(view.paidExpiresAt ?? '') : NaN;
   const cloud =
     view.cloudActive && (!kind || kind === 'cloud') ? Date.parse(view.cloudExpiresAt ?? '') : NaN;
   const local =
@@ -42,6 +46,7 @@ const activeDeadline = (
       ? Date.parse(view.ultimateExpiresAt ?? '')
       : NaN;
   const candidates = [
+    paid > afterMs ? { kind: 'paid' as const, at: paid } : null,
     cloud > afterMs ? { kind: 'cloud' as const, at: cloud } : null,
     local > afterMs ? { kind: 'ultimate' as const, at: local } : null,
   ].filter((entry): entry is { kind: CutoffKind; at: number } => entry !== null);
@@ -103,7 +108,8 @@ export const useAppleBilling = () => {
     const now = Date.now();
     const expired =
       (view.ultimateActive && Date.parse(view.ultimateExpiresAt ?? '') <= now) ||
-      (view.cloudActive && Date.parse(view.cloudExpiresAt ?? '') <= now);
+      (view.cloudActive && Date.parse(view.cloudExpiresAt ?? '') <= now) ||
+      (view.cloudActive && Date.parse(view.paidExpiresAt ?? '') <= now);
     if (!expired && now - (view.fetchedAtMs ?? 0) < MAX_AGE_MS) return false;
     const session = user.sessionRevision;
     if (
@@ -170,8 +176,7 @@ export const useAppleBilling = () => {
       }
       if (prev && prev.session === session && prev.at <= now) {
         const renewed = activeDeadline(plan.view, prev.at, prev.kind);
-        if (renewed) cutoff.value = { session, ...renewed };
-        return;
+        if (!renewed) return;
       }
       const next = activeDeadline(plan.view, now);
       if (next) {
@@ -184,6 +189,7 @@ export const useAppleBilling = () => {
     watch(
       [
         () => (user.isLoggedIn && user.refreshToken ? user.sessionRevision : null),
+        () => plan.view?.paidExpiresAt,
         () => plan.view?.cloudActive,
         () => plan.view?.cloudExpiresAt,
         () => plan.view?.ultimateActive,
