@@ -30,7 +30,11 @@ const size = async (width: number, height: number) => {
   await nextTick();
   await nextTick();
 };
-const mount = async (paneOpen = () => false, closePane = vi.fn()) => {
+const mount = async (
+  paneOpen = () => false,
+  closePane = vi.fn(),
+  surface: 'page' | 'sheet' = 'page',
+) => {
   const host = document.createElement('div');
   document.body.appendChild(host);
   await size(390, 844);
@@ -49,7 +53,7 @@ const mount = async (paneOpen = () => false, closePane = vi.fn()) => {
             },
           },
           () =>
-            h(DialogContent, { surface: 'page', guardChanges: true, busy: busy.value }, () => [
+            h(DialogContent, { surface, guardChanges: true, busy: busy.value }, () => [
               h(DialogTitle, () => 'Edit'),
               h('input'),
               h(TaskAction, () => h('button', 'Save')),
@@ -59,7 +63,8 @@ const mount = async (paneOpen = () => false, closePane = vi.fn()) => {
   });
   app.config.globalProperties.$t = (key: string) => key;
   app.mount(host);
-  await vi.waitFor(() => expect(task()?.querySelector('.task-action button')).toBeTruthy());
+  const ready = surface === 'page' ? '.task-action button' : 'input';
+  await vi.waitFor(() => expect(task()?.querySelector(ready)).toBeTruthy());
   const input = task().querySelector('input')!;
   input.focus();
   return { input, open, busy };
@@ -128,6 +133,23 @@ it('cancels a swipe when its task closes before touchend', async () => {
   expect(home).not.toHaveBeenCalled();
 });
 
+it.each(['page', 'sheet'] as const)('centers only the regular dialog for a %s', async surface => {
+  await mount(undefined, undefined, surface);
+  const dialog = task();
+  const offsets = () =>
+    ['left-1/2', 'top-1/2', '-translate-x-1/2', '-translate-y-1/2'].filter(name =>
+      dialog.classList.contains(name),
+    );
+  expect(dialog.dataset.mobileSurface).toBe(surface);
+  expect(offsets()).toHaveLength(0);
+  await size(1194, 834);
+  expect(dialog.dataset.mobileSurface).toBeUndefined();
+  expect(offsets()).toHaveLength(4);
+  await size(390, 844);
+  expect(dialog.dataset.mobileSurface).toBe(surface);
+  expect(offsets()).toHaveLength(0);
+});
+
 it('remeasures the same task on tablet rotation and preserves its input, title and action', async () => {
   const { input } = await mount();
   input.value = 'draft';
@@ -139,6 +161,7 @@ it('remeasures the same task on tablet rotation and preserves its input, title a
   });
   await size(940, 650);
   await vi.waitFor(() => expect(form.dataset.mobileSurface).toBe('page'));
+  expect(form.classList.contains('-translate-y-1/2')).toBe(false);
   await size(940, 850);
   expect(form.dataset.mobileSurface).toBeUndefined();
   expect(form.querySelector('button')?.textContent).toBe('Save');
