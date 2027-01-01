@@ -4,8 +4,12 @@
 mod billing;
 mod security;
 mod state;
+#[cfg(target_os = "ios")]
+mod store_environment;
 use state::*;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(target_os = "ios")]
+use store_environment::{environment, StoreEnvironment};
 
 use crate::{
     common::console,
@@ -33,8 +37,30 @@ fn app() -> Result<&'static tauri::AppHandle, String> {
         .ok_or_else(|| "account_storage".into())
 }
 
+pub(crate) async fn request(
+    method: reqwest::Method,
+    path: &str,
+) -> Result<reqwest::RequestBuilder, String> {
+    #[cfg(target_os = "ios")]
+    return environment().await?.request(method, path);
+    #[cfg(target_os = "android")]
+    Ok(console::client().request(method, format!("{}{path}", console::api_base_url())))
+}
+
+async fn vault_args(value: Option<String>) -> Result<Value, String> {
+    let mut args = json!({});
+    if let Some(text) = value {
+        args["value"] = json!(text);
+    }
+    #[cfg(target_os = "ios")]
+    {
+        args["sandbox"] = json!(environment().await? == StoreEnvironment::Sandbox);
+    }
+    Ok(args)
+}
+
 async fn read() -> Result<Vault, String> {
-    let raw = native(app()?, "readSession", json!({})).await?;
+    let raw = native(app()?, "readSession", vault_args(None).await?).await?;
     let value = raw["value"].as_str().ok_or("account_storage")?;
     if value.is_empty() {
         let installation = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
@@ -46,12 +72,17 @@ async fn read() -> Result<Vault, String> {
         save(&vault).await?;
         return Ok(vault);
     }
-    serde_json::from_str(value).map_err(|_| "account_storage".into())
+    let vault = serde_json::from_str(value).map_err(|_| "account_storage")?;
+    #[cfg(target_os = "ios")]
+    store_environment::bind_session(&vault).await?;
+    Ok(vault)
 }
 
 async fn save(vault: &Vault) -> Result<(), String> {
     let text = serde_json::to_string(vault).map_err(|_| "account_storage")?;
-    native(app()?, "writeSession", json!({"value":text})).await?;
+    native(app()?, "writeSession", vault_args(Some(text)).await?).await?;
+    #[cfg(target_os = "ios")]
+    store_environment::bind_session(vault).await?;
     Ok(())
 }
 
@@ -73,9 +104,7 @@ fn expired() -> String {
 }
 
 async fn post(path: &str, body: Value, access: Option<&str>) -> Result<Value, String> {
-    let request = console::client()
-        .post(format!("{}{path}", console::api_base_url()))
-        .json(&body);
+    let request = request(reqwest::Method::POST, path).await?.json(&body);
     let request = if let Some(token) = access {
         request.bearer_auth(token)
     } else {
@@ -114,9 +143,13 @@ fn current<'a>(vault: &'a Vault, handle: &str) -> Result<&'a Session, String> {
 }
 
 pub async fn access(handle: &str) -> Result<String, String> {
-    let _guard = LOCK.lock().await;
-    let vault = read().await?;
-    Ok(current(&vault, handle)?.tokens.access_token.clone())
+    Ok(access_with_owner(handle).await?.0)
+}
+
+pub(crate) async fn access_with_owner(handle: &str) -> Result<(String, String), String> {
+    let vault = snapshot().await?;
+    let tokens = &current(&vault, handle)?.tokens;
+    Ok((tokens.access_token.clone(), tokens.account.clone()))
 }
 
 async fn renew(vault: &mut Vault, handle: &str) -> Result<(), String> {
@@ -164,7 +197,7 @@ pub async fn revoke(handle: &str) -> Result<(), String> {
 }
 
 async fn get(path: &str, token: Option<&str>) -> Result<Value, String> {
-    let request = console::client().get(format!("{}{path}", console::api_base_url()));
+    let request = request(reqwest::Method::GET, path).await?;
     let response = if let Some(token) = token {
         request.bearer_auth(token)
     } else {
@@ -439,7 +472,13 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
     let request = match request {
         Request::Providers => {
             let config = providers().await?;
-            return Ok(json!({"apple":config["apple"],"google":config["google"]}));
+            #[cfg(target_os = "ios")]
+            let sandbox = environment().await? == StoreEnvironment::Sandbox;
+            #[cfg(target_os = "android")]
+            let sandbox = false;
+            return Ok(
+                json!({"apple":config["apple"],"google":config["google"],"sandbox":sandbox}),
+            );
         }
         Request::Legal { document } => {
             return native(app()?, "legal", json!({"document":document})).await

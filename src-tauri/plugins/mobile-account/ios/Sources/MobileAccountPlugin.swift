@@ -1,11 +1,25 @@
 import AuthenticationServices
 import CryptoKit
 import Security
+import StoreKit
 import Tauri
 import UIKit
 
+// Sandbox installations can lack a receipt until the first purchase.
+// Never select the live account service from an empty receipt location.
+private func receiptRoute(_ url: URL?) -> String? {
+  guard let url, url.isFileURL else { return nil }
+  if url.lastPathComponent == "sandboxReceipt" { return "Sandbox" }
+  guard url.lastPathComponent == "receipt",
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+        attributes[.type] as? FileAttributeType == .typeRegular,
+        let size = attributes[.size] as? NSNumber, size.intValue > 0 else { return nil }
+  return "Production"
+}
+
 private struct SessionArgs: Decodable {
-  let value: String
+  let sandbox: Bool
+  let value: String?
 }
 
 private final class MobileAccountPlugin: Plugin {
@@ -27,18 +41,49 @@ private final class MobileAccountPlugin: Plugin {
     }
   }
 
-  private var item: [String: Any]? {
+  @objc func storeEnvironment(_ invoke: Invoke) {
+    Task {
+      if #available(iOS 16.0, *) {
+        do {
+          let result = try await AppTransaction.shared
+          guard case .verified(let transaction) = result,
+                transaction.bundleID == Bundle.main.bundleIdentifier else {
+            invoke.reject("Unverified app transaction")
+            return
+          }
+          switch transaction.environment {
+          case .sandbox: invoke.resolve(["environment": "Sandbox"])
+          case .production: invoke.resolve(["environment": "Production"])
+          default: invoke.reject("Unsupported store environment")
+          }
+          return
+        } catch {
+          // The signed app transaction may be unavailable offline. Never refresh
+          // the receipt or ask for Apple credentials during session restoration.
+        }
+      }
+      // Also used on iOS 15. A receipt path is a routing hint, never proof of purchase.
+      guard let route = receiptRoute(Bundle.main.appStoreReceiptURL) else {
+        invoke.reject("Unknown store environment")
+        return
+      }
+      invoke.resolve(["environment": route])
+    }
+  }
+
+  private func item(sandbox: Bool) -> [String: Any]? {
     guard let bundle = Bundle.main.bundleIdentifier, !bundle.isEmpty else { return nil }
     return [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: bundle + ".account",
-      kSecAttrAccount as String: "mobile-session-v1",
+      kSecAttrAccount as String: sandbox ? "mobile-session-sandbox-v1" : "mobile-session-v1",
       kSecAttrSynchronizable as String: false
     ]
   }
 
-  @objc func readSession(_ invoke: Invoke) {
-    guard var query = item else { invoke.reject("Keychain unavailable"); return }
+  @objc func readSession(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(SessionArgs.self)
+    guard var query = item(sandbox: args.sandbox) else { invoke.reject("Keychain unavailable"); return }
     query[kSecReturnData as String] = true
     var data: CFTypeRef?
     let result = SecItemCopyMatching(query as CFDictionary, &data)
@@ -53,9 +98,9 @@ private final class MobileAccountPlugin: Plugin {
 
   @objc func writeSession(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SessionArgs.self)
-    guard let query = item else { invoke.reject("Keychain unavailable"); return }
+    guard let value = args.value, let query = item(sandbox: args.sandbox) else { invoke.reject("Keychain unavailable"); return }
     let changes: [String: Any] = [
-      kSecValueData as String: Data(args.value.utf8),
+      kSecValueData as String: Data(value.utf8),
       kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
     ]
     var result = SecItemUpdate(query as CFDictionary, changes as CFDictionary)

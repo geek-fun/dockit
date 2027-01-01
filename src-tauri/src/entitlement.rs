@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
+#[cfg(desktop)]
 use crate::common::console;
 
 /// Release date of the running app version (UTC, `YYYY-MM-DD`). The release
@@ -137,6 +138,8 @@ pub fn now_unix_ms() -> i64 {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SubscriptionCache {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    session_hash: Option<String>,
     pub fetched_at_ms: i64,
     #[serde(rename = "ultimateExpiresAt")]
     pub ultimate_expires_at: Option<String>,
@@ -226,10 +229,19 @@ fn decide_entitlement(
     }
 }
 
+#[cfg(any(target_os = "ios", test))]
+fn store_session_hash(handle: &str) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use sha2::{Digest, Sha256};
+    URL_SAFE_NO_PAD.encode(Sha256::digest(handle.as_bytes()))
+}
+
 pub struct EntitlementState {
     cache: Mutex<Option<SubscriptionCache>>,
     last_success_ms: Mutex<i64>,
     cache_path: Mutex<Option<PathBuf>>,
+    #[cfg(any(target_os = "ios", test))]
+    store_session: Mutex<Option<String>>,
     /// A persisted cache proves nothing about the current session.
     session_confirmed: AtomicBool,
 }
@@ -245,7 +257,60 @@ impl EntitlementState {
             cache: Mutex::new(cache),
             last_success_ms: Mutex::new(0),
             cache_path: Mutex::new(cache_path),
+            #[cfg(any(target_os = "ios", test))]
+            store_session: Mutex::new(None),
             session_confirmed: AtomicBool::new(false),
+        }
+    }
+
+    #[cfg(any(target_os = "ios", test))]
+    pub(crate) fn bind_store_session(&self, path: PathBuf, handle: Option<&str>) {
+        let mut active = self.store_session.lock().unwrap_or_else(|e| e.into_inner());
+        if active.as_deref() == handle {
+            return;
+        }
+        // Restore only a cache written by this Keychain session. A fresh login
+        // must wait for its own response, even if the previous app was killed.
+        if active.is_some() {
+            self.clear();
+        }
+        let restored = handle.and_then(|id| {
+            let hash = store_session_hash(id);
+            Self::load(Some(path.clone()))
+                .cache
+                .into_inner()
+                .unwrap_or_else(|e| e.into_inner())
+                .filter(|cache| cache.session_hash.as_deref() == Some(hash.as_str()))
+        });
+        *self.cache_path.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+        *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = restored;
+        *active = handle.map(str::to_owned);
+    }
+
+    #[cfg(any(target_os = "ios", test))]
+    fn commit_store_refresh(
+        &self,
+        handle: &str,
+        mut cache: SubscriptionCache,
+    ) -> Result<(), String> {
+        let active = self.store_session.lock().unwrap_or_else(|e| e.into_inner());
+        if active.as_deref() != Some(handle) {
+            return Err(crate::session::session_rejected_error(
+                "Mobile session changed",
+            ));
+        }
+        cache.session_hash = Some(store_session_hash(handle));
+        self.set_cache(cache);
+        Ok(())
+    }
+
+    fn commit_refresh(&self, _token: &str, cache: SubscriptionCache) -> Result<(), String> {
+        #[cfg(target_os = "ios")]
+        return self.commit_store_refresh(_token, cache);
+        #[cfg(not(target_os = "ios"))]
+        {
+            self.set_cache(cache);
+            Ok(())
         }
     }
 
@@ -260,6 +325,7 @@ impl EntitlementState {
     #[cfg(test)]
     pub(crate) fn grant_active_plan_for_test(&self) {
         self.set_cache(SubscriptionCache {
+            session_hash: None,
             fetched_at_ms: now_unix_ms(),
             ultimate_expires_at: Some("2999-01-01T00:00:00.000Z".to_string()),
             cloud_expires_at: Some("2999-01-01T00:00:00.000Z".to_string()),
@@ -371,22 +437,40 @@ pub(crate) fn gate_ssh_tunnel<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> R
     ensure_local_ultimate(&state, "SSH tunnel")
 }
 
+#[cfg(any(mobile, test))]
+fn mobile_entitlements<'a>(
+    payload: &'a serde_json::Value,
+    owner: &str,
+) -> Result<&'a serde_json::Value, SubscriptionsError> {
+    let data = &payload["data"];
+    if owner.is_empty() || payload["code"] != 2000 || data["accountId"].as_str() != Some(owner) {
+        return Err(SubscriptionsError::Other(
+            "Invalid mobile entitlement response".into(),
+        ));
+    }
+    Ok(data)
+}
+
 async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, SubscriptionsError> {
     #[cfg(mobile)]
-    let (url, token) = (
-        format!("{}/api/v1/entitlements", console::api_base_url()),
-        crate::mobile_account::access(token).await.map_err(|err| {
-            if err.contains(crate::session::SESSION_REJECTED_ERROR_TYPE) {
-                SubscriptionsError::Unauthorized
-            } else {
-                SubscriptionsError::Other("Device storage unavailable".into())
-            }
-        })?,
+    let (request, (token, owner)) = (
+        crate::mobile_account::request(reqwest::Method::GET, "/api/v1/entitlements")
+            .await
+            .map_err(SubscriptionsError::Other)?,
+        crate::mobile_account::access_with_owner(token)
+            .await
+            .map_err(|err| {
+                if err.contains(crate::session::SESSION_REJECTED_ERROR_TYPE) {
+                    SubscriptionsError::Unauthorized
+                } else {
+                    SubscriptionsError::Other("Device storage unavailable".into())
+                }
+            })?,
     );
     #[cfg(desktop)]
-    let url = format!("{}/api/v1/subscriptions", console::api_base_url());
-    let response = console::client()
-        .get(url)
+    let request =
+        console::client().get(format!("{}/api/v1/subscriptions", console::api_base_url()));
+    let response = request
         .bearer_auth(token)
         .send()
         .await
@@ -406,6 +490,9 @@ async fn fetch_subscriptions(token: &str) -> Result<SubscriptionCache, Subscript
         .map_err(|e| SubscriptionsError::Other(format!("invalid subscriptions payload: {e}")))?;
 
     // geekfun API envelope: {code, messages, data} — unwrap before parsing
+    #[cfg(mobile)]
+    let body = mobile_entitlements(&payload, &owner)?;
+    #[cfg(desktop)]
     let body = payload.get("data").unwrap_or(&payload);
     Ok(parse_subscriptions_payload(body, now_unix_ms()))
 }
@@ -424,6 +511,7 @@ fn parse_subscriptions_payload(
             .map(str::to_string)
     };
     SubscriptionCache {
+        session_hash: None,
         fetched_at_ms,
         ultimate_expires_at: field("ultimateExpiresAt"),
         cloud_expires_at: field("cloudExpiresAt"),
@@ -464,13 +552,25 @@ async fn refresh_entitlement_core(
     if token.trim().is_empty() {
         return Ok((anonymous_view(state), None));
     }
+    #[cfg(target_os = "ios")]
+    if state
+        .store_session
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_deref()
+        != Some(token)
+    {
+        return Err(crate::session::session_rejected_error(
+            "Mobile session changed",
+        ));
+    }
     state.confirm_session();
     if !force && state.refresh_throttled() {
         return Ok((state.view(true, None, SESSION_PHASE_SIGNED_IN), None));
     }
     match fetch_subscriptions(token.trim()).await {
         Ok(cache) => {
-            state.set_cache(cache);
+            state.commit_refresh(token, cache)?;
             Ok((state.view(false, None, SESSION_PHASE_SIGNED_IN), None))
         }
         Err(SubscriptionsError::Unauthorized) => {
@@ -488,7 +588,7 @@ async fn refresh_entitlement_core(
             match crate::session::rotate_session(session_state, lease, &identity.payload()).await {
                 Ok(refreshed) => match fetch_subscriptions(&refreshed.access_token).await {
                     Ok(cache) => {
-                        state.set_cache(cache);
+                        state.commit_refresh(token, cache)?;
                         Ok((
                             state.view(false, None, SESSION_PHASE_SIGNED_IN),
                             Some(refreshed),
@@ -614,6 +714,7 @@ fn seed_cache(
 ) -> EntitlementView {
     if ultimate_expires_at.is_some() || version_lock_horizon.is_some() {
         state.set_cache(SubscriptionCache {
+            session_hash: None,
             fetched_at_ms: now_unix_ms(),
             ultimate_expires_at,
             cloud_expires_at: None,
@@ -643,6 +744,50 @@ pub(crate) fn reset_entitlement<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cached_store_access_is_bound_to_both_the_environment_and_the_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let production = dir.path().join("production");
+        let sandbox = dir.path().join("sandbox");
+        let paid = || cache(Some("2999-01-01T00:00:00.000Z"), None).unwrap();
+        let first = EntitlementState::load(None);
+        first.bind_store_session(production.clone(), Some("alice"));
+        first.commit_store_refresh("alice", paid()).unwrap();
+        assert!(!std::fs::read_to_string(&production)
+            .unwrap()
+            .contains("alice"));
+
+        let test = EntitlementState::load(None);
+        test.bind_store_session(sandbox, Some("alice"));
+        assert!(test.cache.lock().unwrap().is_none());
+        let other = EntitlementState::load(None);
+        other.bind_store_session(production.clone(), Some("bob"));
+        assert!(other.cache.lock().unwrap().is_none());
+        let restored = EntitlementState::load(None);
+        restored.bind_store_session(production.clone(), Some("alice"));
+        assert!(restored.cache.lock().unwrap().is_some());
+        assert!(!restored.session_confirmed());
+        restored.bind_store_session(production.clone(), Some("bob"));
+        assert!(restored.commit_store_refresh("alice", paid()).is_err());
+        assert!(restored.cache.lock().unwrap().is_none());
+        restored.commit_store_refresh("bob", paid()).unwrap();
+        restored.bind_store_session(production.clone(), None);
+        assert!(restored.commit_store_refresh("bob", paid()).is_err());
+        assert!(!production.exists());
+    }
+
+    #[test]
+    fn mobile_entitlement_requires_a_successful_response_for_the_current_account() {
+        let result = json!({"code":2000,"data":{"accountId":"alice"}});
+        assert!(mobile_entitlements(&result, "alice").is_ok());
+        assert!(mobile_entitlements(&result, "bob").is_err());
+        assert!(mobile_entitlements(&json!({"code":2000,"data":{}}), "alice").is_err());
+        assert!(
+            mobile_entitlements(&json!({"code":4003,"data":{"accountId":"alice"}}), "alice")
+                .is_err()
+        );
+    }
+
     use super::*;
     use tauri::Manager;
 
@@ -698,6 +843,7 @@ mod tests {
 
     fn cache(ultimate: Option<&str>, horizon: Option<&str>) -> Option<SubscriptionCache> {
         Some(SubscriptionCache {
+            session_hash: None,
             fetched_at_ms: NOW,
             ultimate_expires_at: ultimate.map(str::to_string),
             cloud_expires_at: None,

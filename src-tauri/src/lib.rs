@@ -4,6 +4,9 @@ mod mobile_account;
 #[allow(dead_code)]
 #[path = "mobile_account/state.rs"]
 mod mobile_account_state;
+#[cfg(all(desktop, test))]
+#[path = "mobile_account/store_environment.rs"]
+mod store_environment;
 mod workspace;
 use std::sync::OnceLock;
 use tauri::AppHandle;
@@ -307,9 +310,11 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| format!("Failed to resolve app data dir: {}", e))?;
-            let entitlement_state = crate::entitlement::EntitlementState::load(Some(
-                app_data_dir.join("entitlement-cache.json"),
-            ));
+            #[cfg(target_os = "ios")]
+            let cache_path = None;
+            #[cfg(not(target_os = "ios"))]
+            let cache_path = Some(app_data_dir.join("entitlement-cache.json"));
+            let entitlement_state = crate::entitlement::EntitlementState::load(cache_path);
             app.manage(entitlement_state);
             app.manage(crate::device_activation::DeviceIdentityState::load(
                 app_data_dir.clone(),

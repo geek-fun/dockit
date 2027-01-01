@@ -8,7 +8,7 @@ export const appStoreBilling = isMobile && typeof window !== 'undefined' && plat
 export type AccountPage =
   'billing' | 'login' | 'register' | 'reset' | 'manage' | 'replace' | 'consent';
 export type MobileIdentity = { handle: string; accountId: string; email: string };
-export type MobileProviders = { apple: boolean; google: boolean };
+export type MobileProviders = { apple: boolean; google: boolean; sandbox?: boolean };
 export type AuthResult =
   | MobileIdentity
   | { confirmation: string; model: string; deviceClass: 'phone' | 'tablet' }

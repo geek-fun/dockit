@@ -29,7 +29,19 @@ final class AppleBilling {
     let reference = UUID()
     let sku: String
     let proof: String
-    var currentOnly = false
+    let environment: String
+    var currentOnly: Bool
+
+    init(_ transaction: StoreKit.Transaction, proof: String, currentOnly: Bool = false) {
+      sku = transaction.productID
+      self.proof = proof
+      self.currentOnly = currentOnly
+      if #available(iOS 16.0, *) {
+        environment = transaction.environment.rawValue
+      } else {
+        environment = transaction.environmentStringRepresentation
+      }
+    }
   }
 
   private struct Reply: Encodable {
@@ -73,7 +85,7 @@ final class AppleBilling {
     if let existing = outstanding[transaction.id], existing.receipt.proof == proof {
       return existing.receipt
     }
-    let receipt = Receipt(sku: transaction.productID, proof: proof)
+    let receipt = Receipt(transaction, proof: proof)
     outstanding[transaction.id] = Entry(transaction: transaction, receipt: receipt)
     return receipt
   }
@@ -90,7 +102,7 @@ final class AppleBilling {
       for await result in StoreKit.Transaction.currentEntitlements {
         if case .unverified = result { unverified = true }
         guard let transaction = verified(result) else { continue }
-        current[transaction.id] = Receipt(sku: transaction.productID, proof: result.jwsRepresentation,
+        current[transaction.id] = Receipt(transaction, proof: result.jwsRepresentation,
                                           currentOnly: true)
       }
     }

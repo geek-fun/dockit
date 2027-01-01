@@ -1,4 +1,6 @@
-use crate::{common::console, device_activation::DeviceIdentityState, session};
+#[cfg(desktop)]
+use crate::common::console;
+use crate::{device_activation::DeviceIdentityState, session};
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
@@ -9,8 +11,13 @@ async fn send(access: &str, payload: &Value) -> Result<Value, u16> {
         .map_err(|_| 4002u16)?;
     #[cfg(desktop)]
     let token = access;
-    let response = console::client()
-        .post(format!("{}/api/v1/sync/dockit", console::api_base_url()))
+    #[cfg(mobile)]
+    let request = crate::mobile_account::request(reqwest::Method::POST, "/api/v1/sync/dockit")
+        .await
+        .map_err(|e| if e == "unavailable" { 5200u16 } else { 0u16 })?;
+    #[cfg(desktop)]
+    let request = console::client().post(format!("{}/api/v1/sync/dockit", console::api_base_url()));
+    let response = request
         .bearer_auth(token)
         .json(payload)
         .send()
