@@ -196,7 +196,7 @@ const reportError = async (e: unknown) => {
               : t('mobileAccount.failed');
 };
 const load = async () => {
-  if (loading.value || !current()) return;
+  if (props.providers.sandbox || loading.value || !current()) return;
   loading.value = true;
   failure.value = '';
   try {
@@ -335,6 +335,12 @@ watch(failure, value => {
   if (value) focusTitle();
 });
 onMounted(load);
+watch(
+  () => props.providers.sandbox,
+  sandbox => {
+    if (!sandbox) void load();
+  },
+);
 onBeforeUnmount(() => {
   mounted = false;
   void cancelPreview().catch(() => {});

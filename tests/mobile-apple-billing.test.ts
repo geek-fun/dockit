@@ -654,3 +654,93 @@ it('does not clear a new account for a rejection of the previous billing session
   await settle();
   expect(plan.handleSessionLoss).not.toHaveBeenCalled();
 });
+it('keeps checking a paid renewal when a longer trial still grants cloud access', async () => {
+  await settle();
+  vi.useFakeTimers();
+  const paid = new Date(Date.now() + 1000).toISOString();
+  const trial = new Date(Date.now() + 86400000).toISOString();
+  const renewed = new Date(Date.now() + 30 * 86400000).toISOString();
+  const grant = (until: string, paidExpiresAt: string | null) => ({
+    fetchedAtMs: Date.now(),
+    ultimateActive: true,
+    ultimateExpiresAt: until,
+    cloudActive: true,
+    cloudExpiresAt: until,
+    paidExpiresAt,
+  });
+  plan.view = grant(paid, paid);
+  await nextTick();
+  plan.refreshEntitlement
+    .mockImplementationOnce(async () => {
+      plan.view = grant(trial, null);
+      return 'ok';
+    })
+    .mockImplementationOnce(async () => {
+      plan.view = grant(renewed, renewed);
+      return 'ok';
+    });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledTimes(2);
+  expect(plan.view?.paidExpiresAt).toBe(renewed);
+});
+
+it('refreshes the paid term before a later cloud and local deadline', async () => {
+  await settle();
+  vi.useFakeTimers();
+  const paid = new Date(Date.now() + 1000).toISOString();
+  const other = new Date(Date.now() + 86400000).toISOString();
+  plan.view = {
+    fetchedAtMs: Date.now(),
+    ultimateActive: true,
+    ultimateExpiresAt: other,
+    cloudActive: true,
+    cloudExpiresAt: other,
+    paidExpiresAt: paid,
+  };
+  await nextTick();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(plan.refreshEntitlement).toHaveBeenCalledExactlyOnceWith(true);
+});
+
+it('keeps account changes closed when the native store environment is unavailable', async () => {
+  await settle();
+  ipc.mockRejectedValueOnce('billing_unverified');
+  openAccount();
+  await settle();
+  expect(
+    ipc.mock.calls.some(
+      ([, args]) => (args as { request: { action: string } }).request.action === 'security',
+    ),
+  ).toBe(false);
+  expect(body()).toContain('plan.section.logout');
+});
+
+it('ignores a provider reply from an earlier opening of the account page', async () => {
+  await settle();
+  user.isLoggedIn = false;
+  user.refreshToken = '';
+  user.sessionRevision++;
+  await settle();
+  let reply!: (_providers: unknown) => void;
+  ipc.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        reply = resolve;
+      }),
+  );
+  openAccount('login');
+  await settle();
+  accountPage.value = null;
+  await settle();
+  ipc.mockResolvedValueOnce({ sandbox: true, apple: false, google: false });
+  openAccount('login');
+  await settle();
+  reply({ sandbox: false, apple: true, google: false });
+  await settle();
+  expect(body()).not.toContain('mobileAccount.register');
+  expect(body()).not.toContain('mobileAccount.apple');
+});

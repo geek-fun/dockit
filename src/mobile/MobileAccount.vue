@@ -44,6 +44,7 @@ const signUp = computed(() => page.value === 'register');
 const needsCode = computed(() => signUp.value || byCode.value);
 const locked = computed(() => verifying.value || busy.value);
 let interval: number | undefined;
+let providerRequest = 0;
 const label = (key: string) => t(`mobileAccount.${key}`);
 
 const clear = () => {
@@ -63,6 +64,7 @@ watch(
     if (next !== 'replace') pending.value = undefined;
     if (next !== 'consent') registration.value = '';
     if (!next) {
+      providerRequest++;
       email.value = '';
       returnToBilling = false;
     }
@@ -75,11 +77,20 @@ watch(
     if (next && (!old || (next === 'login' && old === 'manage'))) {
       providers.value = { apple: false, google: false, sandbox: appStoreBilling };
       email.value = account.email;
+      const request = ++providerRequest;
       void accountRequest<MobileProviders>('providers')
         .then(result => {
-          if (result) providers.value = result;
+          if (!result || request !== providerRequest) return;
+          providers.value = result;
+          if (result.sandbox && (page.value === 'register' || page.value === 'reset')) {
+            page.value = 'login';
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (request === providerRequest && appStoreBilling && guest.value) {
+            error.value = t('appleBilling.unverified');
+          }
+        });
     }
   },
   { flush: 'sync' },
@@ -286,7 +297,7 @@ onBeforeUnmount(() => window.clearInterval(interval));
         @signed-out="signedOut"
       />
       <form v-else class="grid gap-3" @submit.prevent="submit">
-        <div v-if="guest" class="grid grid-cols-2 rounded-lg bg-muted p-1">
+        <div v-if="guest && !providers.sandbox" class="grid grid-cols-2 rounded-lg bg-muted p-1">
           <button
             v-for="mode in ['login', 'register'] as const"
             :key="mode"
@@ -388,7 +399,10 @@ onBeforeUnmount(() => window.clearInterval(interval));
         <Button v-else type="button" variant="outline" @click="verifying = false">
           {{ label('cancel') }}
         </Button>
-        <div v-if="page === 'login'" class="flex flex-wrap justify-between gap-x-3">
+        <div
+          v-if="page === 'login' && !providers.sandbox"
+          class="flex flex-wrap justify-between gap-x-3"
+        >
           <button
             type="button"
             class="text-primary underline"
@@ -398,7 +412,6 @@ onBeforeUnmount(() => window.clearInterval(interval));
             {{ label(byCode ? 'usePassword' : 'useCode') }}
           </button>
           <button
-            v-if="!providers.sandbox"
             type="button"
             class="text-primary underline"
             :disabled="locked"

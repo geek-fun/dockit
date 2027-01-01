@@ -323,21 +323,41 @@ it('recovers when verification times out and closes its port', async () => {
   expect(ipc).toHaveBeenCalledTimes(1);
 });
 
-it('keeps the login form but hides unsupported recovery and sync in the store sandbox', async () => {
+it('keeps password login, billing and sign-out available for the shared test account', async () => {
   const sandbox = { apple: false, google: false, sandbox: true };
   ipc.mockResolvedValueOnce(sandbox);
   openAccount('login');
   await settle();
   expect(document.body.textContent).not.toContain('mobileAccount.reset');
-  expect(button('mobileAccount.useCode')).toBeDefined();
+  expect(document.body.textContent).not.toContain('mobileAccount.useCode');
+  expect(document.body.textContent).not.toContain('mobileAccount.register');
+  expect(field('password')).toBeDefined();
   accountPage.value = null;
   await settle();
   mockUser.isLoggedIn = true;
-  ipc.mockResolvedValueOnce(sandbox).mockResolvedValueOnce(profile);
+  ipc.mockResolvedValueOnce(sandbox);
   openAccount();
   await settle();
-  securityRequest({ kind: 'summary' });
+  expect(document.body.textContent).toContain('plan.section.logout');
+  expect(document.body.textContent).not.toContain('mobileAccount.delete');
   expect(document.querySelector('[data-sync]')).toBeNull();
+});
+
+it('requires explicit phone replacement after a verified test account login', async () => {
+  ipc.mockResolvedValueOnce({ apple: false, google: false, sandbox: true });
+  openAccount('login');
+  await settle();
+  await fill('email', identity.email);
+  await fill('password', 'example-password');
+  await verify();
+  ipc.mockResolvedValueOnce({ confirmation: 'pending', deviceClass: 'phone', model: 'Phone' });
+  await answer();
+  expect(accountPage.value).toBe('replace');
+  expect(mockUser.setAuth).not.toHaveBeenCalled();
+  ipc.mockResolvedValueOnce(identity);
+  await send();
+  lastRequest({ action: 'confirm', confirmation: 'pending' });
+  expect(mockUser.setAuth).toHaveBeenCalledTimes(1);
 });
 
 it('sends recovery and legal requests to the native app without the previous password', async () => {
