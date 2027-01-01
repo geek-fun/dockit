@@ -8,10 +8,14 @@ files=$(git ls-files --cached -- '.env' '*/.env' '*.env' '.env.*' '*/.env.*' \
   ':(exclude,glob)**/.env.example' ':(exclude,glob)**/.env.*.example' \
   ':(exclude,glob)**/.env.sample' ':(exclude,glob)**/.env.template' \
   '*.p8' '*.p12' '*.pfx' '*.jks' '*.keystore' \
+  'scripts/local-release' 'certs' 'SIGNING-INFO.md' '.build' 'artifacts' \
+  '*.ipa' '*.pkg' '*.aab' '*.apk' '*.xcarchive/*' '*.xcarchive.zip' \
+  '*.dSYM/*' '*.dSYM.zip' '*.dSYMs.zip' '*.xcresult/*' '*.xcdistributionlogs/*' \
+  'ExportOptions.plist' '*/ExportOptions.plist' 'DistributionSummary.plist' '*/DistributionSummary.plist' \
   '*.mobileprovision' '*.provisionprofile' '*.keychain-db' 'key.properties' '*/key.properties' \
   'keystore.properties' '*/keystore.properties')
 if [[ -n "$files" ]]; then
-  echo "Remove local configuration or signing files from the Git index:" >&2
+  echo "Remove local configuration, signing files or store artifacts from the Git index:" >&2
   printf '%s\n' "$files" >&2
   exit 1
 fi
