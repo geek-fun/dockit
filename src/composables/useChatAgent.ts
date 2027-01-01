@@ -31,6 +31,11 @@ import {
 } from '@/datasources/agentApi';
 import { getSessionRuntime, clearSessionRuntime } from './agentRuntime';
 
+// TrustedRouter reads the calling app's name from X-Title. Other providers get
+// no extra headers.
+const appTitleHeaders = (providerKind?: string): Record<string, string> | undefined =>
+  providerKind === 'trustedrouter' ? { 'X-Title': 'DocKit' } : undefined;
+
 type PromptSource = {
   connectionId: string;
   databaseType: string;
@@ -339,6 +344,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
         baseUrl: provider.baseUrl,
         httpProxy: provider.proxy || undefined,
         proxyMode: provider.proxyMode,
+        customHeaders: appTitleHeaders(provider.kind),
         ...appStore.chatConfig,
         contextWindowOverride: provider.contextWindowOverride,
       };
@@ -431,6 +437,7 @@ export const useChatAgent = (config: UseChatAgentConfig) => {
         baseUrl: provider.baseUrl,
         httpProxy: provider.proxy || undefined,
         proxyMode: provider.proxyMode,
+        customHeaders: appTitleHeaders(provider.kind),
         // Tools are already filtered by getAvailableTools — no need to clear
         // based on connection state. DocKit tools (dockit__list_connections)
         // are always available regardless of connection.
