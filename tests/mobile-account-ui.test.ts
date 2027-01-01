@@ -266,9 +266,20 @@ it('uses only the active login method and ignores a late verification after canc
   });
 });
 
-it('loads the correct remote device and revokes only its activation', async () => {
+it('hides sync by default even for a signed-in account outside the store sandbox', async () => {
   await manage();
+  expect(button('accountSecurity.devices')).toBeDefined();
   expect(document.querySelector('[data-sync]')).toBeNull();
+});
+
+const enableSyncInTest = async () => {
+  vi.spyOn(await import('@/sync'), 'workspaceSyncVisible', 'get').mockReturnValue(true);
+};
+
+it('loads the correct remote device and revokes only its activation', async () => {
+  await enableSyncInTest();
+  await manage();
+  expect(document.querySelector('[data-sync]')).not.toBeNull();
   await click('accountSecurity.devices');
   expect(document.querySelector('[data-sync]')).toBeNull();
   expect(document.body.textContent).toContain('accountSecurity.here');
@@ -325,6 +336,7 @@ it('recovers when verification times out and closes its port', async () => {
 });
 
 it('keeps the login form but hides unsupported recovery and sync in the store sandbox', async () => {
+  await enableSyncInTest();
   const sandbox = { apple: false, google: false, sandbox: true };
   ipc.mockResolvedValueOnce(sandbox);
   openAccount('login');
