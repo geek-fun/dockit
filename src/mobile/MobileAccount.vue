@@ -44,6 +44,7 @@ const signUp = computed(() => page.value === 'register');
 const needsCode = computed(() => signUp.value || byCode.value);
 const locked = computed(() => verifying.value || busy.value);
 let interval: number | undefined;
+let providerRequest = 0;
 const label = (key: string) => t(`mobileAccount.${key}`);
 
 const clear = () => {
@@ -63,6 +64,7 @@ watch(
     if (next !== 'replace') pending.value = undefined;
     if (next !== 'consent') registration.value = '';
     if (!next) {
+      providerRequest++;
       email.value = '';
       returnToBilling = false;
     }
@@ -75,16 +77,19 @@ watch(
     if (next && (!old || (next === 'login' && old === 'manage'))) {
       providers.value = { apple: false, google: false, sandbox: appStoreBilling };
       email.value = account.email;
+      const request = ++providerRequest;
       void accountRequest<MobileProviders>('providers')
         .then(result => {
-          if (!result) return;
+          if (!result || request !== providerRequest) return;
           providers.value = result;
           if (result.sandbox && (page.value === 'register' || page.value === 'reset')) {
             page.value = 'login';
           }
         })
         .catch(() => {
-          providers.value = { apple: false, google: false };
+          if (request === providerRequest && appStoreBilling && guest.value) {
+            error.value = t('appleBilling.unverified');
+          }
         });
     }
   },

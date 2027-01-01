@@ -475,7 +475,11 @@ pub async fn mobile_account(request: Request) -> Result<Value, String> {
             if environment().await? == StoreEnvironment::Sandbox {
                 return Ok(json!({"apple":false,"google":false,"sandbox":true}));
             }
-            let config = providers().await?;
+            // Only provider discovery can fall back to password login. An unknown
+            // store environment must never select the production account screen.
+            let config = providers()
+                .await
+                .unwrap_or_else(|_| json!({"apple":false,"google":false}));
             return Ok(json!({"apple":config["apple"],"google":config["google"],"sandbox":false}));
         }
         Request::Legal { document } => {
