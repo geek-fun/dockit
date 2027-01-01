@@ -51,6 +51,7 @@ export type ProviderKind =
   | 'impact-relay'
   | 'ollama'
   | 'lm-studio'
+  | 'rapid-mlx'
   | 'custom-openai'
   | 'custom-anthropic'
   | 'anthropic'
@@ -391,6 +392,15 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     defaultModels: [],
   },
   {
+    kind: 'rapid-mlx',
+    apiCompatibility: 'openai-compatible',
+    label: 'Rapid-MLX',
+    authMode: 'none',
+    defaultBaseUrl: 'http://127.0.0.1:8000/v1',
+    enabled: false,
+    defaultModels: [],
+  },
+  {
     kind: 'opencode-zen',
     apiCompatibility: 'openai-compatible',
     label: 'OpenCode Zen',
@@ -464,6 +474,7 @@ const defaultModelsByKind: Record<ProviderKind, string[]> = {
   'impact-relay': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
   ollama: ['llama3.1', 'qwen2.5-coder', 'mistral'],
   'lm-studio': [],
+  'rapid-mlx': [],
   'custom-openai': [],
   'custom-anthropic': [],
   anthropic: ['claude-sonnet-4-5', 'claude-opus-4'],
@@ -639,8 +650,8 @@ const migrateLegacyAiConfigs = (legacyAiConfigs: Array<LegacyAiConfig>): LlmSett
 };
 
 // Un-enable cards that a preset pre-added in an earlier release but the user never
-// configured. Only key-based providers are considered: keyless ones (lm-studio) are
-// configured by definition, so an empty API key does not mean they were unused.
+// configured. Only key-based providers are considered: keyless ones (lm-studio, rapid-mlx)
+// are configured by definition, so an empty API key does not mean they were unused.
 const disableUnconfiguredPresetProviders = (
   providers: Array<ProviderConfig>,
 ): Array<ProviderConfig> =>
@@ -1006,7 +1017,10 @@ export const useAppStore = defineStore('app', {
 
       provider.discoveredModels = discoveredModels;
       provider.connected =
-        discoveredModels.length > 0 || provider.kind === 'ollama' || provider.kind === 'lm-studio';
+        discoveredModels.length > 0 ||
+        provider.kind === 'ollama' ||
+        provider.kind === 'lm-studio' ||
+        provider.kind === 'rapid-mlx';
       provider.updatedAt = Date.now();
       await this.persistLlmSettings();
       return discoveredModels;
