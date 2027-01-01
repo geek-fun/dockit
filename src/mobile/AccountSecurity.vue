@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { WorkspaceSync, purgeWorkspace } from '@/sync';
+import { WorkspaceSync, purgeWorkspace, workspaceSyncVisible } from '@/sync';
 import { appStoreBilling, type MobileProviders } from './account';
 import type { Merge, Operation, Profile } from './accountSecurity';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -479,7 +479,7 @@ onBeforeUnmount(() => {
       >
         {{ t('appleBilling.title') }}
       </Button>
-      <WorkspaceSync v-if="!devices && !providers.sandbox" />
+      <WorkspaceSync v-if="workspaceSyncVisible && !devices && !providers.sandbox" />
       <template v-if="profile">
         <template v-if="devices">
           <AccountDevices :profile="profile" :disabled="busy" @select="begin" />

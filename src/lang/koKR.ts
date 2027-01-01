@@ -196,9 +196,8 @@ export const koKR = {
     allow: '공유 허용',
   },
   appleBilling: {
-    trial: 'Ultimate 체험 기간에는 클라우드 동기화를 사용할 수 있습니다.',
-    localOnly:
-      '이 기기에서 Ultimate 기능을 사용할 수 있습니다. 클라우드 동기화 이용 권한은 없습니다.',
+    trial: 'Ultimate 체험판을 사용 중입니다.',
+    localOnly: '이 기기에서 Ultimate 기능을 사용할 수 있습니다.',
     title: '구독',
     studio: 'Data Studio에 연결할 데이터베이스를 선택하고 자연어로 질문하세요.',
     tools: 'SSH 터널과 클러스터 관리 기능을 이용하세요.',

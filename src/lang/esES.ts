@@ -198,9 +198,8 @@ export const esES = {
     allow: 'Permitir envío',
   },
   appleBilling: {
-    trial: 'Tu prueba de Ultimate incluye sincronización en la nube.',
-    localOnly:
-      'Puedes usar Ultimate en este dispositivo. La sincronización en la nube está inactiva.',
+    trial: 'Tu prueba de Ultimate está activa.',
+    localOnly: 'Las funciones de Ultimate están disponibles en este dispositivo.',
     title: 'Suscripción',
     studio: 'Haz preguntas a Data Studio sobre las conexiones que elijas.',
     tools: 'Utiliza túneles SSH y gestiona clústeres.',

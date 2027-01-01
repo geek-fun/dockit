@@ -10,7 +10,8 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@/store/userStore', () => ({ useUserStore: () => mockUser }));
 vi.mock('@/store/entitlementStore', () => ({ useEntitlementStore: () => mockPlan }));
 vi.mock('@/store/deviceStore', () => ({ useDeviceStore: () => ({ $reset: mockReset }) }));
-vi.mock('@/sync', () => ({
+vi.mock('@/sync', async () => ({
+  ...(await import('@/sync/visibility')),
   purgeWorkspace: vi.fn(async () => undefined),
   WorkspaceSync: { template: '<section data-sync />' },
 }));
@@ -267,7 +268,7 @@ it('uses only the active login method and ignores a late verification after canc
 
 it('loads the correct remote device and revokes only its activation', async () => {
   await manage();
-  expect(document.querySelector('[data-sync]')).not.toBeNull();
+  expect(document.querySelector('[data-sync]')).toBeNull();
   await click('accountSecurity.devices');
   expect(document.querySelector('[data-sync]')).toBeNull();
   expect(document.body.textContent).toContain('accountSecurity.here');

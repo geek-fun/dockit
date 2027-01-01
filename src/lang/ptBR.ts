@@ -198,9 +198,8 @@ export const ptBR = {
     allow: 'Permitir envio',
   },
   appleBilling: {
-    trial: 'Seu teste do Ultimate inclui sincronização na nuvem.',
-    localOnly:
-      'O Ultimate está disponível neste dispositivo. A sincronização na nuvem está inativa.',
+    trial: 'Seu teste do Ultimate está ativo.',
+    localOnly: 'Os recursos do Ultimate estão disponíveis neste dispositivo.',
     title: 'Assinatura',
     studio: 'Faça perguntas ao Data Studio sobre as conexões que escolher.',
     tools: 'Use túneis SSH e gerencie clusters.',

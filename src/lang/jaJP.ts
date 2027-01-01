@@ -198,8 +198,8 @@ export const jaJP = {
     allow: '送信を許可',
   },
   appleBilling: {
-    trial: 'Ultimate の体験期間中はクラウド同期を利用できます。',
-    localOnly: 'この端末では Ultimate の機能を利用できます。クラウド同期は利用できません。',
+    trial: 'Ultimate を試用中です。',
+    localOnly: 'この端末で Ultimate の機能を利用できます。',
     title: 'サブスクリプション',
     studio: '接続先を選び、Data Studio に自然言語で質問できます。',
     tools: 'SSH トンネルとクラスター管理を利用できます。',
