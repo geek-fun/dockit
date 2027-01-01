@@ -50,6 +50,7 @@ const plan = reactive({
     ultimateExpiresAt: string | null;
     cloudActive?: boolean;
     cloudExpiresAt?: string | null;
+    paidExpiresAt?: string | null;
   },
   refreshEntitlement: vi.fn(async (_force: boolean) => 'ok'),
   clearCachedEntitlement: vi.fn(),
@@ -594,7 +595,26 @@ it('opens from Account, handles Back, and offers Restore to an existing subscrib
   expect(accountPage.value).toBe('manage');
 });
 
-it('leaves eligible offers visible to an account with trial access', async () => {
+it('keeps eligible offers during an Ultimate trial with cloud access', async () => {
+  const until = new Date(Date.now() + 60_000).toISOString();
+  plan.isCloudUltimate = true;
+  plan.view = {
+    fetchedAtMs: Date.now(),
+    ultimateActive: true,
+    ultimateExpiresAt: until,
+    cloudActive: true,
+    cloudExpiresAt: until,
+    paidExpiresAt: null,
+  };
+  await open();
+  expect(body()).toContain('appleBilling.trial');
+  expect(body()).not.toContain('appleBilling.active');
+  expect(body()).not.toContain('appleBilling.localOnly');
+  expect(body()).toContain(yearly.price);
+  expect(button('appleBilling.subscribe')).toBeDefined();
+});
+
+it('leaves eligible offers visible for local-only access', async () => {
   plan.view = {
     fetchedAtMs: Date.now(),
     ultimateActive: true,

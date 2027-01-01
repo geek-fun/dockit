@@ -97,7 +97,7 @@ export const zhCN = {
     clear: '永久清除云端数据和全部历史版本',
     offline: '同步失败，请检查网络后重试。已保存的改动仍留在本机。',
     invalid: '请检查敏感字段、地址格式和内容大小。',
-    paid: '同步需要有效的 Ultimate 订阅。',
+    paid: '同步需要有效的旗舰版试用或订阅。',
     wrong: '请检查恢复码。',
     unavailable: '同步未开放或已暂停。',
     changed: '工作区已变化，请先核对本机副本再重试。',
@@ -188,6 +188,7 @@ export const zhCN = {
     allow: '允许发送',
   },
   appleBilling: {
+    trial: '旗舰版试用中，包含云同步。',
     localOnly: '本机可使用 Ultimate 功能，云同步权益未生效。',
     title: '订阅管理',
     studio: '指定数据工坊可访问的连接，用自然语言查询数据。',

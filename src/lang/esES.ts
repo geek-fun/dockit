@@ -101,7 +101,7 @@ export const esES = {
     clear: 'Eliminar datos de la nube y todas las versiones',
     offline: 'Revisa la red y reintenta. Los cambios guardados siguen en el dispositivo.',
     invalid: 'Revisa secretos, dirección y tamaño.',
-    paid: 'Se requiere una suscripción Ultimate activa.',
+    paid: 'La sincronización requiere una prueba o suscripción activa de Ultimate.',
     wrong: 'Comprueba el código de recuperación.',
     unavailable: 'Sincronización no disponible o pausada.',
     changed: 'Revisa las copias locales antes de reintentar.',
@@ -198,6 +198,7 @@ export const esES = {
     allow: 'Permitir envío',
   },
   appleBilling: {
+    trial: 'Tu prueba de Ultimate incluye sincronización en la nube.',
     localOnly:
       'Puedes usar Ultimate en este dispositivo. La sincronización en la nube está inactiva.',
     title: 'Suscripción',
