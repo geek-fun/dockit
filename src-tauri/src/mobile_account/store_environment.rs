@@ -37,12 +37,11 @@ impl StoreEnvironment {
         {
             return Err("unavailable".into());
         }
-        let base = console::api_base_url();
+        let request =
+            console::client().request(method, format!("{}{path}", console::api_base_url()));
         Ok(match self {
-            Self::Production => console::client().request(method, format!("{base}{path}")),
-            Self::Sandbox => console::client()
-                .request(method, format!("{base}/ios-sandbox{path}"))
-                .header("X-DocKit-Sandbox", "1"),
+            Self::Production => request,
+            Self::Sandbox => request.header("X-DocKit-Sandbox", "1"),
         })
     }
 }
@@ -96,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn the_whole_session_stays_on_one_route() {
+    fn both_environments_use_the_same_api_with_distinct_session_contexts() {
         use StoreEnvironment::*;
         assert_eq!(Production.cache_file(), "entitlement-cache.json");
         assert_ne!(Production.cache_file(), Sandbox.cache_file());
@@ -107,7 +106,7 @@ mod tests {
         for path in [
             "/api/v1/mobile/providers?app=dockit&platform=ios",
             "/api/auth/login",
-            "/api/v1/apple/start",
+            "/api/v1/security",
             "/api/v1/mobile/confirm",
             "/api/v1/mobile/refresh",
             "/api/v1/entitlements",
@@ -126,10 +125,7 @@ mod tests {
                 .build()
                 .unwrap();
             assert_eq!(&prod.url()[url::Position::BeforePath..], path);
-            assert_eq!(
-                &test.url()[url::Position::BeforePath..],
-                format!("/ios-sandbox{path}")
-            );
+            assert_eq!(test.url(), prod.url());
             assert!(!prod.headers().contains_key("X-DocKit-Sandbox"));
             assert_eq!(test.headers()["X-DocKit-Sandbox"], "1");
         }

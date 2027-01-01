@@ -77,9 +77,15 @@ watch(
       email.value = account.email;
       void accountRequest<MobileProviders>('providers')
         .then(result => {
-          if (result) providers.value = result;
+          if (!result) return;
+          providers.value = result;
+          if (result.sandbox && (page.value === 'register' || page.value === 'reset')) {
+            page.value = 'login';
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          providers.value = { apple: false, google: false };
+        });
     }
   },
   { flush: 'sync' },
@@ -286,7 +292,7 @@ onBeforeUnmount(() => window.clearInterval(interval));
         @signed-out="signedOut"
       />
       <form v-else class="grid gap-3" @submit.prevent="submit">
-        <div v-if="guest" class="grid grid-cols-2 rounded-lg bg-muted p-1">
+        <div v-if="guest && !providers.sandbox" class="grid grid-cols-2 rounded-lg bg-muted p-1">
           <button
             v-for="mode in ['login', 'register'] as const"
             :key="mode"
@@ -388,7 +394,10 @@ onBeforeUnmount(() => window.clearInterval(interval));
         <Button v-else type="button" variant="outline" @click="verifying = false">
           {{ label('cancel') }}
         </Button>
-        <div v-if="page === 'login'" class="flex flex-wrap justify-between gap-x-3">
+        <div
+          v-if="page === 'login' && !providers.sandbox"
+          class="flex flex-wrap justify-between gap-x-3"
+        >
           <button
             type="button"
             class="text-primary underline"
@@ -398,7 +407,6 @@ onBeforeUnmount(() => window.clearInterval(interval));
             {{ label(byCode ? 'usePassword' : 'useCode') }}
           </button>
           <button
-            v-if="!providers.sandbox"
             type="button"
             class="text-primary underline"
             :disabled="locked"
