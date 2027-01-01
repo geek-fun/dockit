@@ -188,8 +188,8 @@ export const zhTW = {
     allow: '允許傳送',
   },
   appleBilling: {
-    trial: '旗艦版試用中，包含雲端同步。',
-    localOnly: '此裝置可使用 Ultimate 功能，雲端同步權益尚未生效。',
+    trial: '旗艦版試用中。',
+    localOnly: '此裝置可使用旗艦版功能。',
     title: '訂閱管理',
     studio: '指定 Data Studio 可存取的連線，用自然語言查詢資料。',
     tools: '使用 SSH 通道並管理資料庫叢集。',

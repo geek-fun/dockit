@@ -198,8 +198,8 @@ export const enUS = {
     allow: 'Allow sharing',
   },
   appleBilling: {
-    trial: 'Your Ultimate trial includes cloud sync.',
-    localOnly: 'Ultimate features are available on this device. Cloud sync is inactive.',
+    trial: 'Your Ultimate trial is active.',
+    localOnly: 'Ultimate features are available on this device.',
     title: 'Subscription',
     studio: 'Ask Data Studio to query the connections you choose.',
     tools: 'Use SSH tunnels and manage clusters.',

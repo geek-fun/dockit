@@ -90,7 +90,7 @@
             </Button>
           </div>
         </div>
-        <WorkspaceSync v-if="userStore.isLoggedIn" />
+        <WorkspaceSync v-if="workspaceSyncVisible && userStore.isLoggedIn" />
         <div class="compare-wrap">
           <div class="compare-grid">
             <div class="compare-head compare-cell">
@@ -122,7 +122,7 @@
 </template>
 
 <script lang="ts" setup>
-import { WorkspaceSync } from '@/sync';
+import { WorkspaceSync, workspaceSyncVisible } from '@/sync';
 import { isMobile } from '@/mobile/platform';
 import { openAccount } from '@/mobile/account';
 import { computed, ref } from 'vue';

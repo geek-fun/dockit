@@ -14,7 +14,11 @@ vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
 vi.mock('@/store/userStore', () => ({ useUserStore: () => user }));
 vi.mock('@/store/entitlementStore', () => ({ useEntitlementStore: () => plan }));
 vi.mock('@/store/deviceStore', () => ({ useDeviceStore: () => ({ $reset: vi.fn() }) }));
-vi.mock('@/sync', () => ({ purgeWorkspace: vi.fn(), WorkspaceSync: { template: '<section />' } }));
+vi.mock('@/sync', async () => ({
+  ...(await import('@/sync/visibility')),
+  purgeWorkspace: vi.fn(),
+  WorkspaceSync: { template: '<section />' },
+}));
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@/components/ui/dialog', () => ({
   Dialog: {

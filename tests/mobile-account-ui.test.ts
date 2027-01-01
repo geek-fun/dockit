@@ -10,7 +10,8 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@/store/userStore', () => ({ useUserStore: () => mockUser }));
 vi.mock('@/store/entitlementStore', () => ({ useEntitlementStore: () => mockPlan }));
 vi.mock('@/store/deviceStore', () => ({ useDeviceStore: () => ({ $reset: mockReset }) }));
-vi.mock('@/sync', () => ({
+vi.mock('@/sync', async () => ({
+  ...(await import('@/sync/visibility')),
   purgeWorkspace: vi.fn(async () => undefined),
   WorkspaceSync: { template: '<section data-sync />' },
 }));
@@ -265,7 +266,18 @@ it('uses only the active login method and ignores a late verification after canc
   });
 });
 
+it('hides sync by default even for a signed-in account outside the store sandbox', async () => {
+  await manage();
+  expect(button('accountSecurity.devices')).toBeDefined();
+  expect(document.querySelector('[data-sync]')).toBeNull();
+});
+
+const enableSyncInTest = async () => {
+  vi.spyOn(await import('@/sync'), 'workspaceSyncVisible', 'get').mockReturnValue(true);
+};
+
 it('loads the correct remote device and revokes only its activation', async () => {
+  await enableSyncInTest();
   await manage();
   expect(document.querySelector('[data-sync]')).not.toBeNull();
   await click('accountSecurity.devices');
@@ -324,6 +336,7 @@ it('recovers when verification times out and closes its port', async () => {
 });
 
 it('keeps password login, billing and sign-out available for the shared test account', async () => {
+  await enableSyncInTest();
   const sandbox = { apple: false, google: false, sandbox: true };
   ipc.mockResolvedValueOnce(sandbox);
   openAccount('login');
