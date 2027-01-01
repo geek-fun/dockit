@@ -102,7 +102,7 @@ export const enUS = {
     clear: 'Permanently erase cloud data and all versions',
     offline: 'Sync failed. Check the network and retry. Saved changes remain on this device.',
     invalid: 'Check the fields for secrets, invalid addresses or oversized data.',
-    paid: 'An active Ultimate subscription is required to sync.',
+    paid: 'Sync requires an active Ultimate trial or subscription.',
     wrong: 'Check your recovery code.',
     unavailable: 'Sync is unavailable or paused.',
     changed: 'Workspace changed. Review local copies before retrying.',
@@ -198,6 +198,7 @@ export const enUS = {
     allow: 'Allow sharing',
   },
   appleBilling: {
+    trial: 'Your Ultimate trial includes cloud sync.',
     localOnly: 'Ultimate features are available on this device. Cloud sync is inactive.',
     title: 'Subscription',
     studio: 'Ask Data Studio to query the connections you choose.',

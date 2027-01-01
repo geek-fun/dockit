@@ -101,7 +101,7 @@ export const koKR = {
     clear: '클라우드 데이터 및 기록 영구 삭제',
     offline: '네트워크를 확인하고 다시 시도하세요. 저장한 변경은 기기에 남습니다.',
     invalid: '민감한 필드, 주소 및 크기를 확인하세요.',
-    paid: '동기화에는 활성 Ultimate 구독이 필요합니다.',
+    paid: '동기화하려면 Ultimate 체험 또는 구독이 유효해야 합니다.',
     wrong: '복구 코드를 확인하세요.',
     unavailable: '동기화가 중지되었거나 사용할 수 없습니다.',
     changed: '변경되었습니다. 로컬 사본을 확인하세요.',
@@ -196,6 +196,7 @@ export const koKR = {
     allow: '공유 허용',
   },
   appleBilling: {
+    trial: 'Ultimate 체험 기간에는 클라우드 동기화를 사용할 수 있습니다.',
     localOnly:
       '이 기기에서 Ultimate 기능을 사용할 수 있습니다. 클라우드 동기화 이용 권한은 없습니다.',
     title: '구독',

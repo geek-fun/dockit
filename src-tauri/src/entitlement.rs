@@ -1,5 +1,5 @@
 //! Local Ultimate access uses the active period and, outside iOS, the release cutoff.
-//! Cloud access has its own deadline. A trial or a retained version cannot extend it.
+//! Cloud access includes active trials. A retained version alone only unlocks local features.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -142,6 +142,8 @@ pub struct SubscriptionCache {
     pub ultimate_expires_at: Option<String>,
     #[serde(rename = "cloudExpiresAt")]
     pub cloud_expires_at: Option<String>,
+    #[serde(rename = "paidExpiresAt", default)]
+    pub paid_expires_at: Option<String>,
     #[serde(rename = "versionLockHorizon")]
     pub version_lock_horizon: Option<String>,
     #[serde(rename = "cancelScheduledAt")]
@@ -173,6 +175,7 @@ pub struct EntitlementView {
     pub local_ultimate: bool,
     pub app_release_date: &'static str,
     pub cloud_expires_at: Option<String>,
+    pub paid_expires_at: Option<String>,
     pub ultimate_expires_at: Option<String>,
     pub version_lock_horizon: Option<String>,
     pub cancel_scheduled_at: Option<String>,
@@ -263,6 +266,7 @@ impl EntitlementState {
             fetched_at_ms: now_unix_ms(),
             ultimate_expires_at: Some("2999-01-01T00:00:00.000Z".to_string()),
             cloud_expires_at: Some("2999-01-01T00:00:00.000Z".to_string()),
+            paid_expires_at: Some("2999-01-01T00:00:00.000Z".to_string()),
             version_lock_horizon: None,
             cancel_scheduled_at: None,
         });
@@ -295,6 +299,7 @@ impl EntitlementState {
             ultimate_active: decision.ultimate_active,
             cloud_active: decision.cloud_active,
             cloud_expires_at: binding.as_ref().and_then(|c| c.cloud_expires_at.clone()),
+            paid_expires_at: binding.as_ref().and_then(|c| c.paid_expires_at.clone()),
             version_locked: decision.version_locked,
             local_ultimate: decision.local_ultimate,
             app_release_date: APP_RELEASE_DATE,
@@ -427,6 +432,12 @@ fn parse_subscriptions_payload(
         fetched_at_ms,
         ultimate_expires_at: field("ultimateExpiresAt"),
         cloud_expires_at: field("cloudExpiresAt"),
+        // Older servers granted cloud access only for paid subscriptions.
+        paid_expires_at: if payload.get("paidExpiresAt").is_some() {
+            field("paidExpiresAt")
+        } else {
+            field("cloudExpiresAt")
+        },
         version_lock_horizon: field("versionLockHorizon"),
         cancel_scheduled_at: payload
             .get("subscription")
@@ -617,6 +628,7 @@ fn seed_cache(
             fetched_at_ms: now_unix_ms(),
             ultimate_expires_at,
             cloud_expires_at: None,
+            paid_expires_at: None,
             version_lock_horizon,
             cancel_scheduled_at,
         });
@@ -701,6 +713,7 @@ mod tests {
             fetched_at_ms: NOW,
             ultimate_expires_at: ultimate.map(str::to_string),
             cloud_expires_at: None,
+            paid_expires_at: None,
             version_lock_horizon: horizon.map(str::to_string),
             cancel_scheduled_at: None,
         })
@@ -812,6 +825,21 @@ mod tests {
             let cache = parse_subscriptions_payload(&json!({"cloudExpiresAt": expiry}), NOW);
             assert!(!compute_entitlement(Some(&cache), NOW).cloud_active);
         }
+    }
+
+    #[test]
+    fn trial_cloud_access_does_not_confirm_a_paid_purchase() {
+        let until = "2099-01-01T00:00:00Z";
+        let trial = parse_subscriptions_payload(
+            &json!({
+                "ultimateExpiresAt": until, "cloudExpiresAt": until, "paidExpiresAt": null,
+            }),
+            NOW,
+        );
+        assert!(compute_entitlement(Some(&trial), NOW).cloud_active);
+        assert_eq!(trial.paid_expires_at, None);
+        let legacy = parse_subscriptions_payload(&json!({"cloudExpiresAt": until}), NOW);
+        assert_eq!(legacy.paid_expires_at.as_deref(), Some(until));
     }
 
     #[test]

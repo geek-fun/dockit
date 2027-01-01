@@ -96,7 +96,7 @@ export const zhTW = {
     clear: '永久清除雲端資料和全部歷史版本',
     offline: '同步失敗，請檢查網路後重試。已儲存的變更仍保留在本機。',
     invalid: '請檢查敏感欄位、地址格式及內容大小。',
-    paid: '同步需要有效的 Ultimate 訂閱。',
+    paid: '同步需要有效的旗艦版試用或訂閱。',
     wrong: '請檢查復原碼。',
     unavailable: '同步未開放或已暫停。',
     changed: '工作區已變更，請先檢查本機副本再重試。',
@@ -188,6 +188,7 @@ export const zhTW = {
     allow: '允許傳送',
   },
   appleBilling: {
+    trial: '旗艦版試用中，包含雲端同步。',
     localOnly: '此裝置可使用 Ultimate 功能，雲端同步權益尚未生效。',
     title: '訂閱管理',
     studio: '指定 Data Studio 可存取的連線，用自然語言查詢資料。',

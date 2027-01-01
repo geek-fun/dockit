@@ -101,7 +101,7 @@ export const ptBR = {
     clear: 'Apagar dados na nuvem e todas as versões',
     offline: 'Verifique a rede e tente novamente. Alterações salvas ficam no dispositivo.',
     invalid: 'Verifique segredos, endereço e tamanho.',
-    paid: 'Sincronizar requer uma assinatura Ultimate ativa.',
+    paid: 'A sincronização requer um teste ou uma assinatura ativa do Ultimate.',
     wrong: 'Confira o código de recuperação.',
     unavailable: 'Sincronização indisponível ou pausada.',
     changed: 'Revise as cópias locais antes de tentar novamente.',
@@ -198,6 +198,7 @@ export const ptBR = {
     allow: 'Permitir envio',
   },
   appleBilling: {
+    trial: 'Seu teste do Ultimate inclui sincronização na nuvem.',
     localOnly:
       'O Ultimate está disponível neste dispositivo. A sincronização na nuvem está inativa.',
     title: 'Assinatura',

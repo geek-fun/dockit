@@ -102,7 +102,7 @@ export const jaJP = {
     clear: 'クラウドの全データと履歴を完全削除',
     offline: '接続を確認し再試行してください。保存済みの変更は端末に残ります。',
     invalid: '機密情報、アドレス、サイズを確認してください。',
-    paid: '同期には有効な Ultimate サブスクリプションが必要です。',
+    paid: '同期には有効な Ultimate の体験版またはサブスクリプションが必要です。',
     wrong: '復旧コードを確認してください。',
     unavailable: '同期は利用不可または停止中です。',
     changed: '変更があります。ローカルコピーを確認してください。',
@@ -198,6 +198,7 @@ export const jaJP = {
     allow: '送信を許可',
   },
   appleBilling: {
+    trial: 'Ultimate の体験期間中はクラウド同期を利用できます。',
     localOnly: 'この端末では Ultimate の機能を利用できます。クラウド同期は利用できません。',
     title: 'サブスクリプション',
     studio: '接続先を選び、Data Studio に自然言語で質問できます。',

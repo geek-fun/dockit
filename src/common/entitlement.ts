@@ -15,6 +15,7 @@ export type EntitlementView = {
   ultimateActive: boolean;
   cloudActive: boolean;
   cloudExpiresAt: string | null;
+  paidExpiresAt?: string | null;
   versionLocked: boolean;
   localUltimate: boolean;
   appReleaseDate: string;

@@ -26,7 +26,10 @@ const error = ref('');
 const blocked = ref<'restoreRequired' | 'owner' | ''>('');
 const notice = ref('');
 const pending = ref(false);
-const active = computed(() => plan.isCloudUltimate);
+const active = computed(() => {
+  const paid = plan.view?.paidExpiresAt;
+  return plan.isCloudUltimate && (paid === undefined || Date.parse(paid ?? '') > Date.now());
+});
 const message = ref<HTMLElement>();
 let generation = 0;
 let mounted = true;
@@ -143,6 +146,9 @@ onBeforeUnmount(() => {
     </ul>
     <p class="text-xs leading-relaxed text-muted-foreground">{{ label('model') }}</p>
     <p v-if="active" role="status" class="font-medium text-primary">{{ label('active') }}</p>
+    <p v-else-if="plan.isCloudUltimate" role="status" class="text-muted-foreground">
+      {{ label('trial') }}
+    </p>
     <p v-else-if="plan.view?.ultimateActive" role="status" class="text-muted-foreground">
       {{ label('localOnly') }}
     </p>
